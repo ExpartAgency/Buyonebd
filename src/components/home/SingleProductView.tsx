@@ -605,20 +605,20 @@ export const SingleProductView: React.FC<SingleProductViewProps> = ({ product, o
                   <div className="w-full h-full bg-slate-200 dark:bg-slate-800" />
                 )}
 
-                {/* Top Left Discount Badge (Compact) */}
+                {/* Top Left Discount Badge (Small Text) */}
                 {discountPercent > 0 && (
                   <div className="absolute top-2.5 left-2.5 sm:top-3 sm:left-3 pointer-events-none">
-                    <span className="inline-flex bg-emerald-600 text-white text-[9px] sm:text-[10px] font-bold px-2 py-0.5 rounded-lg shadow-sm tabular-nums">
+                    <span className="inline-flex bg-emerald-600 text-white text-[8px] sm:text-[9px] font-bold px-1.5 py-0.5 rounded-md shadow-sm tabular-nums leading-none">
                       -{discountPercent}% {t('ছাড়', 'OFF')}
                     </span>
                   </div>
                 )}
 
-                {/* Top Right Flash Deal Badge (Compact) */}
+                {/* Top Right Flash Deal Badge (Small Text) */}
                 {isFlashActive && (
                   <div className="absolute top-2.5 right-2.5 sm:top-3 sm:right-3 pointer-events-none">
-                    <span className="bg-rose-600 text-white text-[9px] sm:text-[10px] font-bold px-2 py-0.5 rounded-lg shadow-sm flex items-center gap-1">
-                      <Zap className="w-2.5 h-2.5 fill-amber-300 text-amber-300" />
+                    <span className="bg-rose-600 text-white text-[8px] sm:text-[9px] font-bold px-1.5 py-0.5 rounded-md shadow-sm flex items-center gap-0.5 leading-none">
+                      <Zap className="w-2.5 h-2.5 fill-amber-300 text-amber-300 shrink-0" />
                       <span>{t('ফ্ল্যাশ ডিল', 'FLASH DEAL')}</span>
                     </span>
                   </div>
@@ -1122,14 +1122,14 @@ export const SingleProductView: React.FC<SingleProductViewProps> = ({ product, o
                     </span>
                   </button>
                 ) : (
-                  <div className="flex-1 grid grid-cols-2 gap-2 sm:gap-2.5 min-w-0">
+                  <div className="flex-1 grid grid-cols-2 gap-1.5 sm:gap-2.5 min-w-0">
                     <button
                       type="button"
                       onClick={() => openOneClickCheckout(product)}
                       style={{ backgroundColor: settings.themeColors?.primary || '#059669' }}
-                      className="w-full py-3 sm:py-4 px-2.5 sm:px-5 hover:opacity-95 text-white font-black text-xs sm:text-sm rounded-2xl shadow-lg shadow-emerald-600/20 flex items-center justify-center gap-1.5 sm:gap-2 cursor-pointer transition-all active:scale-95 whitespace-nowrap"
+                      className="w-full py-3 sm:py-4 px-2 sm:px-5 hover:opacity-95 text-white font-black text-[11px] min-[360px]:text-xs sm:text-sm rounded-2xl shadow-lg shadow-emerald-600/20 flex items-center justify-center gap-1 sm:gap-2 cursor-pointer transition-all active:scale-95 whitespace-nowrap"
                     >
-                      <Zap className="w-4 h-4 sm:w-5 sm:h-5 text-amber-300 fill-amber-300 shrink-0" />
+                      <Zap className="w-3.5 h-3.5 sm:w-5 sm:h-5 text-amber-300 fill-amber-300 shrink-0" />
                       <span>
                         {t(
                           settings.cmsTexts?.orderNowBtnBn || 'এখনই কিনুন',
@@ -1145,9 +1145,9 @@ export const SingleProductView: React.FC<SingleProductViewProps> = ({ product, o
                       onClick={() => {
                         addToCart(product, quantity, selectedColor, selectedSize, selectedAttributes);
                       }}
-                      className="w-full py-3 sm:py-4 px-2.5 sm:px-5 bg-slate-900 hover:bg-slate-800 text-white font-black text-xs sm:text-sm rounded-2xl border border-slate-700 shadow-lg flex items-center justify-center gap-1.5 sm:gap-2 cursor-pointer transition-all active:scale-95 whitespace-nowrap"
+                      className="w-full py-3 sm:py-4 px-2 sm:px-5 bg-slate-900 hover:bg-slate-800 text-white font-black text-[11px] min-[360px]:text-xs sm:text-sm rounded-2xl border border-slate-700 shadow-lg flex items-center justify-center gap-1 sm:gap-2 cursor-pointer transition-all active:scale-95 whitespace-nowrap"
                     >
-                      <ShoppingBag className="w-4 h-4 sm:w-5 sm:h-5 text-emerald-400 shrink-0" />
+                      <ShoppingBag className="w-3.5 h-3.5 sm:w-5 sm:h-5 text-emerald-400 shrink-0" />
                       <span>{t('কার্টে রাখুন', 'Add to Cart')}</span>
                     </button>
                   </div>

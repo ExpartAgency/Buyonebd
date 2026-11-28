@@ -481,10 +481,10 @@ export const AdminDashboard: React.FC = () => {
 
   // Loyalty Points & Customer Manual Wallet Balance Control State
   const [customerSearch, setCustomerSearch] = useState('');
-  const [balanceAdjustAmounts, setBalanceAdjustAmounts] = useState<Record<string, number>>({});
+  const [balanceAdjustAmounts, setBalanceAdjustAmounts] = useState<Record<string, number | string>>({});
   const [walletCustomerFilter, setWalletCustomerFilter] = useState<'all' | 'has_balance' | 'expiring_soon'>('all');
   const [selectedWalletPhones, setSelectedWalletPhones] = useState<string[]>([]);
-  const [walletBulkStep, setWalletBulkStep] = useState<number>(100);
+  const [walletBulkStep, setWalletBulkStep] = useState<number | string>(100);
   const [viewingWalletCustomer, setViewingWalletCustomer] = useState<CustomerProfile | null>(null);
   const [confirmDeleteWalletKey, setConfirmDeleteWalletKey] = useState<string | null>(null);
   const [confirmBulkDeleteWallets, setConfirmBulkDeleteWallets] = useState(false);
@@ -2753,18 +2753,18 @@ export const AdminDashboard: React.FC = () => {
                   </div>
 
                   {/* PANE 2 (Center, 5 cols): Active Workspace (Voice Call | Live Chat | Inquiries) */}
-                  <div className="xl:col-span-5 p-4 flex flex-col justify-between gap-3 bg-slate-900 min-h-[560px]">
+                  <div className="xl:col-span-5 p-3 sm:p-4 flex flex-col justify-between gap-3 bg-slate-900 min-h-[460px] sm:min-h-[560px] min-w-0">
                     {/* Workspace Mode Segmented Switcher */}
                     <div className="flex flex-wrap items-center justify-between gap-2 pb-2.5 border-b border-slate-800">
-                      <div className="inline-flex p-1 rounded-xl bg-slate-950 border border-slate-800 text-[11px] font-bold">
+                      <div className="inline-flex flex-wrap sm:flex-nowrap max-w-full p-1 rounded-xl bg-slate-950 border border-slate-800 text-[11px] font-bold gap-0.5">
                         <button
                           type="button"
                           onClick={() => setCustomerConsoleTab('call')}
-                          className={`px-3 py-1.5 rounded-lg flex items-center gap-1.5 cursor-pointer whitespace-nowrap transition-colors ${
+                          className={`px-2.5 sm:px-3 py-1.5 rounded-lg flex items-center gap-1.5 cursor-pointer whitespace-nowrap transition-colors ${
                             customerConsoleTab === 'call' ? 'bg-emerald-600 text-white' : 'text-slate-400 hover:text-white'
                           }`}
                         >
-                          <PhoneCall className="w-3.5 h-3.5" />
+                          <PhoneCall className="w-3.5 h-3.5 shrink-0" />
                           <span>{at('ভয়েস কল', 'Voice Call')}</span>
                         </button>
                         <button
@@ -2777,27 +2777,27 @@ export const AdminDashboard: React.FC = () => {
                             }
                             setCustomerConsoleTab('chat');
                           }}
-                          className={`px-3 py-1.5 rounded-lg flex items-center gap-1.5 cursor-pointer whitespace-nowrap transition-colors ${
+                          className={`px-2.5 sm:px-3 py-1.5 rounded-lg flex items-center gap-1.5 cursor-pointer whitespace-nowrap transition-colors ${
                             customerConsoleTab === 'chat' ? 'bg-sky-600 text-white' : 'text-slate-400 hover:text-white'
                           }`}
                         >
-                          <MessageCircle className="w-3.5 h-3.5" />
+                          <MessageCircle className="w-3.5 h-3.5 shrink-0" />
                           <span>{at('লাইভ চ্যাট', 'Live Chat')}</span>
                         </button>
                         <button
                           type="button"
                           onClick={() => setCustomerConsoleTab('inquiries')}
-                          className={`px-3 py-1.5 rounded-lg flex items-center gap-1.5 cursor-pointer whitespace-nowrap transition-colors ${
+                          className={`px-2.5 sm:px-3 py-1.5 rounded-lg flex items-center gap-1.5 cursor-pointer whitespace-nowrap transition-colors ${
                             customerConsoleTab === 'inquiries' ? 'bg-amber-600 text-white' : 'text-slate-400 hover:text-white'
                           }`}
                         >
-                          <Mail className="w-3.5 h-3.5" />
+                          <Mail className="w-3.5 h-3.5 shrink-0" />
                           <span>{at('ইনকোয়ারি', 'Inquiries')} ({chatInquiries.length})</span>
                         </button>
                       </div>
 
                       {selectedCallCustomer && (
-                        <span className="text-[11px] font-mono text-slate-400 truncate max-w-[180px]">
+                        <span className="text-[11px] font-mono text-slate-400 truncate max-w-full sm:max-w-[180px]">
                           {selectedCallCustomer.name}
                         </span>
                       )}
@@ -2816,18 +2816,18 @@ export const AdminDashboard: React.FC = () => {
                           totalCount={filteredInquiries.length}
                           accent="emerald"
                           headerActions={
-                            <div className="flex flex-wrap items-center gap-1.5">
+                            <div className="flex flex-wrap items-center gap-1.5 w-full sm:w-auto">
                               <input
                                 type="text"
                                 value={inquirySearch}
                                 onChange={(e) => setInquirySearch(e.target.value)}
                                 placeholder={at('খুঁজুন...', 'Search...')}
-                                className="px-2.5 py-1 rounded-lg bg-slate-950 border border-slate-800 text-xs text-white w-32"
+                                className="flex-1 sm:flex-initial min-w-0 px-2.5 py-1 rounded-lg bg-slate-950 border border-slate-800 text-base sm:text-xs text-white sm:w-32"
                               />
                               <select
                                 value={inquiryStatusFilter}
                                 onChange={(e) => setInquiryStatusFilter(e.target.value as any)}
-                                className="px-2 py-1 rounded-lg bg-slate-950 border border-slate-800 text-xs text-white"
+                                className="px-2 py-1 rounded-lg bg-slate-950 border border-slate-800 text-base sm:text-xs text-white"
                               >
                                 <option value="all">{at('সকল', 'All')}</option>
                                 <option value="new">{at('নতুন', 'New')}</option>
@@ -2960,7 +2960,7 @@ export const AdminDashboard: React.FC = () => {
                                       </div>
                                     </div>
 
-                                    <div className="pl-5 flex items-center gap-1.5">
+                                    <div className="pl-0 sm:pl-5 flex flex-wrap sm:flex-nowrap items-center gap-1.5">
                                       <input
                                         type="text"
                                         value={draftReply}
@@ -2968,7 +2968,7 @@ export const AdminDashboard: React.FC = () => {
                                           setInquiryReplyDrafts((prev) => ({ ...prev, [inq.id]: e.target.value }))
                                         }
                                         placeholder={at('সরাসরি উত্তর লিখে Save চাপুন...', 'Type reply and save...')}
-                                        className="flex-1 min-w-[140px] px-2.5 py-1 rounded-lg bg-slate-950 border border-slate-800 text-white text-[11px]"
+                                        className="flex-1 min-w-0 px-2.5 py-1.5 rounded-lg bg-slate-950 border border-slate-800 text-white text-base sm:text-[11px]"
                                       />
                                       <button
                                         type="button"
@@ -2979,7 +2979,7 @@ export const AdminDashboard: React.FC = () => {
                                             status: 'replied'
                                           });
                                         }}
-                                        className="px-2.5 py-1 rounded-lg bg-sky-600 hover:bg-sky-500 text-white font-bold text-[11px] cursor-pointer whitespace-nowrap"
+                                        className="px-2.5 py-1.5 rounded-lg bg-sky-600 hover:bg-sky-500 text-white font-bold text-[11px] cursor-pointer whitespace-nowrap shrink-0"
                                       >
                                         {at('সেভ', 'Save Reply')}
                                       </button>
@@ -3102,11 +3102,11 @@ export const AdminDashboard: React.FC = () => {
 
                             <div className="pt-2.5 border-t border-slate-800 space-y-2">
                               {/* Quick Product Link Insert */}
-                              <div className="flex items-center gap-1.5">
+                              <div className="flex flex-wrap sm:flex-nowrap items-center gap-1.5">
                                 <select
                                   value={selectedDeskQuickProductId}
                                   onChange={(e) => setSelectedDeskQuickProductId(e.target.value)}
-                                  className="flex-1 min-w-[140px] px-2.5 py-1.5 rounded-lg bg-slate-950 border border-slate-800 text-[11px] text-slate-200"
+                                  className="flex-1 min-w-0 px-2.5 py-1.5 rounded-lg bg-slate-950 border border-slate-800 text-base sm:text-[11px] text-slate-200"
                                 >
                                   <option value="">{at('-- প্রোডাক্ট লিংক যুক্ত করুন --', '-- Insert product link --')}</option>
                                   {products.map((p) => (
@@ -3167,14 +3167,14 @@ export const AdminDashboard: React.FC = () => {
                                   sendAgentChatReply(targetThread.id, txt);
                                   setCustomerChatDraft('');
                                 }}
-                                className="flex flex-wrap gap-1.5"
+                                className="flex flex-wrap items-center gap-1.5"
                               >
                                 <input
                                   type="text"
                                   value={customerChatDraft}
                                   onChange={(e) => setCustomerChatDraft(e.target.value)}
                                   placeholder={at(`${targetThread.customerName} কে মেসেজ লিখুন...`, `Reply to ${targetThread.customerName}...`)}
-                                  className="flex-1 min-w-[160px] px-3 py-2 bg-slate-950 border border-slate-800 rounded-xl text-xs text-white focus:outline-none focus:border-sky-500"
+                                  className="flex-1 min-w-0 w-full sm:w-auto px-3 py-2 bg-slate-950 border border-slate-800 rounded-xl text-base sm:text-xs text-white focus:outline-none focus:border-sky-500"
                                 />
                                 <button
                                   type="button"
@@ -3185,14 +3185,14 @@ export const AdminDashboard: React.FC = () => {
                                     if (draft) setCustomerChatDraft(draft);
                                     setIsGeneratingCustomerChatAi(false);
                                   }}
-                                  className="px-3 py-2 bg-slate-800 hover:bg-slate-700 border border-slate-700 text-amber-300 font-bold text-xs rounded-xl flex items-center gap-1 cursor-pointer whitespace-nowrap"
+                                  className="px-3 py-2 bg-slate-800 hover:bg-slate-700 border border-slate-700 text-amber-300 font-bold text-xs rounded-xl flex items-center gap-1 cursor-pointer whitespace-nowrap shrink-0"
                                 >
                                   <Sparkles className="w-3.5 h-3.5" />
                                   <span>{isGeneratingCustomerChatAi ? '...' : at('AI ড্রাফট', 'AI Draft')}</span>
                                 </button>
                                 <button
                                   type="submit"
-                                  className="px-3.5 py-2 bg-sky-600 hover:bg-sky-500 text-white font-bold text-xs rounded-xl flex items-center gap-1 cursor-pointer whitespace-nowrap"
+                                  className="px-3.5 py-2 bg-sky-600 hover:bg-sky-500 text-white font-bold text-xs rounded-xl flex items-center gap-1 cursor-pointer whitespace-nowrap shrink-0"
                                 >
                                   <Send className="w-3.5 h-3.5" />
                                   <span>{at('পাঠান', 'Send')}</span>
@@ -12319,7 +12319,8 @@ export const AdminDashboard: React.FC = () => {
                         })
                         .map((acc, idx) => {
                           const targetKey = acc.phone || acc.email || acc.username || String(idx);
-                          const stepAmt = balanceAdjustAmounts[targetKey] ?? 50;
+                          const rawStepAmt = balanceAdjustAmounts[targetKey] ?? 50;
+                          const stepAmtNum = Math.max(1, Number(rawStepAmt) || 50);
                           const ptsStep = loyaltyStepAmounts[targetKey] ?? 10;
                           return (
                             <tr key={targetKey} className="hover:bg-slate-800/40">
@@ -12406,28 +12407,29 @@ export const AdminDashboard: React.FC = () => {
                                   <input
                                     type="number"
                                     min={1}
-                                    value={stepAmt}
-                                    onChange={(e) =>
+                                    value={rawStepAmt}
+                                    onChange={(e) => {
+                                      const val = e.target.value;
                                       setBalanceAdjustAmounts((prev) => ({
                                         ...prev,
-                                        [targetKey]: Math.max(1, Number(e.target.value))
-                                      }))
-                                    }
+                                        [targetKey]: val === '' ? '' : Math.max(0, Number(val))
+                                      }));
+                                    }}
                                     className="w-16 px-2 py-1.5 bg-slate-950 border border-slate-700 rounded-lg text-white font-mono text-xs text-center"
                                   />
                                   <button
                                     type="button"
-                                    onClick={() => adjustSpecificCustomerBalance(targetKey, -Math.abs(stepAmt), 'Admin Decreased')}
+                                    onClick={() => adjustSpecificCustomerBalance(targetKey, -Math.abs(stepAmtNum), 'Admin Decreased')}
                                     className="px-2 py-1.5 rounded-lg bg-rose-950/70 hover:bg-rose-900 border border-rose-700 text-rose-200 font-black text-xs cursor-pointer whitespace-nowrap"
                                   >
-                                    -৳{stepAmt}
+                                    -৳{stepAmtNum}
                                   </button>
                                   <button
                                     type="button"
-                                    onClick={() => adjustSpecificCustomerBalance(targetKey, Math.abs(stepAmt), 'Admin Increased')}
+                                    onClick={() => adjustSpecificCustomerBalance(targetKey, Math.abs(stepAmtNum), 'Admin Increased')}
                                     className="px-2 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-black text-xs cursor-pointer whitespace-nowrap"
                                   >
-                                    +৳{stepAmt}
+                                    +৳{stepAmtNum}
                                   </button>
                                 </div>
                               </td>
@@ -17463,30 +17465,35 @@ echo json_encode(['success' => false, 'error' => 'Unknown action']);
                       type="number"
                       min={1}
                       value={walletBulkStep}
-                      onChange={(e) => setWalletBulkStep(Math.max(1, Number(e.target.value)))}
+                      onChange={(e) => {
+                        const val = e.target.value;
+                        setWalletBulkStep(val === '' ? '' : Math.max(0, Number(val)));
+                      }}
                       className="w-16 px-2 py-1 bg-slate-950 border border-slate-700 rounded text-white font-mono text-xs text-center"
                     />
                     <button
                       type="button"
                       disabled={selectedWalletPhones.length === 0}
                       onClick={() => {
-                        selectedWalletPhones.forEach((ph) => adjustSpecificCustomerBalance(ph, walletBulkStep, 'Admin Bulk Bonus'));
+                        const step = Math.max(1, Number(walletBulkStep) || 100);
+                        selectedWalletPhones.forEach((ph) => adjustSpecificCustomerBalance(ph, step, 'Admin Bulk Bonus'));
                         setSelectedWalletPhones([]);
                       }}
                       className="px-2.5 py-1.5 rounded bg-emerald-600 hover:bg-emerald-500 disabled:opacity-40 text-white font-bold text-xs whitespace-nowrap shrink-0 cursor-pointer disabled:cursor-not-allowed"
                     >
-                      +৳{walletBulkStep}
+                      +৳{Math.max(1, Number(walletBulkStep) || 100)}
                     </button>
                     <button
                       type="button"
                       disabled={selectedWalletPhones.length === 0}
                       onClick={() => {
-                        selectedWalletPhones.forEach((ph) => adjustSpecificCustomerBalance(ph, -walletBulkStep, 'Admin Bulk Deduction'));
+                        const step = Math.max(1, Number(walletBulkStep) || 100);
+                        selectedWalletPhones.forEach((ph) => adjustSpecificCustomerBalance(ph, -step, 'Admin Bulk Deduction'));
                         setSelectedWalletPhones([]);
                       }}
                       className="px-2.5 py-1.5 rounded bg-rose-700 hover:bg-rose-600 disabled:opacity-40 text-white font-bold text-xs whitespace-nowrap shrink-0 cursor-pointer disabled:cursor-not-allowed"
                     >
-                      -৳{walletBulkStep}
+                      -৳{Math.max(1, Number(walletBulkStep) || 100)}
                     </button>
                     <button
                       type="button"
@@ -17600,7 +17607,8 @@ echo json_encode(['success' => false, 'error' => 'Unknown action']);
                       <tbody className="divide-y divide-slate-800">
                         {filteredWalletCustomers.map((acc, idx) => {
                             const targetKey = acc.phone || acc.email || acc.username || String(idx);
-                            const stepAmt = balanceAdjustAmounts[targetKey] ?? 50;
+                            const rawStepAmt = balanceAdjustAmounts[targetKey] ?? 50;
+                            const stepAmtNum = Math.max(1, Number(rawStepAmt) || 50);
                             const refTime = acc.lastPurchaseAt || acc.lastWalletCreditAt;
                             const expiryMs = (wCfg.expiryDays || 30) * 86400000;
                             const daysLeft = refTime
@@ -17652,28 +17660,29 @@ echo json_encode(['success' => false, 'error' => 'Unknown action']);
                                     <input
                                       type="number"
                                       min={1}
-                                      value={stepAmt}
-                                      onChange={(e) =>
+                                      value={rawStepAmt}
+                                      onChange={(e) => {
+                                        const val = e.target.value;
                                         setBalanceAdjustAmounts((prev) => ({
                                           ...prev,
-                                          [targetKey]: Math.max(1, Number(e.target.value))
-                                        }))
-                                      }
-                                      className="w-14 px-2 py-1.5 bg-slate-950 border border-slate-700 rounded-lg text-white font-mono text-xs text-center"
+                                          [targetKey]: val === '' ? '' : Math.max(0, Number(val))
+                                        }));
+                                      }}
+                                      className="w-16 px-2 py-1.5 bg-slate-950 border border-slate-700 rounded-lg text-white font-mono text-xs text-center"
                                     />
                                     <button
                                       type="button"
-                                      onClick={() => adjustSpecificCustomerBalance(targetKey, -Math.abs(stepAmt), 'Admin Decreased')}
+                                      onClick={() => adjustSpecificCustomerBalance(targetKey, -Math.abs(stepAmtNum), 'Admin Decreased')}
                                       className="px-2 py-1.5 rounded-lg bg-rose-950/70 hover:bg-rose-900 border border-rose-700 text-rose-200 font-black text-[11px] cursor-pointer"
                                     >
-                                      -৳{stepAmt}
+                                      -৳{stepAmtNum}
                                     </button>
                                     <button
                                       type="button"
-                                      onClick={() => adjustSpecificCustomerBalance(targetKey, Math.abs(stepAmt), 'Admin Increased')}
+                                      onClick={() => adjustSpecificCustomerBalance(targetKey, Math.abs(stepAmtNum), 'Admin Increased')}
                                       className="px-2 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-black text-[11px] cursor-pointer"
                                     >
-                                      +৳{stepAmt}
+                                      +৳{stepAmtNum}
                                     </button>
                                     <button
                                       type="button"

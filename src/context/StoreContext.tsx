@@ -350,8 +350,8 @@ interface StoreContextType {
   isCustomerLoggedIn: boolean;
   isCustomerLoginOpen: boolean;
   setIsCustomerLoginOpen: (open: boolean) => void;
-  loginCustomer: (identifier: string, password: string) => boolean;
-  registerCustomer: (data: { name: string; username: string; phone: string; email?: string; password: string }) => boolean;
+  loginCustomer: (identifier: string, password: string) => Promise<boolean>;
+  registerCustomer: (data: { name: string; username: string; phone: string; email?: string; password: string }) => Promise<boolean>;
   sendPasswordResetOtp: (identifier: string) => Promise<{ success: boolean; otpCode?: string; customerName?: string; contactLabel?: string; error?: string }>;
   resetCustomerPassword: (identifier: string, newPassword: string) => boolean;
   logoutCustomer: () => void;
@@ -3393,24 +3393,64 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     setIsCustomerDashboardOpen(true);
   };
 
-  const loginCustomer = (identifier: string, password: string): boolean => {
+  const loginCustomer = async (identifier: string, password: string): Promise<boolean> => {
     const cleanId = identifier.trim().toLowerCase();
-    const matched = customerAccounts.find(
-      (acc) =>
-        (acc.username?.toLowerCase() === cleanId ||
-          acc.phone.replace(/[^0-9]/g, '') === identifier.replace(/[^0-9]/g, '') ||
-          acc.email.toLowerCase() === cleanId) &&
-        (acc.password || '123456') === password
-    );
+    const idDigits = identifier.replace(/[^0-9]/g, '').slice(-11);
+    let matched = customerAccountsRef.current.find((acc) => {
+      const accDigits = String(acc.phone || '').replace(/[^0-9]/g, '').slice(-11);
+      const idMatch =
+        (acc.username && acc.username.toLowerCase() === cleanId) ||
+        (idDigits.length >= 10 && accDigits === idDigits) ||
+        (acc.email && acc.email.toLowerCase() === cleanId);
+      return Boolean(idMatch) && (acc.password || '123456') === password;
+    });
+
+    if (!matched) {
+      try {
+        const res = await fetch('/api/customer/login', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ identifier: identifier.trim(), password })
+        });
+        const json = await safeParseJson<{ success?: boolean; customer?: CustomerProfile }>(res);
+        if (res.ok && json?.success && json.customer) {
+          matched = { ...json.customer, password };
+          setCustomerAccounts((prev) => {
+            const exists = prev.some(
+              (a) =>
+                (idDigits.length >= 10 && a.phone.replace(/[^0-9]/g, '').slice(-11) === idDigits) ||
+                (matched!.username && a.username?.toLowerCase() === matched!.username.toLowerCase())
+            );
+            if (exists) {
+              return prev.map((a) =>
+                (idDigits.length >= 10 && a.phone.replace(/[^0-9]/g, '').slice(-11) === idDigits) ||
+                (matched!.username && a.username?.toLowerCase() === matched!.username.toLowerCase())
+                  ? { ...a, ...matched! }
+                  : a
+              );
+            }
+            return [matched!, ...prev];
+          });
+        }
+      } catch {}
+    }
 
     if (matched) {
-      setCustomerProfile(matched);
+      const nextWallet = Math.max(0, Number(matched.lifetimeWalletBalance ?? matched.walletBalance ?? 0));
+      const normalizedMatched: CustomerProfile = {
+        ...matched,
+        walletBalance: nextWallet,
+        lifetimeWalletBalance: nextWallet
+      };
+      setCustomerProfile(normalizedMatched);
+      setCustomerWalletBalance(nextWallet);
+      safeStorageSetItem('buyonebd_customer_wallet_v3', String(nextWallet));
       setIsCustomerLoggedIn(true);
       safeStorageSetItem('buyonebd_customer_auth_v3', 'true');
       setIsCustomerLoginOpen(false);
       setIsCustomerDashboardOpen(true);
-      void hydrateCustomerAccountData(matched.phone);
-      addToast('success', t('লগইন সফল হয়েছে!', 'Welcome Back!'), matched.name);
+      void hydrateCustomerAccountData(normalizedMatched.phone);
+      addToast('success', t('লগইন সফল হয়েছে!', 'Welcome Back!'), normalizedMatched.name);
       return true;
     }
 
@@ -3422,16 +3462,20 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     return false;
   };
 
-  const registerCustomer = (data: {
+  const registerCustomer = async (data: {
     name: string;
     username: string;
     phone: string;
     email?: string;
     password: string;
-  }): boolean => {
+  }): Promise<boolean> => {
     const cleanUser = data.username.trim().toLowerCase();
-    const exists = customerAccounts.some(
-      (a) => a.username?.toLowerCase() === cleanUser || a.phone === data.phone.trim()
+    const cleanPhone = data.phone.trim();
+    const phoneDigits = cleanPhone.replace(/[^0-9]/g, '').slice(-11);
+    const exists = customerAccountsRef.current.some(
+      (a) =>
+        (a.username && a.username.toLowerCase() === cleanUser) ||
+        (phoneDigits.length >= 10 && a.phone.replace(/[^0-9]/g, '').slice(-11) === phoneDigits)
     );
     if (exists) {
       addToast(
@@ -3442,23 +3486,53 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       return false;
     }
 
+    let serverCustomer: CustomerProfile | null = null;
+    try {
+      const res = await fetch('/api/customer/register', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          name: data.name.trim(),
+          username: cleanUser,
+          phone: cleanPhone,
+          email: data.email?.trim() || `${cleanUser}@buyonebd.com`,
+          password: data.password
+        })
+      });
+      const json = await safeParseJson<{ success?: boolean; customer?: CustomerProfile; error?: string }>(res);
+      if (res.status === 409) {
+        addToast(
+          'warning',
+          t('অ্যাকাউন্ট ইতিমধ্যে রয়েছে', 'Account Already Exists'),
+          json?.error || t('অনুগ্রহ করে লগইন করুন বা অন্য ফোন/ইউজারনেম দিন।', 'Please sign in or use a different phone/username.')
+        );
+        return false;
+      }
+      if (res.ok && json?.success && json.customer) {
+        serverCustomer = json.customer;
+      }
+    } catch {}
+
     const newAcc: CustomerProfile = {
-      name: data.name.trim(),
-      username: cleanUser,
-      phone: data.phone.trim(),
-      email: data.email?.trim() || `${cleanUser}@buyonebd.com`,
-      address: '',
-      district: 'Dhaka - Inside City',
+      name: serverCustomer?.name || data.name.trim(),
+      username: serverCustomer?.username || cleanUser,
+      phone: serverCustomer?.phone || cleanPhone,
+      email: serverCustomer?.email || data.email?.trim() || `${cleanUser}@buyonebd.com`,
+      address: serverCustomer?.address || '',
+      district: serverCustomer?.district || 'Dhaka - Inside City',
       password: data.password,
       loyaltyPoints: 0,
-      walletBalance: customerWalletBalance,
-      browsingHistory: customerProfile.browsingHistory || [],
-      savedCoupons: customerProfile.savedCoupons || []
+      walletBalance: 0,
+      lifetimeWalletBalance: 0,
+      browsingHistory: [],
+      savedCoupons: []
     };
 
     lastLocalMutationAtRef.current = Date.now();
-    setCustomerAccounts((prev) => [...prev, newAcc]);
+    setCustomerAccounts((prev) => [newAcc, ...prev]);
     saveCustomerToFirestore(newAcc).catch(() => {});
+    setCustomerWalletBalance(0);
+    safeStorageSetItem('buyonebd_customer_wallet_v3', '0');
     setCustomerProfile(newAcc);
     setIsCustomerLoggedIn(true);
     safeStorageSetItem('buyonebd_customer_auth_v3', 'true');
@@ -3534,6 +3608,8 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const logoutCustomer = () => {
     setIsCustomerLoggedIn(false);
     localStorage.removeItem('buyonebd_customer_auth_v3');
+    setCustomerWalletBalance(0);
+    safeStorageSetItem('buyonebd_customer_wallet_v3', '0');
     setIsCustomerDashboardOpen(false);
     addToast('info', t('সাইন আউট সম্পন্ন', 'Signed Out'), '');
   };
@@ -3555,6 +3631,20 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         accs.map((a) => (a.phone === prev.phone || a.username === prev.username ? next : a))
       );
       saveCustomerToFirestore(next).catch(() => {});
+      fetch('/api/customer/profile', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          originalPhone: prev.phone,
+          originalUsername: prev.username,
+          name: next.name,
+          username: next.username,
+          phone: next.phone,
+          email: next.email,
+          address: next.address,
+          district: next.district
+        })
+      }).catch(() => {});
       return next;
     });
     addToast('success', t('প্রোফাইল আপডেট সম্পন্ন', 'Profile Updated'), t('আপনার তথ্য সফলভাবে সংরক্ষিত হয়েছে।', 'Changes saved successfully.'));
@@ -4074,32 +4164,75 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const updateCustomerAccountByAdmin = (identifier: string, updates: Partial<CustomerProfile>): boolean => {
     const cleanId = identifier.trim().toLowerCase();
     const cleanDigits = identifier.replace(/[^0-9]/g, '').slice(-11);
-    let found = false;
-    let targetName = identifier;
-    const nextAccounts = customerAccounts.map((acc) => {
+    const matchedPrev = customerAccounts.find((acc) => {
       const accDigits = acc.phone.replace(/[^0-9]/g, '').slice(-11);
-      const matches =
+      return (
         (acc.username && acc.username.toLowerCase() === cleanId) ||
         (acc.email && acc.email.toLowerCase() === cleanId) ||
-        (cleanDigits && accDigits === cleanDigits) ||
+        (cleanDigits.length >= 10 && accDigits === cleanDigits) ||
         acc.phone.toLowerCase() === cleanId ||
-        acc.name.toLowerCase() === cleanId;
-      if (!matches) return acc;
-      found = true;
-      targetName = updates.name || acc.name;
-      const updated = { ...acc, ...updates };
-      saveCustomerToFirestore(updated).catch(() => {});
-      return updated;
+        acc.name.toLowerCase() === cleanId
+      );
     });
-    if (!found) return false;
+    if (!matchedPrev) return false;
+
+    const targetName = updates.name || matchedPrev.name;
+    const nextWallet =
+      typeof updates.walletBalance === 'number'
+        ? Math.max(0, updates.walletBalance)
+        : matchedPrev.walletBalance;
+    const updatedProfile: CustomerProfile = {
+      ...matchedPrev,
+      ...updates,
+      walletBalance: nextWallet,
+      lifetimeWalletBalance:
+        typeof updates.walletBalance === 'number'
+          ? nextWallet
+          : matchedPrev.lifetimeWalletBalance ?? nextWallet
+    };
+
+    const nextAccounts = customerAccounts.map((acc) =>
+      acc === matchedPrev ? updatedProfile : acc
+    );
+    saveCustomerToFirestore(updatedProfile).catch(() => {});
+
     lastLocalMutationAtRef.current = Date.now();
     setCustomerAccounts(nextAccounts);
     const activeDigits = (customerProfile.phone || '').replace(/[^0-9]/g, '').slice(-11);
     if (
-      (cleanDigits && activeDigits === cleanDigits) ||
+      (cleanDigits.length >= 10 && activeDigits === cleanDigits) ||
       (customerProfile.email && customerProfile.email.toLowerCase() === cleanId)
     ) {
-      setCustomerProfile((cp) => ({ ...cp, ...updates }));
+      setCustomerProfile((cp) => ({
+        ...cp,
+        ...updates,
+        walletBalance: nextWallet,
+        lifetimeWalletBalance: updatedProfile.lifetimeWalletBalance
+      }));
+      if (typeof updates.walletBalance === 'number') {
+        const bal = Math.max(0, updates.walletBalance);
+        setCustomerWalletBalance(bal);
+        safeStorageSetItem('buyonebd_customer_wallet_v3', String(bal));
+      }
+    }
+    if (
+      typeof updates.walletBalance === 'number' &&
+      updatedProfile.walletBalance !== matchedPrev.walletBalance
+    ) {
+      const delta = updatedProfile.walletBalance - (matchedPrev.walletBalance || 0);
+      if (delta !== 0) {
+        fetch('/api/wallet/adjust', {
+          method: 'POST',
+          headers: getAdminAuthHeaders({ 'Content-Type': 'application/json' }),
+          body: JSON.stringify({
+            identifier: updatedProfile.phone || identifier,
+            delta,
+            reason: 'Admin Account Edit',
+            name: updatedProfile.name,
+            email: updatedProfile.email
+          })
+        }).catch(() => {});
+      }
     }
     addToast('success', t(`${targetName} তথ্য আপডেট হয়েছে`, `Updated Customer: ${targetName}`), '');
     return true;
@@ -4281,9 +4414,11 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       if (topRes && topRes.ok) {
         const wJson = await safeParseJson<{
           success?: boolean;
+          accountFound?: boolean;
           topUps?: WalletTopUpRequest[];
           walletBalance?: number;
           lifetimeWalletBalance?: number;
+          customer?: Partial<CustomerProfile> | null;
         }>(topRes);
         if (wJson?.success) {
           if (Array.isArray(wJson.topUps)) {
@@ -4297,11 +4432,35 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
               );
             });
           }
-          const serverBal = Number(wJson.lifetimeWalletBalance ?? wJson.walletBalance);
-          if (Number.isFinite(serverBal)) {
-            setCustomerWalletBalance(serverBal);
-            safeStorageSetItem('buyonebd_customer_wallet_v3', String(serverBal));
-            setCustomerProfile((cp) => ({ ...cp, walletBalance: serverBal }));
+          if (wJson.accountFound) {
+            const serverBal = Math.max(0, Number(wJson.lifetimeWalletBalance ?? wJson.walletBalance ?? 0));
+            const currentDigits = String(customerPhoneRef.current || '').replace(/[^0-9]/g, '').slice(-11);
+            if (currentDigits === digits) {
+              setCustomerWalletBalance(serverBal);
+              safeStorageSetItem('buyonebd_customer_wallet_v3', String(serverBal));
+              setCustomerProfile((cp) => ({
+                ...cp,
+                ...(wJson.customer ? wJson.customer : {}),
+                walletBalance: serverBal,
+                lifetimeWalletBalance: serverBal
+              }));
+            }
+            if (wJson.customer) {
+              setCustomerAccounts((prev) => {
+                const exists = prev.some((a) => a.phone.replace(/[^0-9]/g, '').slice(-11) === digits);
+                if (!exists) return prev;
+                return prev.map((a) =>
+                  a.phone.replace(/[^0-9]/g, '').slice(-11) === digits
+                    ? {
+                        ...a,
+                        ...wJson.customer,
+                        walletBalance: serverBal,
+                        lifetimeWalletBalance: serverBal
+                      }
+                    : a
+                );
+              });
+            }
           }
         }
       }
@@ -4385,7 +4544,13 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         headers: getAdminAuthHeaders({ 'Content-Type': 'application/json' }),
         body: JSON.stringify({ decision: 'approved' })
       });
-      const json = await safeParseJson<{ success?: boolean; topUp?: WalletTopUpRequest; walletBalance?: number; error?: string }>(apiRes);
+      const json = await safeParseJson<{
+        success?: boolean;
+        topUp?: WalletTopUpRequest;
+        walletBalance?: number;
+        customerAccount?: CustomerProfile | null;
+        error?: string;
+      }>(apiRes);
       if (!apiRes.ok || !json?.success) {
         addToast('error', t('অনুমোদন ব্যর্থ', 'Approval Failed'), json?.error || `HTTP ${apiRes.status}`);
         return;
@@ -4428,6 +4593,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
           setCustomerProfile((cp) => ({
             ...cp,
             walletBalance: json.walletBalance!,
+            lifetimeWalletBalance: json.walletBalance!,
             lastWalletCreditAt: cp.lastWalletCreditAt || nowIso
           }));
         } else {
@@ -4435,19 +4601,40 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         }
       }
 
-      setCustomerAccounts((prev) =>
-        prev.map((acc) => {
+      setCustomerAccounts((prev) => {
+        const matchedExists = prev.some((acc) => acc.phone.replace(/[^0-9]/g, '').slice(-11) === reqPhone);
+        if (!matchedExists) {
+          const createdAcc: CustomerProfile = {
+            name: json.customerAccount?.name || req.customerName || 'Customer',
+            username: json.customerAccount?.username || reqPhone || `cust${Date.now()}`,
+            phone: json.customerAccount?.phone || req.customerPhone,
+            email: json.customerAccount?.email || `${reqPhone || 'customer'}@buyonebd.com`,
+            address: json.customerAccount?.address || '',
+            district: json.customerAccount?.district || 'Dhaka - Inside City',
+            loyaltyPoints: json.customerAccount?.loyaltyPoints || 0,
+            walletBalance: typeof json.walletBalance === 'number' ? json.walletBalance : req.amount,
+            lifetimeWalletBalance: typeof json.walletBalance === 'number' ? json.walletBalance : req.amount,
+            lastWalletCreditAt: nowIso
+          };
+          saveCustomerToFirestore(createdAcc).catch(() => {});
+          return [createdAcc, ...prev];
+        }
+        return prev.map((acc) => {
           if (acc.phone.replace(/[^0-9]/g, '').slice(-11) !== reqPhone) return acc;
-          const nextBal = typeof json.walletBalance === 'number' ? json.walletBalance : (acc.walletBalance || 0) + req.amount;
-          const updated = {
+          const nextBal =
+            typeof json.walletBalance === 'number'
+              ? json.walletBalance
+              : Math.max(0, Number(acc.lifetimeWalletBalance ?? acc.walletBalance ?? 0) + req.amount);
+          const updated: CustomerProfile = {
             ...acc,
             walletBalance: nextBal,
+            lifetimeWalletBalance: nextBal,
             lastWalletCreditAt: acc.lastWalletCreditAt || nowIso
           };
           saveCustomerToFirestore(updated).catch(() => {});
           return updated;
-        })
-      );
+        });
+      });
 
       addToast(
         'success',
@@ -4574,6 +4761,10 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
   const adjustCustomerWalletByAdmin = (delta: number, reason?: string) => {
     if (delta === 0) return;
+    if (customerProfile?.phone) {
+      adjustSpecificCustomerBalance(customerProfile.phone, delta, reason);
+      return;
+    }
     const nowIso = new Date().toISOString();
     lastLocalMutationAtRef.current = Date.now();
     setCustomerWalletBalance((prev) => {
@@ -4587,6 +4778,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         const updatedCp = {
           ...cp,
           walletBalance: next,
+          lifetimeWalletBalance: next,
           lastWalletCreditAt: delta > 0 ? cp.lastWalletCreditAt || nowIso : cp.lastWalletCreditAt
         };
         saveCustomerToFirestore(updatedCp).catch(() => {});
@@ -4604,7 +4796,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const adjustSpecificCustomerBalance = (identifier: string, delta: number, reason?: string): boolean => {
     if (!identifier || delta === 0) return false;
     const cleanId = identifier.trim().toLowerCase();
-    const cleanDigits = identifier.replace(/[^0-9]/g, '');
+    const cleanDigits = identifier.replace(/[^0-9]/g, '').slice(-11);
     const nowIso = new Date().toISOString();
 
     let found = false;
@@ -4612,36 +4804,110 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     let targetName = identifier;
     let updatedAccount: CustomerProfile | null = null;
 
-    const nextAccounts = customerAccounts.map((acc) => {
+    let nextAccounts = customerAccountsRef.current.map((acc) => {
+      const accDigits = acc.phone.replace(/[^0-9]/g, '').slice(-11);
       const matches =
         (acc.username && acc.username.toLowerCase() === cleanId) ||
         (acc.email && acc.email.toLowerCase() === cleanId) ||
-        (cleanDigits && acc.phone.replace(/[^0-9]/g, '') === cleanDigits);
+        (cleanDigits.length >= 10 && accDigits === cleanDigits) ||
+        acc.phone.toLowerCase() === cleanId;
       if (!matches) return acc;
 
       found = true;
       targetName = acc.name;
-      updatedBalance = Math.max(0, (acc.walletBalance || 0) + delta);
+      const baseBal = Number(acc.lifetimeWalletBalance ?? acc.walletBalance ?? 0);
+      updatedBalance = Math.max(0, baseBal + delta);
       updatedAccount = {
         ...acc,
         walletBalance: updatedBalance,
+        lifetimeWalletBalance: updatedBalance,
         lastWalletCreditAt: delta > 0 ? acc.lastWalletCreditAt || nowIso : acc.lastWalletCreditAt
       };
       return updatedAccount;
     });
 
-    if (!found) return false;
+    if (!found) {
+      // Fallback: auto-create customer profile from matching order or valid 11-digit phone
+      const matchedOrder = ordersRef.current.find((ord) => {
+        const oDigits = String(ord.customer?.phone || '').replace(/[^0-9]/g, '').slice(-11);
+        const oEmail = String((ord.customer as { email?: string } | undefined)?.email || '').trim().toLowerCase();
+        return (cleanDigits.length >= 10 && oDigits === cleanDigits) || (oEmail && oEmail === cleanId);
+      });
+      if (!matchedOrder && cleanDigits.length < 10) return false;
+      const resolvedPhone = String(matchedOrder?.customer?.phone || identifier).trim();
+      const resolvedDigits = resolvedPhone.replace(/[^0-9]/g, '').slice(-11);
+      targetName = matchedOrder?.customer?.name || 'Customer';
+      updatedBalance = Math.max(0, delta);
+      updatedAccount = {
+        name: targetName,
+        username: resolvedDigits || `cust${Date.now()}`,
+        phone: resolvedPhone,
+        email: (matchedOrder?.customer as { email?: string } | undefined)?.email || `${resolvedDigits || 'customer'}@buyonebd.com`,
+        address: matchedOrder?.customer?.address || '',
+        district: matchedOrder?.customer?.district || 'Dhaka - Inside City',
+        loyaltyPoints: 0,
+        walletBalance: updatedBalance,
+        lifetimeWalletBalance: updatedBalance,
+        lastWalletCreditAt: delta > 0 ? nowIso : undefined,
+        browsingHistory: [],
+        savedCoupons: []
+      };
+      nextAccounts = [updatedAccount, ...nextAccounts];
+      found = true;
+    }
 
     lastLocalMutationAtRef.current = Date.now();
     setCustomerAccounts(nextAccounts);
     if (updatedAccount) saveCustomerToFirestore(updatedAccount).catch(() => {});
 
-    // Also sync active customer wallet if same customer is currently active in browser
+    // Persist directly to Express server + push live WS wallet:sync
+    fetch('/api/wallet/adjust', {
+      method: 'POST',
+      headers: getAdminAuthHeaders({ 'Content-Type': 'application/json' }),
+      body: JSON.stringify({
+        identifier: updatedAccount?.phone || identifier,
+        delta,
+        reason: reason || (delta > 0 ? 'Admin Credited' : 'Admin Deducted'),
+        name: updatedAccount?.name,
+        email: updatedAccount?.email
+      })
+    })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((srvJson) => {
+        if (srvJson?.success && typeof srvJson.walletBalance === 'number') {
+          const srvBal = srvJson.walletBalance;
+          const srvPhoneDigits = String(srvJson.customerAccount?.phone || updatedAccount?.phone || '')
+            .replace(/[^0-9]/g, '')
+            .slice(-11);
+          if (srvPhoneDigits) {
+            setCustomerAccounts((prev) =>
+              prev.map((acc) =>
+                acc.phone.replace(/[^0-9]/g, '').slice(-11) === srvPhoneDigits
+                  ? { ...acc, walletBalance: srvBal, lifetimeWalletBalance: srvBal }
+                  : acc
+              )
+            );
+            const activeCustDigits = String(customerPhoneRef.current || '').replace(/[^0-9]/g, '').slice(-11);
+            if (activeCustDigits && activeCustDigits === srvPhoneDigits) {
+              setCustomerWalletBalance(srvBal);
+              safeStorageSetItem('buyonebd_customer_wallet_v3', String(srvBal));
+              setCustomerProfile((cp) => ({
+                ...cp,
+                walletBalance: srvBal,
+                lifetimeWalletBalance: srvBal
+              }));
+            }
+          }
+        }
+      })
+      .catch(() => {});
+
+    // Sync active browser profile only if it actually matches the adjusted user
+    const activeDigits = (customerProfile.phone || '').replace(/[^0-9]/g, '').slice(-11);
     const activeMatches =
       (customerProfile.username && customerProfile.username.toLowerCase() === cleanId) ||
       (customerProfile.email && customerProfile.email.toLowerCase() === cleanId) ||
-      (cleanDigits && customerProfile.phone.replace(/[^0-9]/g, '') === cleanDigits) ||
-      nextAccounts.length <= 1;
+      (cleanDigits.length >= 10 && activeDigits === cleanDigits);
 
     if (activeMatches) {
       setCustomerWalletBalance(updatedBalance);
@@ -4653,6 +4919,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       setCustomerProfile((cp) => ({
         ...cp,
         walletBalance: updatedBalance,
+        lifetimeWalletBalance: updatedBalance,
         lastWalletCreditAt: delta > 0 ? cp.lastWalletCreditAt || nowIso : cp.lastWalletCreditAt
       }));
     }
@@ -6481,7 +6748,9 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     } catch {}
 
     // 3. Also pull from Firestore directly using stateless getDoc/getDocs (avoids persistent Watch/onSnapshot internal assertion crashes)
+    const isNavigatorOnline = typeof navigator === 'undefined' || navigator.onLine !== false;
     const shouldPullFirestore =
+      isNavigatorOnline &&
       !isFirestorePullInFlightRef.current &&
       (forceFirestore ||
         lastFirestorePullAtRef.current === 0 ||
@@ -7157,11 +7426,33 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
             });
           }
           const myPhoneDigits = String(customerPhoneRef.current || '').replace(/[^0-9]/g, '').slice(-11);
-          const msgPhoneDigits = String(msg.customerPhone || '').replace(/[^0-9]/g, '').slice(-11);
+          const msgPhoneDigits = String(msg.customerPhone || msg.customerAccount?.phone || '').replace(/[^0-9]/g, '').slice(-11);
+          if (msgPhoneDigits && typeof msg.walletBalance === 'number') {
+            setCustomerAccounts((prev) => {
+              const exists = prev.some((a) => a.phone.replace(/[^0-9]/g, '').slice(-11) === msgPhoneDigits);
+              if (!exists && msg.customerAccount) {
+                return [{ ...msg.customerAccount, walletBalance: msg.walletBalance, lifetimeWalletBalance: msg.walletBalance }, ...prev];
+              }
+              return prev.map((a) =>
+                a.phone.replace(/[^0-9]/g, '').slice(-11) === msgPhoneDigits
+                  ? {
+                      ...a,
+                      ...(msg.customerAccount || {}),
+                      walletBalance: msg.walletBalance,
+                      lifetimeWalletBalance: msg.walletBalance
+                    }
+                  : a
+              );
+            });
+          }
           if (myPhoneDigits && msgPhoneDigits && myPhoneDigits === msgPhoneDigits && typeof msg.walletBalance === 'number') {
             setCustomerWalletBalance(msg.walletBalance);
             safeStorageSetItem('buyonebd_customer_wallet_v3', String(msg.walletBalance));
-            setCustomerProfile((cp) => ({ ...cp, walletBalance: msg.walletBalance }));
+            setCustomerProfile((cp) => ({
+              ...cp,
+              walletBalance: msg.walletBalance,
+              lifetimeWalletBalance: msg.walletBalance
+            }));
           }
           if (Array.isArray(msg.userNotifications)) {
             setPublishedNotifications((prev) => {

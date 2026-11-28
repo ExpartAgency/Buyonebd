@@ -2411,7 +2411,22 @@ app.post('/api/store/sync', requireAdminAuth, (req, res) => {
     spinRewards: preserveNonEmpty(spinRewards, current.spinRewards),
     categories: preserveNonEmpty(categories, current.categories),
     sliders: preserveNonEmpty(sliders, current.sliders),
-    customerAccounts: preserveNonEmpty(customerAccounts, current.customerAccounts),
+    customerAccounts: Array.isArray(customerAccounts)
+      ? unionMergePartners(
+          preservePasswords(
+            customerAccounts.map((acc: any) =>
+              acc && typeof acc === 'object'
+                ? {
+                    ...acc,
+                    lifetimeWalletBalance: Number(acc.lifetimeWalletBalance ?? acc.walletBalance ?? 0)
+                  }
+                : acc
+            ),
+            current.customerAccounts
+          ),
+          current.customerAccounts
+        )
+      : current.customerAccounts,
     walletTopUps: walletTopUps !== undefined ? walletTopUps : current.walletTopUps,
     abandonedCarts: (abandonedCarts !== undefined ? abandonedCarts : current.abandonedCarts || []).filter(
       (c: any) => c && c.id && !DEMO_FAKE_ABANDONED_CART_IDS.has(String(c.id))
@@ -3194,13 +3209,33 @@ app.get('/api/wallet/topups', (req, res) => {
   const acc = accounts.find(
     (a) => a && String(a.phone || '').replace(/[^0-9]/g, '').slice(-11) === phoneDigits
   );
+  const lifetimeBal = acc ? Math.max(0, Number(acc.lifetimeWalletBalance ?? acc.walletBalance ?? 0)) : 0;
+  const promoBal = acc ? Math.max(0, Number(acc.promoBalance ?? 0)) : 0;
   return res.json({
     success: true,
+    accountFound: Boolean(acc),
     topUps: matchedTopUps,
-    walletBalance: acc ? Number(acc.lifetimeWalletBalance ?? acc.walletBalance ?? 0) : 0,
-    lifetimeWalletBalance: acc ? Number(acc.lifetimeWalletBalance ?? acc.walletBalance ?? 0) : 0,
-    promoBalance: acc ? Number(acc.promoBalance ?? 0) : 0,
-    promoExpiresAt: acc?.promoExpiresAt || null
+    walletBalance: lifetimeBal,
+    lifetimeWalletBalance: lifetimeBal,
+    promoBalance: promoBal,
+    promoExpiresAt: acc?.promoExpiresAt || null,
+    customer: acc
+      ? {
+          name: acc.name,
+          username: acc.username,
+          phone: acc.phone,
+          email: acc.email,
+          address: acc.address || '',
+          district: acc.district || 'Dhaka - Inside City',
+          loyaltyPoints: Number(acc.loyaltyPoints || 0),
+          walletBalance: lifetimeBal,
+          lifetimeWalletBalance: lifetimeBal,
+          promoBalance: promoBal,
+          lastWalletCreditAt: acc.lastWalletCreditAt,
+          savedCoupons: Array.isArray(acc.savedCoupons) ? acc.savedCoupons : [],
+          browsingHistory: Array.isArray(acc.browsingHistory) ? acc.browsingHistory : []
+        }
+      : null
   });
 });
 
@@ -3235,6 +3270,7 @@ app.post('/api/wallet/topup/:id/decision', requireAdminAuth, (req, res) => {
     current.walletTopUps = list;
 
     let updatedWalletBalance: number | undefined;
+    let updatedCustomerAccount: any = null;
     if (decision === 'approved') {
       const targetPhoneDigits = String(existing.customerPhone || '').replace(/[^0-9]/g, '').slice(-11);
       const accounts: any[] = Array.isArray(current.customerAccounts) ? [...current.customerAccounts] : [];
@@ -3244,26 +3280,34 @@ app.post('/api/wallet/topup/:id/decision', requireAdminAuth, (req, res) => {
       const creditAmount = Math.max(0, Number(existing.amount) || 0);
       if (accIdx !== -1) {
         const acc = accounts[accIdx];
-        const nextLifetime = Number(acc.lifetimeWalletBalance ?? acc.walletBalance ?? 0) + creditAmount;
-        accounts[accIdx] = {
+        const nextLifetime = Math.max(0, Number(acc.lifetimeWalletBalance ?? acc.walletBalance ?? 0) + creditAmount);
+        updatedCustomerAccount = {
           ...acc,
           lifetimeWalletBalance: nextLifetime,
-          walletBalance: nextLifetime + (Number(acc.promoBalance) || 0),
+          walletBalance: nextLifetime,
+          lastWalletCreditAt: acc.lastWalletCreditAt || nowIso,
           updatedAt: nowIso
         };
+        accounts[accIdx] = updatedCustomerAccount;
         updatedWalletBalance = nextLifetime;
       } else {
         updatedWalletBalance = creditAmount;
-        accounts.unshift({
+        updatedCustomerAccount = {
           phone: existing.customerPhone,
           name: existing.customerName || 'Customer',
+          username: targetPhoneDigits || `cust${Date.now()}`,
+          email: `${targetPhoneDigits || 'customer'}@buyonebd.com`,
+          address: '',
+          district: 'Dhaka - Inside City',
           lifetimeWalletBalance: creditAmount,
           walletBalance: creditAmount,
           promoBalance: 0,
           loyaltyPoints: 0,
+          lastWalletCreditAt: nowIso,
           createdAt: nowIso,
           updatedAt: nowIso
-        });
+        };
+        accounts.unshift(updatedCustomerAccount);
       }
       current.customerAccounts = accounts;
     }
@@ -3294,21 +3338,297 @@ app.post('/api/wallet/topup/:id/decision', requireAdminAuth, (req, res) => {
     current.userNotifications = [notif, ...(Array.isArray(current.userNotifications) ? current.userNotifications : [])].slice(0, 120);
     current.lastUpdated = nowIso;
     saveStoreData(current);
+    const safeAccOut = updatedCustomerAccount
+      ? (() => {
+          const { password: _pw, ...rest } = updatedCustomerAccount;
+          return rest;
+        })()
+      : null;
     broadcastWs({
       type: 'wallet:sync',
       topUp: updatedTopUp,
       customerPhone: existing.customerPhone,
       walletBalance: updatedWalletBalance,
+      customerAccount: safeAccOut,
       userNotifications: current.userNotifications
     });
 
     return res.json({
       success: true,
       topUp: updatedTopUp,
-      walletBalance: updatedWalletBalance
+      walletBalance: updatedWalletBalance,
+      customerAccount: safeAccOut
     });
   } catch (err: any) {
     return res.status(500).json({ success: false, error: err?.message || 'Wallet decision failed' });
+  }
+});
+
+// Admin Direct Single-User Wallet Balance Adjustment
+app.post('/api/wallet/adjust', requireAdminAuth, (req, res) => {
+  try {
+    const clean = sanitizeInput(req.body || {});
+    const identifier = String(clean.identifier || '').trim();
+    const delta = Math.round(Number(clean.delta) || 0);
+    const reason = String(clean.reason || '').trim().slice(0, 200);
+    const fallbackName = String(clean.name || '').trim().slice(0, 120);
+    const fallbackEmail = String(clean.email || '').trim().toLowerCase().slice(0, 160);
+
+    if (!identifier || !Number.isFinite(delta) || delta === 0) {
+      return res.status(400).json({ success: false, error: 'Valid customer identifier and non-zero delta are required.' });
+    }
+
+    const cleanId = identifier.toLowerCase();
+    const idDigits = identifier.replace(/[^0-9]/g, '').slice(-11);
+    const current = loadStoreData() || {};
+    const accounts: any[] = Array.isArray(current.customerAccounts) ? [...current.customerAccounts] : [];
+    const ordersList: any[] = Array.isArray(current.orders) ? current.orders : [];
+    const nowIso = new Date().toISOString();
+
+    let accIdx = accounts.findIndex((a) => {
+      if (!a) return false;
+      const aPhone = String(a.phone || '').replace(/[^0-9]/g, '').slice(-11);
+      const aUser = String(a.username || '').trim().toLowerCase();
+      const aEmail = String(a.email || '').trim().toLowerCase();
+      return (
+        (idDigits.length >= 10 && aPhone === idDigits) ||
+        (aUser && aUser === cleanId) ||
+        (aEmail && aEmail === cleanId)
+      );
+    });
+
+    if (accIdx === -1) {
+      // Check if customer placed an order without registering yet, or has valid phone
+      const matchedOrder = ordersList.find((o) => {
+        const oPhone = String(o?.customer?.phone || '').replace(/[^0-9]/g, '').slice(-11);
+        const oEmail = String(o?.customer?.email || '').trim().toLowerCase();
+        return (idDigits.length >= 10 && oPhone === idDigits) || (oEmail && oEmail === cleanId);
+      });
+      if (!matchedOrder && idDigits.length < 10) {
+        return res.status(404).json({ success: false, error: 'Customer profile not found.' });
+      }
+      const orderPhone = String(matchedOrder?.customer?.phone || identifier).trim();
+      const orderDigits = orderPhone.replace(/[^0-9]/g, '').slice(-11);
+      const newAccount = {
+        name: matchedOrder?.customer?.name || fallbackName || 'Customer',
+        username: (orderDigits || `cust${Date.now()}`).slice(0, 24),
+        phone: orderPhone,
+        email: matchedOrder?.customer?.email || fallbackEmail || `${orderDigits || 'customer'}@buyonebd.com`,
+        address: matchedOrder?.customer?.address || '',
+        district: matchedOrder?.customer?.district || 'Dhaka - Inside City',
+        loyaltyPoints: 0,
+        walletBalance: 0,
+        lifetimeWalletBalance: 0,
+        promoBalance: 0,
+        createdAt: nowIso,
+        updatedAt: nowIso
+      };
+      accounts.unshift(newAccount);
+      accIdx = 0;
+    }
+
+    const target = accounts[accIdx];
+    const currentLifetime = Math.max(0, Number(target.lifetimeWalletBalance ?? target.walletBalance ?? 0));
+    const nextLifetime = Math.max(0, currentLifetime + delta);
+    const updatedAcc = {
+      ...target,
+      lifetimeWalletBalance: nextLifetime,
+      walletBalance: nextLifetime,
+      lastWalletCreditAt: delta > 0 ? target.lastWalletCreditAt || nowIso : target.lastWalletCreditAt,
+      updatedAt: nowIso
+    };
+    accounts[accIdx] = updatedAcc;
+    current.customerAccounts = accounts;
+
+    const absDelta = Math.abs(delta);
+    const notif = {
+      id: `notif-wallet-adj-${Date.now()}-${Math.floor(100 + Math.random() * 899)}`,
+      category: 'promo',
+      title:
+        delta > 0
+          ? `Wallet Credited (+৳${absDelta.toLocaleString()})`
+          : `Wallet Adjusted (-৳${absDelta.toLocaleString()})`,
+      titleBn:
+        delta > 0
+          ? `ওয়ালেটে +৳${absDelta.toLocaleString()} যোগ হয়েছে`
+          : `ওয়ালেট থেকে ৳${absDelta.toLocaleString()} সমন্বয় হয়েছে`,
+      message: `${reason ? `${reason} · ` : ''}Updated Lifetime Wallet Balance: ৳${nextLifetime.toLocaleString()}.`,
+      messageBn: `${reason ? `${reason} · ` : ''}আপনার বর্তমান লাইফটাইম ওয়ালেট ব্যালেন্স: ৳${nextLifetime.toLocaleString()}।`,
+      createdAt: nowIso,
+      actionType: 'open_wallet',
+      targetPhone: updatedAcc.phone
+    };
+    current.userNotifications = [notif, ...(Array.isArray(current.userNotifications) ? current.userNotifications : [])].slice(0, 120);
+    current.lastUpdated = nowIso;
+    saveStoreData(current);
+
+    const { password: _pw, ...safeAccOut } = updatedAcc;
+    broadcastWs({
+      type: 'wallet:sync',
+      customerPhone: updatedAcc.phone,
+      walletBalance: nextLifetime,
+      customerAccount: safeAccOut,
+      userNotifications: current.userNotifications
+    });
+
+    return res.json({
+      success: true,
+      walletBalance: nextLifetime,
+      customerAccount: safeAccOut
+    });
+  } catch (err: any) {
+    return res.status(500).json({ success: false, error: err?.message || 'Failed to adjust customer wallet balance' });
+  }
+});
+
+// Storefront Public Customer Registration, Login & Profile Sync
+app.post('/api/customer/register', (req, res) => {
+  try {
+    const clean = sanitizeInput(req.body || {});
+    const name = String(clean.name || '').trim().slice(0, 120);
+    const username = String(clean.username || '').trim().toLowerCase().slice(0, 60);
+    const phone = String(clean.phone || '').trim().slice(0, 32);
+    const phoneDigits = phone.replace(/[^0-9]/g, '').slice(-11);
+    const emailRaw = String(clean.email || '').trim().toLowerCase().slice(0, 160);
+    const password = String(req.body?.password || '').slice(0, 120);
+
+    if (!name || phoneDigits.length < 10 || !username || password.length < 4) {
+      return res.status(400).json({
+        success: false,
+        error: 'Name, username, valid 11-digit phone number, and password (min 4 chars) are required.'
+      });
+    }
+
+    const current = loadStoreData() || {};
+    const accounts: any[] = Array.isArray(current.customerAccounts) ? [...current.customerAccounts] : [];
+    const dup = accounts.find((a) => {
+      if (!a) return false;
+      const aDigits = String(a.phone || '').replace(/[^0-9]/g, '').slice(-11);
+      const aUser = String(a.username || '').trim().toLowerCase();
+      return (aUser && aUser === username) || (phoneDigits && aDigits === phoneDigits);
+    });
+    if (dup) {
+      return res.status(409).json({
+        success: false,
+        error: 'An account with this phone number or username already exists.'
+      });
+    }
+
+    const nowIso = new Date().toISOString();
+    const newAcc = {
+      name,
+      username,
+      phone,
+      email: emailRaw || `${username}@buyonebd.com`,
+      address: String(clean.address || '').trim().slice(0, 260),
+      district: String(clean.district || 'Dhaka - Inside City').trim().slice(0, 80),
+      password,
+      loyaltyPoints: 0,
+      walletBalance: 0,
+      lifetimeWalletBalance: 0,
+      promoBalance: 0,
+      browsingHistory: [],
+      savedCoupons: [],
+      createdAt: nowIso,
+      updatedAt: nowIso
+    };
+    current.customerAccounts = [newAcc, ...accounts];
+    current.lastUpdated = nowIso;
+    saveStoreData(current);
+
+    const { password: _pw, ...safeAcc } = newAcc;
+    return res.json({ success: true, customer: safeAcc });
+  } catch (err: any) {
+    return res.status(500).json({ success: false, error: err?.message || 'Registration failed' });
+  }
+});
+
+app.post('/api/customer/login', (req, res) => {
+  try {
+    const identifier = String(req.body?.identifier || '').trim().toLowerCase();
+    const idDigits = identifier.replace(/[^0-9]/g, '').slice(-11);
+    const password = String(req.body?.password || '');
+
+    if (!identifier || !password) {
+      return res.status(400).json({ success: false, error: 'Identifier and password are required.' });
+    }
+
+    const current = loadStoreData() || {};
+    const accounts: any[] = Array.isArray(current.customerAccounts) ? current.customerAccounts : [];
+    const matched = accounts.find((a) => {
+      if (!a) return false;
+      const aDigits = String(a.phone || '').replace(/[^0-9]/g, '').slice(-11);
+      const aUser = String(a.username || '').trim().toLowerCase();
+      const aEmail = String(a.email || '').trim().toLowerCase();
+      const idMatch =
+        (aUser && aUser === identifier) ||
+        (aEmail && aEmail === identifier) ||
+        (idDigits.length >= 10 && aDigits === idDigits);
+      if (!idMatch) return false;
+      return String(a.password || '123456') === password;
+    });
+
+    if (!matched) {
+      return res.status(401).json({ success: false, error: 'Invalid username, phone, email, or password.' });
+    }
+
+    const bal = Math.max(0, Number(matched.lifetimeWalletBalance ?? matched.walletBalance ?? 0));
+    const { password: _pw, ...safeMatched } = matched;
+    return res.json({
+      success: true,
+      customer: {
+        ...safeMatched,
+        walletBalance: bal,
+        lifetimeWalletBalance: bal
+      }
+    });
+  } catch (err: any) {
+    return res.status(500).json({ success: false, error: err?.message || 'Login failed' });
+  }
+});
+
+app.post('/api/customer/profile', (req, res) => {
+  try {
+    const clean = sanitizeInput(req.body || {});
+    const originalPhone = String(clean.originalPhone || clean.phone || '').replace(/[^0-9]/g, '').slice(-11);
+    const originalUsername = String(clean.originalUsername || clean.username || '').trim().toLowerCase();
+    if (originalPhone.length < 10 && !originalUsername) {
+      return res.status(400).json({ success: false, error: 'Customer phone or username is required.' });
+    }
+
+    const current = loadStoreData() || {};
+    const accounts: any[] = Array.isArray(current.customerAccounts) ? [...current.customerAccounts] : [];
+    const idx = accounts.findIndex((a) => {
+      if (!a) return false;
+      const aDigits = String(a.phone || '').replace(/[^0-9]/g, '').slice(-11);
+      const aUser = String(a.username || '').trim().toLowerCase();
+      return (originalPhone.length >= 10 && aDigits === originalPhone) || (originalUsername && aUser === originalUsername);
+    });
+    if (idx === -1) {
+      return res.status(404).json({ success: false, error: 'Customer profile not found.' });
+    }
+
+    const existing = accounts[idx];
+    const nowIso = new Date().toISOString();
+    const updatedAcc = {
+      ...existing,
+      name: clean.name ? String(clean.name).trim().slice(0, 120) : existing.name,
+      username: clean.username ? String(clean.username).trim().toLowerCase().slice(0, 60) : existing.username,
+      phone: clean.phone ? String(clean.phone).trim().slice(0, 32) : existing.phone,
+      email: clean.email !== undefined ? String(clean.email).trim().toLowerCase().slice(0, 160) : existing.email,
+      address: clean.address !== undefined ? String(clean.address).trim().slice(0, 260) : existing.address,
+      district: clean.district ? String(clean.district).trim().slice(0, 80) : existing.district,
+      updatedAt: nowIso
+    };
+    accounts[idx] = updatedAcc;
+    current.customerAccounts = accounts;
+    current.lastUpdated = nowIso;
+    saveStoreData(current);
+
+    const { password: _pw, ...safeAcc } = updatedAcc;
+    return res.json({ success: true, customer: safeAcc });
+  } catch (err: any) {
+    return res.status(500).json({ success: false, error: err?.message || 'Failed to update profile' });
   }
 });
 

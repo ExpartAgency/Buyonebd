@@ -454,9 +454,9 @@ export const AIVoiceCallModal: React.FC = () => {
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-0 sm:p-4 bg-black/85 backdrop-blur-md animate-in fade-in duration-300">
-      <div className="relative w-full h-full sm:h-auto sm:max-h-[92vh] sm:max-w-lg bg-slate-900 sm:border sm:border-slate-800 sm:rounded-3xl shadow-2xl overflow-y-auto text-white flex flex-col justify-between">
+      <div className="relative w-full h-[100dvh] sm:h-auto sm:max-h-[92dvh] sm:max-w-lg bg-slate-900 sm:border sm:border-slate-800 sm:rounded-3xl shadow-2xl overflow-y-auto overscroll-contain text-white flex flex-col justify-between">
         {/* Top Banner */}
-        <div className="bg-gradient-to-r from-emerald-600 via-teal-600 to-emerald-700 px-4 py-3 sm:px-5 sm:py-3.5 flex items-center justify-between shrink-0 sticky top-0 z-20">
+        <div className="bg-gradient-to-r from-emerald-600 via-teal-600 to-emerald-700 px-4 pt-[max(0.75rem,env(safe-area-inset-top))] pb-3 sm:px-5 sm:py-3.5 flex items-center justify-between gap-2 shrink-0 sticky top-0 z-20">
           <div className="flex items-center gap-2 min-w-0">
             <span className="text-[11px] sm:text-xs font-bold tracking-wider uppercase text-emerald-50 flex items-center gap-1.5 truncate">
               <Headphones className="w-4 h-4 shrink-0" />
@@ -479,7 +479,7 @@ export const AIVoiceCallModal: React.FC = () => {
         </div>
 
         {/* Body */}
-        <div className="p-4 sm:p-6 flex flex-col items-center text-center space-y-3">
+        <div className="p-4 pb-[max(1.25rem,env(safe-area-inset-bottom))] sm:p-6 flex flex-col items-center text-center space-y-3">
           {/* Avatar */}
           <div className="relative my-1 flex items-center justify-center">
             <div
@@ -550,7 +550,7 @@ export const AIVoiceCallModal: React.FC = () => {
                   </span>
                 </span>
                 <div className="flex items-center gap-2 tabular-nums">
-                  <span className="font-mono font-black text-emerald-300">৳{displayOrder.pricing.total.toLocaleString()}</span>
+                  <span className="font-mono font-black text-emerald-300">৳{(Number(displayOrder.pricing?.total) || 0).toLocaleString()}</span>
                   {showOrderDetails ? <ChevronUp className="w-4 h-4 text-slate-400" /> : <ChevronDown className="w-4 h-4 text-slate-400" />}
                 </div>
               </button>
@@ -559,22 +559,24 @@ export const AIVoiceCallModal: React.FC = () => {
                 <div className="p-3 space-y-2.5 text-xs">
                   <div className="bg-slate-900/70 p-2.5 rounded-xl border border-slate-700/50 space-y-1">
                     <div className="flex flex-wrap items-center justify-between gap-1 font-bold text-slate-200">
-                      <span>{displayOrder.customer.name}</span>
-                      <span className="font-mono text-emerald-400">{displayOrder.customer.phone}</span>
+                      <span>{displayOrder.customer?.name || 'Customer'}</span>
+                      <span className="font-mono text-emerald-400">{displayOrder.customer?.phone || ''}</span>
                     </div>
                     <p className="text-[11px] text-slate-400 flex items-start gap-1">
                       <MapPin className="w-3.5 h-3.5 text-emerald-500 shrink-0 mt-0.5" />
                       <span>
-                        {displayOrder.customer.address}, {displayOrder.customer.thana}, {displayOrder.customer.district}
+                        {[displayOrder.customer?.address, displayOrder.customer?.thana, displayOrder.customer?.district]
+                          .filter(Boolean)
+                          .join(', ')}
                       </span>
                     </p>
                   </div>
 
                   <div className="max-h-32 overflow-y-auto space-y-1.5 pr-1">
-                    {displayOrder.items.map((item, idx) => (
+                    {(displayOrder.items || []).map((item, idx) => (
                       <div key={idx} className="flex items-center gap-2.5 bg-slate-900/50 p-2 rounded-xl border border-slate-800">
                         {item.image?.trim() ? (
-                          <img src={item.image} alt={item.productTitle} referrerPolicy="no-referrer" className="w-9 h-9 rounded-lg object-cover shrink-0 border border-slate-700" />
+                          <img src={item.image} alt={item.productTitle || 'Product'} referrerPolicy="no-referrer" className="w-9 h-9 rounded-lg object-cover shrink-0 border border-slate-700" />
                         ) : (
                           <div className="w-9 h-9 rounded-lg bg-slate-800 shrink-0 border border-slate-700" />
                         )}
@@ -585,7 +587,7 @@ export const AIVoiceCallModal: React.FC = () => {
                         </div>
                         <div className="text-right shrink-0 font-mono tabular-nums">
                           <span className="text-[11px] font-bold text-emerald-400 block">
-                            ৳{(item.price * item.quantity).toLocaleString()}
+                            ৳{((Number((item as any)?.price ?? (item as any)?.unitPrice ?? (item as any)?.product?.price) || 0) * (Number(item?.quantity) || 1)).toLocaleString()}
                           </span>
                         </div>
                       </div>
@@ -595,7 +597,7 @@ export const AIVoiceCallModal: React.FC = () => {
                   <div className="bg-slate-900/70 p-2 rounded-xl border border-slate-700/50 flex justify-between text-[11px] text-slate-300 tabular-nums">
                     <span className="flex items-center gap-1">
                       <CreditCard className="w-3 h-3 text-emerald-400" />
-                      {t('পেমেন্ট:', 'Payment:')} <strong className="uppercase">{displayOrder.payment.method}</strong>
+                      {t('পেমেন্ট:', 'Payment:')} <strong className="uppercase">{displayOrder.payment?.method || 'cod'}</strong>
                     </span>
                     <span>
                       {t('ডেলিভারি:', 'Delivery:')} ৳{displayOrder.pricing.deliveryFee}
@@ -737,27 +739,27 @@ export const AIVoiceCallModal: React.FC = () => {
           {isBackendBrowserCall && activeBrowserCall.status === 'connected' && (
             <div className="w-full space-y-3 pt-1">
               {/* Customer two-way live talk input + voice recognition mic */}
-              <form onSubmit={handleSendBrowserTalk} className="flex items-center gap-2">
+              <form onSubmit={handleSendBrowserTalk} className="flex items-center gap-2 min-w-0">
                 <input
                   type="text"
                   value={liveTalkInput}
                   onChange={(e) => setLiveTalkInput(e.target.value)}
                   placeholder={t('কথা বলুন বা মেসেজ টাইপ করুন...', 'Speak or type during call...')}
-                  className="flex-1 bg-slate-800 border border-slate-700 text-white placeholder-slate-400 text-xs rounded-xl px-3.5 py-2.5 focus:outline-none focus:border-emerald-500"
+                  className="flex-1 min-w-0 bg-slate-800 border border-slate-700 text-white placeholder-slate-400 text-base sm:text-xs rounded-xl px-3.5 py-2.5 focus:outline-none focus:border-emerald-500"
                 />
                 <button
                   type="button"
                   onClick={handleToggleVoiceMic}
-                  className={`p-2.5 rounded-xl cursor-pointer transition-colors ${
+                  className={`p-2.5 rounded-xl shrink-0 cursor-pointer transition-colors ${
                     isListeningMic ? 'bg-rose-600 text-white' : 'bg-slate-800 text-emerald-400 hover:bg-slate-700'
                   }`}
                   title={t('ভয়েস দিয়ে বলুন', 'Speak with Microphone')}
                 >
-                  {isListeningMic ? <Mic className="w-4 h-4" /> : <Mic className="w-4 h-4" />}
+                  <Mic className="w-4 h-4" />
                 </button>
                 <button
                   type="submit"
-                  className="p-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white cursor-pointer"
+                  className="p-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white shrink-0 cursor-pointer"
                 >
                   <Send className="w-4 h-4" />
                 </button>

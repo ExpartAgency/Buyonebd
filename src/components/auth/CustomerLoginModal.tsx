@@ -57,14 +57,14 @@ export const CustomerLoginModal: React.FC = () => {
 
   if (!isCustomerLoginOpen) return null;
 
-  const handleLoginSubmit = (e: React.FormEvent) => {
+  const handleLoginSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    loginCustomer(identifier, password);
+    await loginCustomer(identifier, password);
   };
 
-  const handleRegisterSubmit = (e: React.FormEvent) => {
+  const handleRegisterSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    registerCustomer({
+    await registerCustomer({
       name: regName,
       username: regUsername,
       phone: regPhone,

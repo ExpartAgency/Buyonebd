@@ -81,7 +81,7 @@ export const ProductCard: React.FC<ProductCardProps> = React.memo(({
       : null;
 
   const showCardViews =
-    settings.viewerCounter?.enabled !== false && settings.viewerCounter?.showOnCards === true;
+    settings.viewerCounter?.enabled !== false && settings.viewerCounter?.showOnCards !== false;
 
   const handleWaitlistClick = (e: React.MouseEvent) => {
     e.stopPropagation();

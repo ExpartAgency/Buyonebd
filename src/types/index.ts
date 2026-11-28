@@ -975,6 +975,8 @@ export interface CustomerProfile {
   password?: string;
   loyaltyPoints: number;
   walletBalance: number;
+  lifetimeWalletBalance?: number;
+  promoBalance?: number;
   spinBonusBalance?: number;
   spinBonusExpiresAt?: string;
   lastPurchaseAt?: string;

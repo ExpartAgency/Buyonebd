@@ -176,7 +176,13 @@ export const WhatsAppAgentModal: React.FC = () => {
   }, [sessionMessages.length, isWhatsAppOpen]);
 
   useEffect(() => {
-    if (isWhatsAppOpen && activeTab === 'chat' && !showInquiryForm) {
+    if (
+      isWhatsAppOpen &&
+      activeTab === 'chat' &&
+      !showInquiryForm &&
+      typeof window !== 'undefined' &&
+      window.innerWidth >= 640
+    ) {
       setTimeout(() => chatInputRef.current?.focus(), 80);
     }
   }, [isWhatsAppOpen, activeTab, showInquiryForm]);
@@ -341,7 +347,7 @@ export const WhatsAppAgentModal: React.FC = () => {
     return rawText
       .replace(/Live human support mode enabled\.?\s*/gi, 'Direct Support Desk connected. ')
       .replace(/হিউম্যান সাপোর্ট/gi, 'সরাসরি সাপোর্ট ডেস্ক')
-      .replace(/human/gi, 'specialist');
+      .replace(/\bhuman\b/gi, 'specialist');
   };
 
   return (
@@ -375,10 +381,10 @@ export const WhatsAppAgentModal: React.FC = () => {
 
       {/* Storefront Customer Support & WhatsApp Concierge Panel */}
       {isWhatsAppOpen && (
-        <div className="fixed bottom-20 md:bottom-6 right-2.5 left-2.5 sm:left-auto sm:right-6 z-50 sm:w-[420px] h-[590px] max-h-[84vh] bg-white dark:bg-slate-900 rounded-2xl shadow-2xl border border-slate-200 dark:border-slate-800 flex flex-col overflow-hidden animate-in fade-in slide-in-from-bottom-4 duration-200">
+        <div className="fixed inset-0 sm:inset-auto sm:bottom-6 sm:right-6 z-50 w-full sm:w-[420px] h-[100dvh] sm:h-[600px] sm:max-h-[86dvh] bg-white dark:bg-slate-900 rounded-none sm:rounded-2xl shadow-2xl border-0 sm:border sm:border-slate-200 dark:sm:border-slate-800 flex flex-col overflow-hidden animate-in fade-in slide-in-from-bottom-4 duration-200">
           {/* Header */}
-          <div className="bg-slate-900 px-4 py-3.5 text-white flex items-center justify-between gap-3 shrink-0 border-b border-slate-800">
-            <div className="flex items-center gap-3 min-w-0">
+          <div className="bg-slate-900 px-3.5 sm:px-4 pt-[max(0.875rem,env(safe-area-inset-top))] pb-3.5 sm:py-3.5 text-white flex items-center justify-between gap-2 sm:gap-3 shrink-0 border-b border-slate-800">
+            <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
               <div className="relative w-9 h-9 rounded-xl bg-emerald-600/20 border border-emerald-500/35 flex items-center justify-center text-emerald-400 shrink-0">
                 <Headphones className="w-4 h-4" />
                 <span className="absolute -bottom-0.5 -right-0.5 w-2.5 h-2.5 rounded-full bg-emerald-400 border-2 border-slate-900" />
@@ -402,9 +408,9 @@ export const WhatsAppAgentModal: React.FC = () => {
                 title={t('সরাসরি WhatsApp অ্যাপ খুলুন', 'Open Official WhatsApp Chat')}
                 className="px-2.5 py-1.5 text-[11px] font-semibold bg-emerald-600 hover:bg-emerald-500 text-white rounded-lg transition-colors cursor-pointer flex items-center gap-1 whitespace-nowrap"
               >
-                <MessageCircle className="w-3.5 h-3.5" />
-                <span className="hidden xs:inline">WhatsApp</span>
-                <ArrowUpRight className="w-3 h-3" />
+                <MessageCircle className="w-3.5 h-3.5 shrink-0" />
+                <span className="hidden sm:inline">WhatsApp</span>
+                <ArrowUpRight className="w-3 h-3 shrink-0" />
               </button>
               <button
                 type="button"
@@ -422,46 +428,46 @@ export const WhatsAppAgentModal: React.FC = () => {
             <button
               type="button"
               onClick={() => setActiveTab('chat')}
-              className={`py-2.5 px-2 flex items-center justify-center gap-1.5 cursor-pointer border-b-2 transition-colors whitespace-nowrap ${
+              className={`py-2.5 px-1.5 sm:px-2 flex items-center justify-center gap-1 sm:gap-1.5 cursor-pointer border-b-2 transition-colors whitespace-nowrap ${
                 activeTab === 'chat'
                   ? 'border-emerald-700 text-emerald-700 dark:text-emerald-400 dark:border-emerald-400 bg-emerald-50/50 dark:bg-emerald-950/20'
                   : 'border-transparent text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
               }`}
             >
               <MessageSquareText className="w-3.5 h-3.5 shrink-0" />
-              <span>{t('লাইভ চ্যাট', 'Live Chat')}</span>
+              <span className="truncate">{t('লাইভ চ্যাট', 'Live Chat')}</span>
             </button>
             <button
               type="button"
               onClick={() => setActiveTab('whatsapp')}
-              className={`py-2.5 px-2 flex items-center justify-center gap-1.5 cursor-pointer border-b-2 transition-colors whitespace-nowrap ${
+              className={`py-2.5 px-1.5 sm:px-2 flex items-center justify-center gap-1 sm:gap-1.5 cursor-pointer border-b-2 transition-colors whitespace-nowrap ${
                 activeTab === 'whatsapp'
                   ? 'border-emerald-600 text-emerald-700 dark:text-emerald-400 dark:border-emerald-400 bg-emerald-50/50 dark:bg-emerald-950/20'
                   : 'border-transparent text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
               }`}
             >
               <MessageCircle className="w-3.5 h-3.5 shrink-0 text-emerald-600 dark:text-emerald-400" />
-              <span>WhatsApp</span>
+              <span className="truncate">WhatsApp</span>
             </button>
             <button
               type="button"
               onClick={() => setActiveTab('call')}
-              className={`py-2.5 px-2 flex items-center justify-center gap-1.5 cursor-pointer border-b-2 transition-colors whitespace-nowrap ${
+              className={`py-2.5 px-1.5 sm:px-2 flex items-center justify-center gap-1 sm:gap-1.5 cursor-pointer border-b-2 transition-colors whitespace-nowrap ${
                 activeTab === 'call'
                   ? 'border-emerald-700 text-emerald-700 dark:text-emerald-400 dark:border-emerald-400 bg-emerald-50/50 dark:bg-emerald-950/20'
                   : 'border-transparent text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
               }`}
             >
               <PhoneCall className="w-3.5 h-3.5 shrink-0" />
-              <span>{t('কল ডেস্ক', 'Call Desk')}</span>
+              <span className="truncate">{t('কল ডেস্ক', 'Call Desk')}</span>
             </button>
           </div>
 
           {/* TAB 1: LIVE SUPPORT CHAT & OPTIONAL CALLBACK FORM */}
           {activeTab === 'chat' && (
             <>
-              <div className="bg-slate-50 dark:bg-slate-950/70 px-3.5 py-2 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-2 text-[11px] shrink-0">
-                <span className="font-medium text-slate-600 dark:text-slate-300 truncate flex items-center gap-1.5">
+              <div className="bg-slate-50 dark:bg-slate-950/70 px-3 sm:px-3.5 py-2 border-b border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-1.5 sm:gap-2 text-[11px] shrink-0">
+                <span className="font-medium text-slate-600 dark:text-slate-300 truncate flex items-center gap-1.5 min-w-0">
                   <span className={`w-2 h-2 rounded-full shrink-0 ${currentSession?.manualMode ? 'bg-amber-500' : 'bg-emerald-500'}`} />
                   <span className="truncate">
                     {showInquiryForm
@@ -487,11 +493,10 @@ export const WhatsAppAgentModal: React.FC = () => {
                     <button
                       type="button"
                       onClick={() => {
-                        if (!currentSession) return;
-                        if (currentSession.manualMode) {
+                        if (currentSession?.manualMode) {
                           toggleChatManualMode(currentSession.id, false);
                         } else {
-                          requestDirectDeskSupport(currentSession.id);
+                          requestDirectDeskSupport(currentSession?.id);
                         }
                       }}
                       className={`px-2.5 py-1 rounded-md font-semibold text-[11px] cursor-pointer shrink-0 transition-colors border whitespace-nowrap ${
@@ -509,7 +514,7 @@ export const WhatsAppAgentModal: React.FC = () => {
               </div>
 
               {showInquiryForm ? (
-                <div className="flex-1 overflow-y-auto p-5 bg-white dark:bg-slate-900 flex flex-col justify-between">
+                <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-4 sm:p-5 bg-white dark:bg-slate-900 flex flex-col justify-between">
                   {!leadSubmittedOk ? (
                     <form onSubmit={handleLeadInquirySubmit} noValidate className="space-y-3.5">
                       <h3 className="text-center font-extrabold text-base sm:text-lg text-slate-900 dark:text-white leading-snug px-2">
@@ -532,15 +537,15 @@ export const WhatsAppAgentModal: React.FC = () => {
                             if (leadError) setLeadError('');
                           }}
                           placeholder={t('আপনার নাম লিখুন', 'Enter your name')}
-                          className="w-full px-3.5 py-2.5 rounded-xl bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 text-sm text-slate-900 dark:text-white placeholder-slate-400 focus:outline-none focus:border-[#4CAF50] focus:ring-1 focus:ring-[#4CAF50]"
+                          className="w-full px-3.5 py-2.5 rounded-xl bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 text-base sm:text-sm text-slate-900 dark:text-white placeholder-slate-400 focus:outline-none focus:border-[#4CAF50] focus:ring-1 focus:ring-[#4CAF50]"
                         />
 
-                        <div className="flex items-stretch gap-2">
+                        <div className="flex items-stretch gap-2 min-w-0">
                           <select
                             value={leadCountryCode}
                             onChange={(e) => setLeadCountryCode(e.target.value)}
                             aria-label="Country code"
-                            className="w-24 px-2 py-2.5 rounded-xl bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 text-sm font-semibold text-slate-900 dark:text-white focus:outline-none focus:border-[#4CAF50]"
+                            className="w-24 shrink-0 px-2 py-2.5 rounded-xl bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 text-base sm:text-sm font-semibold text-slate-900 dark:text-white focus:outline-none focus:border-[#4CAF50]"
                           >
                             <option value="+880">+880</option>
                             <option value="+91">+91</option>
@@ -559,7 +564,7 @@ export const WhatsAppAgentModal: React.FC = () => {
                               if (leadError) setLeadError('');
                             }}
                             placeholder={t('আপনার মোবাইল নম্বর লিখুন', 'Enter your mobile number')}
-                            className="flex-1 px-3.5 py-2.5 rounded-xl bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 text-sm text-slate-900 dark:text-white placeholder-slate-400 focus:outline-none focus:border-[#4CAF50] focus:ring-1 focus:ring-[#4CAF50]"
+                            className="flex-1 min-w-0 px-3.5 py-2.5 rounded-xl bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 text-base sm:text-sm text-slate-900 dark:text-white placeholder-slate-400 focus:outline-none focus:border-[#4CAF50] focus:ring-1 focus:ring-[#4CAF50]"
                           />
                         </div>
 
@@ -573,10 +578,10 @@ export const WhatsAppAgentModal: React.FC = () => {
                               if (leadError) setLeadError('');
                             }}
                             placeholder={t('আপনার প্রশ্নটি এখানে লিখুন', 'Write your query here')}
-                            className="w-full px-3.5 py-2.5 rounded-xl bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 text-sm text-slate-900 dark:text-white placeholder-slate-400 focus:outline-none focus:border-[#4CAF50] focus:ring-1 focus:ring-[#4CAF50] resize-none"
+                            className="w-full px-3.5 py-2.5 rounded-xl bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 text-base sm:text-sm text-slate-900 dark:text-white placeholder-slate-400 focus:outline-none focus:border-[#4CAF50] focus:ring-1 focus:ring-[#4CAF50] resize-none"
                           />
 
-                          <div className="flex items-center justify-between gap-2">
+                          <div className="flex flex-wrap items-center justify-between gap-2">
                             <div className="flex flex-wrap items-center gap-1.5">
                               {[
                                 t('দাম ও ডিসকাউন্ট?', 'Price & Discount?'),
@@ -681,9 +686,9 @@ export const WhatsAppAgentModal: React.FC = () => {
               ) : (
                 <>
 
-              <div className="flex-1 p-3.5 overflow-y-auto space-y-3 bg-slate-50/70 dark:bg-slate-950 text-xs">
+              <div className="min-h-0 flex-1 p-3 sm:p-3.5 overflow-y-auto overscroll-contain space-y-3 bg-slate-50/70 dark:bg-slate-950 text-xs">
                 {selectedProductForPage && (
-                  <div className="p-2.5 rounded-xl bg-white dark:bg-slate-900 border border-emerald-200 dark:border-emerald-800/70 flex items-center gap-2.5 shadow-2xs">
+                  <div className="p-2.5 rounded-xl bg-white dark:bg-slate-900 border border-emerald-200 dark:border-emerald-800/70 flex flex-wrap sm:flex-nowrap items-center gap-2.5 shadow-2xs">
                     {selectedProductForPage.images?.[0] && (
                       <img
                         src={selectedProductForPage.images[0]}
@@ -708,7 +713,7 @@ export const WhatsAppAgentModal: React.FC = () => {
                             : `Tell me price and delivery for ${selectedProductForPage.title}`
                         )
                       }
-                      className="px-2.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-[10px] font-bold shrink-0 cursor-pointer whitespace-nowrap"
+                      className="w-full sm:w-auto px-2.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-[10px] font-bold shrink-0 cursor-pointer whitespace-nowrap"
                     >
                       {t('জিজ্ঞাসা করুন', 'Ask Info')}
                     </button>
@@ -720,8 +725,8 @@ export const WhatsAppAgentModal: React.FC = () => {
                     <span className="text-[10px] font-semibold text-slate-500 dark:text-slate-400 mb-1 px-0.5">
                       {settings.storeName} {t('সাপোর্ট ডেস্ক', 'Support Desk')}
                     </span>
-                    <div className="max-w-[88%] rounded-2xl rounded-bl-sm px-3.5 py-2.5 bg-white dark:bg-slate-900 text-slate-800 dark:text-slate-100 border border-slate-200 dark:border-slate-800 shadow-xs">
-                      <p className="leading-relaxed text-[12.5px]">
+                    <div className="max-w-[90%] sm:max-w-[88%] rounded-2xl rounded-bl-sm px-3.5 py-2.5 bg-white dark:bg-slate-900 text-slate-800 dark:text-slate-100 border border-slate-200 dark:border-slate-800 shadow-xs">
+                      <p className="leading-relaxed text-[12.5px] break-words">
                         {t(
                           `আসসালামু আলাইকুম! ${settings.storeNameBn || settings.storeName} লাইভ সাপোর্টে স্বাগতম। পণ্য খুঁজতে, ডেলিভারি চার্জ জানতে বা অর্ডার ট্র্যাক করতে সরাসরি মেসেজ করুন।`,
                           `Assalamu Alaikum! Welcome to ${settings.storeName} Live Support. Ask about any product, delivery fee, or Order ID — instant replies with direct order cards.`
@@ -752,13 +757,13 @@ export const WhatsAppAgentModal: React.FC = () => {
                         </span>
                       )}
                       <div
-                        className={`max-w-[88%] rounded-2xl px-3.5 py-2.5 shadow-xs ${
+                        className={`max-w-[90%] sm:max-w-[88%] rounded-2xl px-3.5 py-2.5 shadow-xs ${
                           isCust
                             ? 'bg-emerald-700 text-white rounded-br-sm'
                             : 'bg-white dark:bg-slate-900 text-slate-800 dark:text-slate-100 rounded-bl-sm border border-slate-200 dark:border-slate-800'
                         }`}
                       >
-                        <p className="whitespace-pre-line leading-relaxed text-[12.5px]">
+                        <p className="whitespace-pre-line break-words leading-relaxed text-[12.5px]">
                           {displayBody}
                         </p>
 
@@ -770,7 +775,7 @@ export const WhatsAppAgentModal: React.FC = () => {
                               return (
                                 <div
                                   key={`${msg.id}-ap-${ap.id}`}
-                                  className="p-2 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 flex items-center gap-2.5"
+                                  className="p-2 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 flex flex-wrap sm:flex-nowrap items-center gap-2"
                                 >
                                   {ap.image ? (
                                     <img
@@ -794,7 +799,7 @@ export const WhatsAppAgentModal: React.FC = () => {
                                       )}
                                     </div>
                                   </div>
-                                  <div className="flex items-center gap-1 shrink-0">
+                                  <div className="flex items-center gap-1 shrink-0 w-full sm:w-auto justify-end">
                                     {fullProd && (
                                       <button
                                         type="button"
@@ -810,7 +815,7 @@ export const WhatsAppAgentModal: React.FC = () => {
                                     <button
                                       type="button"
                                       onClick={() => handleQuickAction(ap.stock > 0 ? `buy_${ap.id}` : `view_${ap.id}`)}
-                                      className="px-2 py-1 rounded-md bg-emerald-600 hover:bg-emerald-500 text-white text-[10px] font-bold cursor-pointer"
+                                      className="px-2.5 py-1 rounded-md bg-emerald-600 hover:bg-emerald-500 text-white text-[10px] font-bold cursor-pointer"
                                     >
                                       {ap.stock > 0 ? t('অর্ডার', 'Buy') : t('বিস্তারিত', 'Check')}
                                     </button>
@@ -925,7 +930,7 @@ export const WhatsAppAgentModal: React.FC = () => {
               </div>
 
               {/* Composer */}
-              <div className="bg-white dark:bg-slate-900 px-3 py-2.5 flex items-center gap-2 border-t border-slate-200 dark:border-slate-800 shrink-0">
+              <div className="bg-white dark:bg-slate-900 px-3 pt-2.5 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:py-2.5 flex items-center gap-2 border-t border-slate-200 dark:border-slate-800 shrink-0">
                 <input
                   ref={chatInputRef}
                   type="text"
@@ -933,7 +938,7 @@ export const WhatsAppAgentModal: React.FC = () => {
                   value={inputMessage}
                   onChange={(e) => setInputMessage(e.target.value)}
                   onKeyDown={(e) => e.key === 'Enter' && handleSend()}
-                  className="flex-1 bg-slate-100 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-slate-900 dark:text-white placeholder-slate-400 text-xs rounded-xl px-3.5 py-2.5 focus:outline-none focus:border-emerald-600 focus:ring-1 focus:ring-emerald-600 min-w-0"
+                  className="flex-1 bg-slate-100 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-slate-900 dark:text-white placeholder-slate-400 text-base sm:text-xs rounded-xl px-3.5 py-2.5 focus:outline-none focus:border-emerald-600 focus:ring-1 focus:ring-emerald-600 min-w-0"
                 />
                 <button
                   type="button"
@@ -952,7 +957,7 @@ export const WhatsAppAgentModal: React.FC = () => {
 
           {/* TAB 2: WHATSAPP DIRECT CHAT & PRODUCT INQUIRY */}
           {activeTab === 'whatsapp' && (
-            <div className="flex-1 overflow-y-auto p-4 space-y-3.5 bg-slate-50/70 dark:bg-slate-950 text-slate-900 dark:text-slate-100">
+            <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-4 pb-[max(1.25rem,env(safe-area-inset-bottom))] sm:pb-4 space-y-3.5 bg-slate-50/70 dark:bg-slate-950 text-slate-900 dark:text-slate-100">
               {/* Official WhatsApp Direct Banner */}
               <div className="p-3.5 rounded-2xl bg-emerald-950/95 border border-emerald-700/50 text-white space-y-2.5">
                 <div className="flex items-start justify-between gap-2">
@@ -1054,7 +1059,7 @@ export const WhatsAppAgentModal: React.FC = () => {
                   </h5>
                 </div>
 
-                <div className="grid grid-cols-2 gap-2">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                   <div>
                     <label className="block text-[10px] font-semibold text-slate-500 dark:text-slate-400 mb-1">
                       {t('আপনার নাম', 'Your Name')}
@@ -1064,7 +1069,7 @@ export const WhatsAppAgentModal: React.FC = () => {
                       value={waName}
                       onChange={(e) => setWaName(e.target.value)}
                       placeholder={t('নাম লিখুন', 'Full name')}
-                      className="w-full px-2.5 py-2 rounded-lg bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-xs text-slate-900 dark:text-white focus:outline-none focus:border-emerald-600"
+                      className="w-full px-3 py-2 rounded-lg bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-base sm:text-xs text-slate-900 dark:text-white focus:outline-none focus:border-emerald-600"
                     />
                   </div>
                   <div>
@@ -1077,7 +1082,7 @@ export const WhatsAppAgentModal: React.FC = () => {
                       value={waPhone}
                       onChange={(e) => setWaPhone(e.target.value)}
                       placeholder="01XXXXXXXXX"
-                      className="w-full px-2.5 py-2 rounded-lg bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-xs text-slate-900 dark:text-white font-mono focus:outline-none focus:border-emerald-600"
+                      className="w-full px-3 py-2 rounded-lg bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-base sm:text-xs text-slate-900 dark:text-white font-mono focus:outline-none focus:border-emerald-600"
                     />
                   </div>
                 </div>
@@ -1095,7 +1100,7 @@ export const WhatsAppAgentModal: React.FC = () => {
                       'পণ্য, সাইজ, ডেলিভারি বা অর্ডার সম্পর্কে লিখুন...',
                       'Ask about price, size, delivery or share a product inquiry...'
                     )}
-                    className="w-full px-2.5 py-2 rounded-lg bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-xs text-slate-900 dark:text-white focus:outline-none focus:border-emerald-600 resize-none"
+                    className="w-full px-3 py-2 rounded-lg bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-base sm:text-xs text-slate-900 dark:text-white focus:outline-none focus:border-emerald-600 resize-none"
                   />
                 </div>
 
@@ -1126,7 +1131,7 @@ export const WhatsAppAgentModal: React.FC = () => {
 
           {/* TAB 3: LIVE BROWSER CALL */}
           {activeTab === 'call' && (
-            <div className="flex-1 overflow-y-auto p-4 space-y-4 bg-slate-50/70 dark:bg-slate-950 text-slate-900 dark:text-slate-100">
+            <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-4 pb-[max(1.25rem,env(safe-area-inset-bottom))] sm:pb-4 space-y-4 bg-slate-50/70 dark:bg-slate-950 text-slate-900 dark:text-slate-100">
               <div className="p-4 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-center space-y-3 shadow-xs">
                 <div className="w-12 h-12 rounded-2xl mx-auto bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-200 dark:border-emerald-800 flex items-center justify-center text-emerald-700 dark:text-emerald-400">
                   <PhoneCall className="w-6 h-6" />
@@ -1143,7 +1148,7 @@ export const WhatsAppAgentModal: React.FC = () => {
                   </p>
                 </div>
 
-                <div className="grid grid-cols-2 gap-2.5 text-left">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-left">
                   <div>
                     <label className="block text-[10px] font-semibold text-slate-500 dark:text-slate-400 mb-1">
                       {t('আপনার নাম', 'Your Name')}
@@ -1153,7 +1158,7 @@ export const WhatsAppAgentModal: React.FC = () => {
                       value={callerName}
                       onChange={(e) => setCallerName(e.target.value)}
                       placeholder={t('নাম লিখুন', 'Caller name')}
-                      className="w-full px-2.5 py-2 rounded-lg bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-xs text-slate-900 dark:text-white focus:outline-none focus:border-emerald-600"
+                      className="w-full px-3 py-2 rounded-lg bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-base sm:text-xs text-slate-900 dark:text-white focus:outline-none focus:border-emerald-600"
                     />
                   </div>
                   <div>
@@ -1165,7 +1170,7 @@ export const WhatsAppAgentModal: React.FC = () => {
                       value={callerPhone}
                       onChange={(e) => setCallerPhone(e.target.value)}
                       placeholder="01XXXXXXXXX"
-                      className="w-full px-2.5 py-2 rounded-lg bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-xs text-slate-900 dark:text-white font-mono focus:outline-none focus:border-emerald-600"
+                      className="w-full px-3 py-2 rounded-lg bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-base sm:text-xs text-slate-900 dark:text-white font-mono focus:outline-none focus:border-emerald-600"
                     />
                   </div>
                 </div>
@@ -1203,7 +1208,7 @@ export const WhatsAppAgentModal: React.FC = () => {
                   {orders.slice(0, 2).map((ord) => (
                     <div
                       key={ord.id}
-                      className="p-3 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 flex items-center justify-between gap-2"
+                      className="p-3 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5"
                     >
                       <div className="min-w-0">
                         <span className="font-mono text-xs font-bold text-emerald-700 dark:text-emerald-400">#{ord.id}</span>
@@ -1215,7 +1220,7 @@ export const WhatsAppAgentModal: React.FC = () => {
                         <button
                           type="button"
                           onClick={() => handleLaunchBackendCall(ord)}
-                          className="px-2.5 py-1.5 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-[11px] font-semibold cursor-pointer"
+                          className="flex-1 sm:flex-initial px-2.5 py-1.5 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-[11px] font-semibold cursor-pointer whitespace-nowrap"
                         >
                           {t('কল ডেস্ক', 'Call Desk')}
                         </button>
@@ -1225,7 +1230,7 @@ export const WhatsAppAgentModal: React.FC = () => {
                             setIsWhatsAppOpen(false);
                             startAICall(ord);
                           }}
-                          className="px-2.5 py-1.5 rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 text-[11px] font-semibold cursor-pointer border border-slate-200 dark:border-slate-700"
+                          className="flex-1 sm:flex-initial px-2.5 py-1.5 rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 text-[11px] font-semibold cursor-pointer border border-slate-200 dark:border-slate-700 whitespace-nowrap"
                         >
                           {t('অটো কল', 'Verify Call')}
                         </button>

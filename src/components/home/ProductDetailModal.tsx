@@ -25,7 +25,10 @@ import {
   Scale,
   Sparkles,
   MapPin,
-  Calendar
+  Calendar,
+  Zap,
+  ChevronLeft,
+  ChevronRight
 } from 'lucide-react';
 import { Product } from '../../types';
 import { useStore } from '../../context/StoreContext';
@@ -151,8 +154,9 @@ export const ProductDetailModal: React.FC<ProductDetailModalProps> = ({
     isCustomerLoggedIn && customerProfile?.district ? customerProfile.district : 'Dhaka - Inside City'
   );
 
-  // Interactive Zoom State
+  // Interactive Zoom & Lightbox State
   const [isZoomed, setIsZoomed] = useState(false);
+  const [isLightboxOpen, setIsLightboxOpen] = useState(false);
   const [zoomPosition, setZoomPosition] = useState({ x: 50, y: 50 });
   const imageContainerRef = useRef<HTMLDivElement>(null);
 
@@ -183,6 +187,7 @@ export const ProductDetailModal: React.FC<ProductDetailModalProps> = ({
     setQuantity(1);
     setActiveTab('details');
     setIsZoomed(false);
+    setIsLightboxOpen(false);
     setShowAllModalReviews(false);
     setTargetPrice(Math.round(product.price * 0.85));
     setSelectedColor(product.colors?.[0] || '');
@@ -330,6 +335,13 @@ export const ProductDetailModal: React.FC<ProductDetailModalProps> = ({
       : product.brand || settings.storeName;
   const partnerPrice = getPartnerPriceInfo(product, quantity);
   const displayUnitPrice = partnerPrice.unitPrice;
+  const discountPercent =
+    product.originalPrice > displayUnitPrice
+      ? Math.round(((product.originalPrice - displayUnitPrice) / product.originalPrice) * 100)
+      : 0;
+  const isFlashActive =
+    settings.flashSale?.enabled !== false && (product.isFlashSale || discountPercent >= 20);
+  const galleryImages = (product.images || []).filter((img) => img && img.trim());
   const canonicalProductUrl = getProductCanonicalUrl(product);
 
   const variantSummary = [
@@ -533,22 +545,24 @@ export const ProductDetailModal: React.FC<ProductDetailModalProps> = ({
         {activeTab === 'details' && (
           <div ref={modalBodyRef} className="p-5 sm:p-7 overflow-y-auto space-y-8">
             <div className="grid grid-cols-1 md:grid-cols-2 gap-6 sm:gap-8">
-              {/* Left: Interactive Zoom Image, Thumbs & Delivery Estimator */}
+              {/* Left: Interactive Zoom Image, Lightbox, Thumbs & Delivery Estimator */}
               <div className="space-y-3">
                 <div
                   ref={imageContainerRef}
                   onMouseEnter={() => setIsZoomed(true)}
                   onMouseLeave={() => setIsZoomed(false)}
                   onMouseMove={handleMouseMove}
-                  onClick={() => setIsZoomed(!isZoomed)}
-                  className="relative aspect-square rounded-2xl overflow-hidden bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 cursor-crosshair group select-none"
+                  onClick={() => {
+                    if (galleryImages.length > 0) setIsLightboxOpen(true);
+                  }}
+                  className="relative aspect-square rounded-2xl overflow-hidden bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 cursor-zoom-in group select-none"
                 >
-                  {(product.images?.[selectedImageIdx]?.trim() || product.images?.[0]?.trim()) ? (
+                  {(galleryImages[selectedImageIdx] || galleryImages[0]) ? (
                     <img
-                      src={product.images?.[selectedImageIdx]?.trim() || product.images?.[0]?.trim()}
+                      src={galleryImages[selectedImageIdx] || galleryImages[0]}
                       alt={titleText}
                       className={`w-full h-full object-cover transition-transform duration-200 ${
-                        isZoomed ? 'scale-150' : 'scale-100'
+                        isZoomed ? 'scale-125' : 'scale-100'
                       }`}
                       style={
                         isZoomed
@@ -560,9 +574,28 @@ export const ProductDetailModal: React.FC<ProductDetailModalProps> = ({
                     <div className="w-full h-full bg-slate-200 dark:bg-slate-800" />
                   )}
 
-                  <div className="absolute bottom-3 right-3 p-1.5 rounded-lg bg-black/60 backdrop-blur-md text-white text-[11px] font-medium flex items-center gap-1 pointer-events-none opacity-80 group-hover:opacity-100">
-                    <ZoomIn className="w-3.5 h-3.5" />
-                    <span>{isZoomed ? t('জুম সক্রিয়', 'Zoomed') : t('জুম দেখতে হোভার করুন', 'Hover to zoom')}</span>
+                  {/* Small Top Left Discount Badge */}
+                  {discountPercent > 0 && (
+                    <div className="absolute top-2.5 left-2.5 pointer-events-none">
+                      <span className="inline-flex bg-emerald-600 text-white text-[8px] sm:text-[9px] font-bold px-1.5 py-0.5 rounded-md shadow-sm tabular-nums leading-none">
+                        -{discountPercent}% {t('ছাড়', 'OFF')}
+                      </span>
+                    </div>
+                  )}
+
+                  {/* Small Top Right Flash Deal Badge */}
+                  {isFlashActive && (
+                    <div className="absolute top-2.5 right-2.5 pointer-events-none">
+                      <span className="bg-rose-600 text-white text-[8px] sm:text-[9px] font-bold px-1.5 py-0.5 rounded-md shadow-sm flex items-center gap-0.5 leading-none">
+                        <Zap className="w-2.5 h-2.5 fill-amber-300 text-amber-300 shrink-0" />
+                        <span>{t('ফ্ল্যাশ ডিল', 'FLASH DEAL')}</span>
+                      </span>
+                    </div>
+                  )}
+
+                  <div className="absolute bottom-3 right-3 px-2 py-1 rounded-lg bg-black/65 backdrop-blur-md text-white text-[10px] font-bold flex items-center gap-1 pointer-events-none opacity-85 group-hover:opacity-100">
+                    <ZoomIn className="w-3 h-3 shrink-0" />
+                    <span>{t('বড় করে দেখতে ক্লিক করুন', 'Click image to view')}</span>
                   </div>
                 </div>
 
@@ -906,10 +939,10 @@ export const ProductDetailModal: React.FC<ProductDetailModalProps> = ({
                       <span>{t(settings.singleProductCms?.notifyMeBtnBn || 'স্টকে এলে জানান', settings.singleProductCms?.notifyMeBtnEn || 'Notify Me When Available')}</span>
                     </button>
                   ) : (
-                    <div className="grid grid-cols-2 gap-2">
+                    <div className="grid grid-cols-2 gap-1.5 sm:gap-2">
                       <button
                         onClick={handleOrderNow}
-                        className="w-full bg-emerald-600 hover:bg-emerald-700 text-white font-black text-xs sm:text-sm py-3 sm:py-3.5 px-2.5 sm:px-4 rounded-2xl shadow-xl shadow-emerald-600/30 flex items-center justify-center gap-1.5 sm:gap-2 cursor-pointer transition-all active:scale-95 whitespace-nowrap"
+                        className="w-full bg-emerald-600 hover:bg-emerald-700 text-white font-black text-[11px] min-[360px]:text-xs sm:text-sm py-3 sm:py-3.5 px-2 sm:px-4 rounded-2xl shadow-xl shadow-emerald-600/30 flex items-center justify-center gap-1 sm:gap-2 cursor-pointer transition-all active:scale-95 whitespace-nowrap"
                       >
                         <span>
                           {t(
@@ -919,14 +952,14 @@ export const ProductDetailModal: React.FC<ProductDetailModalProps> = ({
                               : settings.cmsTexts.orderNowBtnEn
                           )}
                         </span>
-                        <ArrowRight className="w-4 h-4 shrink-0" />
+                        <ArrowRight className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
                       </button>
 
                       <button
                         onClick={handleAddToCart}
-                        className="w-full bg-slate-900 hover:bg-slate-800 text-white font-black text-xs sm:text-sm py-3 sm:py-3.5 px-2.5 sm:px-4 rounded-2xl border border-slate-700 shadow-lg flex items-center justify-center gap-1.5 sm:gap-2 cursor-pointer transition-all active:scale-95 whitespace-nowrap"
+                        className="w-full bg-slate-900 hover:bg-slate-800 text-white font-black text-[11px] min-[360px]:text-xs sm:text-sm py-3 sm:py-3.5 px-2 sm:px-4 rounded-2xl border border-slate-700 shadow-lg flex items-center justify-center gap-1 sm:gap-2 cursor-pointer transition-all active:scale-95 whitespace-nowrap"
                       >
-                        <ShoppingBag className="w-4 h-4 text-emerald-400 shrink-0" />
+                        <ShoppingBag className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-emerald-400 shrink-0" />
                         <span>{t('কার্টে রাখুন', 'Add to Cart')}</span>
                       </button>
                     </div>
@@ -1307,6 +1340,70 @@ export const ProductDetailModal: React.FC<ProductDetailModalProps> = ({
           product={product}
           onClose={() => setIsWaitlistOpen(false)}
         />
+      )}
+
+      {/* Fullscreen Image Lightbox Viewer */}
+      {isLightboxOpen && galleryImages.length > 0 && (
+        <div
+          className="fixed inset-0 z-[110] bg-slate-950/92 backdrop-blur-md flex flex-col items-center justify-center p-4 animate-fade-in"
+          onClick={() => setIsLightboxOpen(false)}
+          role="dialog"
+          aria-modal="true"
+          aria-label={titleText}
+        >
+          <div className="w-full max-w-4xl flex items-center justify-between text-white mb-3 px-1">
+            <span className="text-xs sm:text-sm font-bold truncate pr-4">{titleText}</span>
+            <div className="flex items-center gap-2 shrink-0">
+              <span className="text-xs font-mono bg-white/10 px-2.5 py-1 rounded-lg tabular-nums">
+                {selectedImageIdx + 1} / {galleryImages.length}
+              </span>
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setIsLightboxOpen(false);
+                }}
+                aria-label={t('বন্ধ করুন', 'Close')}
+                className="p-2 rounded-full bg-white/15 hover:bg-white/25 text-white cursor-pointer transition-colors"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+          </div>
+
+          <div
+            className="relative max-w-4xl w-full flex items-center justify-center"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <img
+              src={galleryImages[selectedImageIdx] || galleryImages[0]}
+              alt={titleText}
+              referrerPolicy="no-referrer"
+              className="max-h-[80vh] w-auto max-w-full object-contain rounded-2xl shadow-2xl border border-white/10 bg-white/5"
+            />
+
+            {galleryImages.length > 1 && (
+              <>
+                <button
+                  type="button"
+                  onClick={() => setSelectedImageIdx((i) => (i - 1 + galleryImages.length) % galleryImages.length)}
+                  className="absolute left-2 sm:left-4 top-1/2 -translate-y-1/2 w-10 h-10 rounded-full bg-white/90 text-slate-900 shadow-lg flex items-center justify-center hover:scale-105 cursor-pointer"
+                  aria-label="Previous image"
+                >
+                  <ChevronLeft className="w-5 h-5" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setSelectedImageIdx((i) => (i + 1) % galleryImages.length)}
+                  className="absolute right-2 sm:right-4 top-1/2 -translate-y-1/2 w-10 h-10 rounded-full bg-white/90 text-slate-900 shadow-lg flex items-center justify-center hover:scale-105 cursor-pointer"
+                  aria-label="Next image"
+                >
+                  <ChevronRight className="w-5 h-5" />
+                </button>
+              </>
+            )}
+          </div>
+        </div>
       )}
     </div>
   );

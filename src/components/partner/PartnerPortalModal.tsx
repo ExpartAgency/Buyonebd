@@ -1571,7 +1571,7 @@ export const PartnerPortalModal: React.FC = () => {
                                     </button>
                                   )}
                                   <span className="text-[10px] font-bold uppercase px-2 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300">
-                                    {ord.status} · ৳{ord.pricing.total.toLocaleString()}
+                                    {ord.status} · ৳{(Number(ord.pricing?.total) || 0).toLocaleString()}
                                   </span>
                                 </div>
                               </div>
@@ -2961,10 +2961,10 @@ export const PartnerPortalModal: React.FC = () => {
                               <div key={ord.id} className="py-2 flex items-center justify-between gap-2">
                                 <div className="min-w-0">
                                   <p className="font-bold text-slate-900 dark:text-white truncate">
-                                    #{ord.id} · {ord.items.map((i) => `${i.productTitle} x${i.quantity}`).join(', ')}
+                                    #{ord.id} · {(ord.items || []).map((i) => `${i.productTitle} x${Number(i.quantity) || 1}`).join(', ')}
                                   </p>
                                   <p className="text-[11px] text-slate-500">
-                                    {new Date(ord.createdAt).toLocaleDateString()} · ৳{ord.pricing.total.toLocaleString()} · {ord.status}
+                                    {ord.createdAt ? new Date(ord.createdAt).toLocaleDateString() : ''} · ৳{(Number(ord.pricing?.total) || 0).toLocaleString()} · {ord.status}
                                   </p>
                                 </div>
                                 <button

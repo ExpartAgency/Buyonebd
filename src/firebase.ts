@@ -57,7 +57,7 @@ function createFirestoreInstance(): Firestore {
       const instance = initializeFirestore(
         app,
         {
-          experimentalAutoDetectLongPolling: true,
+          experimentalForceLongPolling: true,
           localCache: memoryLocalCache(),
           ignoreUndefinedProperties: true
         },
@@ -134,17 +134,145 @@ export function handleFirestoreError(
   throw new Error(JSON.stringify(errInfo));
 }
 
-async function testFirestoreConnection() {
-  if (typeof window === 'undefined') return;
-  if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
-  const g = globalThis as unknown as { __buyoneFsTested?: boolean };
-  if (g.__buyoneFsTested) return;
-  g.__buyoneFsTested = true;
-  try {
-    await getDocFromServer(doc(db, 'storefront', 'public'));
-  } catch {
-    // Graceful fallback: store sync continues via Express API + offline cache when Firestore network is blocked/offline
+export function isTransientFirestoreOfflineError(error: unknown): boolean {
+  if (!error) return false;
+  const code = String((error as any)?.code || '').toLowerCase();
+  if (
+    code === 'permission-denied' ||
+    code === 'unauthenticated' ||
+    code === 'invalid-argument' ||
+    code === 'failed-precondition' ||
+    code === 'already-exists' ||
+    code === 'not-found'
+  ) {
+    return false;
   }
+  if (code === 'unavailable' || code === 'deadline-exceeded' || code === 'aborted' || code === 'cancelled') {
+    return true;
+  }
+  const msg = (error instanceof Error ? error.message : String(error)).toLowerCase();
+  if (msg.includes('missing or insufficient permissions') || msg.includes('permission-denied')) {
+    return false;
+  }
+  return (
+    msg.includes('client is offline') ||
+    msg.includes('failed to get document because the client is offline') ||
+    msg.includes('could not reach cloud firestore backend') ||
+    msg.includes('the operation could not be completed') ||
+    msg.includes('network error') ||
+    msg.includes('failed to fetch')
+  );
+}
+
+const FIRESTORE_OFFLINE_COOLDOWN_MS = 20000;
+let firestoreConnectionPromise: Promise<boolean> | null = null;
+let firestoreLastOfflineAt = 0;
+let cachedInitialStorefrontData: { data: Record<string, any> | null; fetchedAt: number } | null = null;
+
+function isFirestoreSdkInOfflineCooldown(): boolean {
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) return true;
+  return firestoreLastOfflineAt > 0 && Date.now() - firestoreLastOfflineAt < FIRESTORE_OFFLINE_COOLDOWN_MS;
+}
+
+function decodeFirestoreRestValue(val: any): any {
+  if (!val || typeof val !== 'object') return undefined;
+  if ('nullValue' in val) return null;
+  if ('booleanValue' in val) return Boolean(val.booleanValue);
+  if ('integerValue' in val) return Number(val.integerValue);
+  if ('doubleValue' in val) return Number(val.doubleValue);
+  if ('stringValue' in val) return String(val.stringValue);
+  if ('timestampValue' in val) return String(val.timestampValue);
+  if ('arrayValue' in val) {
+    const arr = Array.isArray(val.arrayValue?.values) ? val.arrayValue.values : [];
+    return arr.map((item: any) => decodeFirestoreRestValue(item));
+  }
+  if ('mapValue' in val) {
+    const fields = val.mapValue?.fields || {};
+    const out: Record<string, any> = {};
+    for (const [k, v] of Object.entries(fields)) {
+      out[k] = decodeFirestoreRestValue(v);
+    }
+    return out;
+  }
+  return undefined;
+}
+
+function decodeFirestoreRestDoc(docJson: any): { id: string; data: Record<string, any> } | null {
+  if (!docJson || typeof docJson !== 'object' || !docJson.fields) return null;
+  const fullName = String(docJson.name || '');
+  const parts = fullName.split('/');
+  const docId = parts[parts.length - 1] || '';
+  const data: Record<string, any> = {};
+  for (const [k, v] of Object.entries(docJson.fields)) {
+    data[k] = decodeFirestoreRestValue(v);
+  }
+  return { id: docId, data };
+}
+
+async function fetchFirestoreRestDoc(docPath: string): Promise<Record<string, any> | null> {
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) return null;
+  try {
+    const base = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(FIREBASE_PROJECT_ID)}/databases/${encodeURIComponent(FIREBASE_DATABASE_ID)}/documents/${docPath}`;
+    const url = firebaseConfig.apiKey ? `${base}?key=${encodeURIComponent(firebaseConfig.apiKey)}` : base;
+    const res = await fetch(url, { method: 'GET' });
+    if (!res.ok) return null;
+    const json = await res.json();
+    const decoded = decodeFirestoreRestDoc(json);
+    return decoded ? decoded.data : null;
+  } catch {
+    return null;
+  }
+}
+
+async function fetchFirestoreRestCollection(collectionPath: string): Promise<Array<{ id: string; data: Record<string, any> }>> {
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) return [];
+  try {
+    const base = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(FIREBASE_PROJECT_ID)}/databases/${encodeURIComponent(FIREBASE_DATABASE_ID)}/documents/${collectionPath}`;
+    const sep = '?';
+    const keyParam = firebaseConfig.apiKey ? `&key=${encodeURIComponent(firebaseConfig.apiKey)}` : '';
+    const url = `${base}${sep}pageSize=300${keyParam}`;
+    const res = await fetch(url, { method: 'GET' });
+    if (!res.ok) return [];
+    const json = await res.json();
+    const docs = Array.isArray(json?.documents) ? json.documents : [];
+    const out: Array<{ id: string; data: Record<string, any> }> = [];
+    for (const raw of docs) {
+      const parsed = decodeFirestoreRestDoc(raw);
+      if (parsed) out.push(parsed);
+    }
+    return out;
+  } catch {
+    return [];
+  }
+}
+
+async function testFirestoreConnection(): Promise<boolean> {
+  if (typeof window === 'undefined') return true;
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+    firestoreLastOfflineAt = Date.now();
+    return false;
+  }
+  if (firestoreConnectionPromise) return firestoreConnectionPromise;
+
+  firestoreConnectionPromise = (async () => {
+    try {
+      const snap = await getDocFromServer(doc(db, 'storefront', 'public'));
+      firestoreLastOfflineAt = 0;
+      cachedInitialStorefrontData = {
+        data: snap.exists() ? (snap.data() as Record<string, any>) : null,
+        fetchedAt: Date.now()
+      };
+      return true;
+    } catch (error) {
+      if (isTransientFirestoreOfflineError(error)) {
+        firestoreLastOfflineAt = Date.now();
+      }
+      // Graceful fallback: store sync continues via Firestore REST API + Express API
+      return false;
+    }
+  })();
+
+  return firestoreConnectionPromise;
 }
 
 if (typeof window !== 'undefined') {
@@ -505,10 +633,29 @@ export async function saveStorefrontSettingsToFirestore(
 
 export async function fetchStorefrontSettingsFromFirestore(): Promise<Record<string, any> | null> {
   const path = 'storefront/public';
+  if (typeof window !== 'undefined') {
+    await testFirestoreConnection();
+    if (
+      cachedInitialStorefrontData &&
+      Date.now() - cachedInitialStorefrontData.fetchedAt < 10000
+    ) {
+      const cached = cachedInitialStorefrontData.data;
+      cachedInitialStorefrontData = null;
+      return cached;
+    }
+    if (isFirestoreSdkInOfflineCooldown()) {
+      return await fetchFirestoreRestDoc(path);
+    }
+  }
   try {
     const snap = await getDoc(doc(db, 'storefront', 'public'));
+    firestoreLastOfflineAt = 0;
     return snap.exists() ? (snap.data() as Record<string, any>) : null;
   } catch (error) {
+    if (isTransientFirestoreOfflineError(error)) {
+      firestoreLastOfflineAt = Date.now();
+      return await fetchFirestoreRestDoc(path);
+    }
     handleFirestoreError(error, OperationType.GET, path);
   }
 }
@@ -600,10 +747,23 @@ export async function deleteProductFromFirestore(productId: string): Promise<voi
 
 export async function fetchProductsFromFirestore(): Promise<Product[]> {
   const path = 'products';
+  if (typeof window !== 'undefined') {
+    await testFirestoreConnection();
+    if (isFirestoreSdkInOfflineCooldown()) {
+      const docs = await fetchFirestoreRestCollection(path);
+      return docs.map((d) => ({ ...d.data, id: d.id } as Product));
+    }
+  }
   try {
     const snap = await getDocs(collection(db, 'products'));
+    firestoreLastOfflineAt = 0;
     return snap.docs.map((d) => ({ ...d.data(), id: d.id } as Product));
   } catch (error) {
+    if (isTransientFirestoreOfflineError(error)) {
+      firestoreLastOfflineAt = Date.now();
+      const docs = await fetchFirestoreRestCollection(path);
+      return docs.map((d) => ({ ...d.data, id: d.id } as Product));
+    }
     handleFirestoreError(error, OperationType.LIST, path);
   }
 }
@@ -663,11 +823,28 @@ export async function deleteReviewFromFirestore(reviewId: string): Promise<void>
 
 export async function fetchApprovedReviewsFromFirestore(): Promise<ProductReview[]> {
   const path = 'reviews';
+  if (typeof window !== 'undefined') {
+    await testFirestoreConnection();
+    if (isFirestoreSdkInOfflineCooldown()) {
+      const docs = await fetchFirestoreRestCollection(path);
+      return docs
+        .map((d) => mapFirestoreDocToReview(d.id, d.data))
+        .filter((r) => r.isApproved !== false);
+    }
+  }
   try {
     const q = query(collection(db, 'reviews'), where('isApproved', '==', true));
     const snap = await getDocs(q);
+    firestoreLastOfflineAt = 0;
     return snap.docs.map((d) => mapFirestoreDocToReview(d.id, d.data()));
   } catch (error) {
+    if (isTransientFirestoreOfflineError(error)) {
+      firestoreLastOfflineAt = Date.now();
+      const docs = await fetchFirestoreRestCollection(path);
+      return docs
+        .map((d) => mapFirestoreDocToReview(d.id, d.data))
+        .filter((r) => r.isApproved !== false);
+    }
     handleFirestoreError(error, OperationType.LIST, path);
   }
 }
@@ -737,10 +914,23 @@ export async function deleteMediaItemFromFirestore(mediaId: string): Promise<voi
 
 export async function fetchMediaLibraryFromFirestore(): Promise<MediaItem[]> {
   const path = 'media_library';
+  if (typeof window !== 'undefined') {
+    await testFirestoreConnection();
+    if (isFirestoreSdkInOfflineCooldown()) {
+      const docs = await fetchFirestoreRestCollection(path);
+      return docs.map((d) => mapFirestoreDocToMedia(d.id, d.data));
+    }
+  }
   try {
     const snap = await getDocs(collection(db, 'media_library'));
+    firestoreLastOfflineAt = 0;
     return snap.docs.map((d) => mapFirestoreDocToMedia(d.id, d.data()));
   } catch (error) {
+    if (isTransientFirestoreOfflineError(error)) {
+      firestoreLastOfflineAt = Date.now();
+      const docs = await fetchFirestoreRestCollection(path);
+      return docs.map((d) => mapFirestoreDocToMedia(d.id, d.data));
+    }
     handleFirestoreError(error, OperationType.LIST, path);
   }
 }
@@ -1675,12 +1865,27 @@ export async function deleteBlogPostFromFirestore(blogId: string): Promise<void>
 }
 
 export async function fetchBlogPostsFromFirestore(publishedOnly = true): Promise<BlogPost[]> {
+  if (typeof window !== 'undefined') {
+    await testFirestoreConnection();
+    if (isFirestoreSdkInOfflineCooldown()) {
+      const docs = await fetchFirestoreRestCollection('blog_posts');
+      const mapped = docs.map((d) => ({ ...d.data, id: d.id } as BlogPost));
+      return publishedOnly ? mapped.filter((b) => b.isPublished !== false) : mapped;
+    }
+  }
   try {
     const col = collection(db, 'blog_posts');
     const q = publishedOnly && !auth.currentUser ? query(col, where('isPublished', '==', true)) : col;
     const snap = await getDocs(q);
+    firestoreLastOfflineAt = 0;
     return snap.docs.map((d) => ({ ...d.data(), id: d.id } as BlogPost));
   } catch (error) {
+    if (isTransientFirestoreOfflineError(error)) {
+      firestoreLastOfflineAt = Date.now();
+      const docs = await fetchFirestoreRestCollection('blog_posts');
+      const mapped = docs.map((d) => ({ ...d.data, id: d.id } as BlogPost));
+      return publishedOnly ? mapped.filter((b) => b.isPublished !== false) : mapped;
+    }
     handleFirestoreError(error, OperationType.LIST, 'blog_posts');
     return [];
   }

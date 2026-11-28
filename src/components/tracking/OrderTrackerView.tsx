@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   Search,
   Package,
@@ -13,6 +13,17 @@ import {
 import { useStore } from '../../context/StoreContext';
 import { Order } from '../../types';
 
+const safeNum = (v: unknown, fallback = 0): number => {
+  const n = Number(v);
+  return Number.isFinite(n) ? n : fallback;
+};
+
+const getItemUnitPrice = (item: any): number =>
+  safeNum(item?.price ?? item?.unitPrice ?? item?.product?.price, 0);
+
+const getItemQuantity = (item: any): number =>
+  Math.max(1, Math.round(safeNum(item?.quantity, 1)));
+
 export const OrderTrackerView: React.FC = () => {
   const {
     orders,
@@ -26,19 +37,45 @@ export const OrderTrackerView: React.FC = () => {
     t
   } = useStore();
 
-  const [query, setQuery] = useState(trackingSearchQuery || 'BD-98241');
+  const [query, setQuery] = useState(trackingSearchQuery || orders[0]?.id || 'BD-98241');
   const [selectedOrder, setSelectedOrder] = useState<Order | null>(() => {
     if (trackingSearchQuery) {
+      const clean = trackingSearchQuery.trim().toUpperCase();
+      const cleanDigits = trackingSearchQuery.replace(/[^0-9]/g, '');
       const found = orders.find(
         (o) =>
-          o.id.toUpperCase() === trackingSearchQuery.toUpperCase() ||
-          o.customer.phone.includes(trackingSearchQuery) ||
-          o.courier.trackingCode.toUpperCase() === trackingSearchQuery.toUpperCase()
+          String(o.id || '').toUpperCase() === clean ||
+          (cleanDigits.length >= 4 &&
+            String(o.customer?.phone || '').replace(/[^0-9]/g, '').includes(cleanDigits)) ||
+          String(o.courier?.trackingCode || '').toUpperCase() === clean
       );
       if (found) return found;
     }
     return orders[0] || null;
   });
+
+  useEffect(() => {
+    if (trackingSearchQuery) {
+      setQuery(trackingSearchQuery);
+      const clean = trackingSearchQuery.trim().toUpperCase();
+      const cleanDigits = trackingSearchQuery.replace(/[^0-9]/g, '');
+      const found = orders.find(
+        (o) =>
+          String(o.id || '').toUpperCase() === clean ||
+          (cleanDigits.length >= 4 &&
+            String(o.customer?.phone || '').replace(/[^0-9]/g, '').includes(cleanDigits)) ||
+          String(o.courier?.trackingCode || '').toUpperCase() === clean
+      );
+      if (found) {
+        setSelectedOrder(found);
+        return;
+      }
+    }
+    if (!selectedOrder && orders.length > 0) {
+      setSelectedOrder(orders[0]);
+      if (!trackingSearchQuery) setQuery(orders[0].id);
+    }
+  }, [trackingSearchQuery, orders]);
 
   const handleSearch = (e: React.FormEvent) => {
     e.preventDefault();
@@ -48,9 +85,10 @@ export const OrderTrackerView: React.FC = () => {
     const cleanDigits = query.replace(/[^0-9]/g, '');
     const matched = orders.find(
       (o) =>
-        o.id.toUpperCase() === clean ||
-        (cleanDigits.length >= 4 && o.customer.phone.replace(/[^0-9]/g, '').includes(cleanDigits)) ||
-        o.courier.trackingCode.toUpperCase() === clean
+        String(o.id || '').toUpperCase() === clean ||
+        (cleanDigits.length >= 4 &&
+          String(o.customer?.phone || '').replace(/[^0-9]/g, '').includes(cleanDigits)) ||
+        String(o.courier?.trackingCode || '').toUpperCase() === clean
     );
 
     if (matched) {
@@ -67,7 +105,7 @@ export const OrderTrackerView: React.FC = () => {
     }
   };
 
-  const getStepProgress = (status: Order['status']) => {
+  const getStepProgress = (status?: Order['status']) => {
     switch (status) {
       case 'pending': return 1;
       case 'ai_confirmed': return 2;
@@ -80,6 +118,13 @@ export const OrderTrackerView: React.FC = () => {
   };
 
   const currentStep = selectedOrder ? getStepProgress(selectedOrder.status) : 1;
+  const safeItems = Array.isArray(selectedOrder?.items) ? selectedOrder.items.filter(Boolean) : [];
+  const safeCourierHistory = Array.isArray(selectedOrder?.courier?.history)
+    ? selectedOrder.courier.history.filter(Boolean)
+    : [];
+  const safeCustomerPhone = String(selectedOrder?.customer?.phone || '');
+  const waCustomerDigits = safeCustomerPhone.replace(/[^0-9]/g, '');
+  const waCustomerHrefPhone = waCustomerDigits.startsWith('88') ? waCustomerDigits : `88${waCustomerDigits}`;
 
   const handlePrint = () => {
     window.print();
@@ -148,7 +193,7 @@ export const OrderTrackerView: React.FC = () => {
               }}
               className="px-2 py-1 bg-slate-100 dark:bg-slate-800 hover:bg-emerald-50 dark:hover:bg-emerald-950/40 hover:text-emerald-600 rounded-lg font-mono text-[11px] font-semibold transition-colors cursor-pointer"
             >
-              #{o.id} ({o.customer.name.split(' ')[0]})
+              #{o.id} ({String(o.customer?.name || 'Customer').split(' ')[0]})
             </button>
           ))}
         </div>
@@ -201,7 +246,7 @@ export const OrderTrackerView: React.FC = () => {
                     {t('সম্ভাব্য ডেলিভারি', 'Estimated Delivery')}
                   </span>
                   <p className="text-xs sm:text-sm font-bold text-emerald-600 mt-0.5">
-                    {selectedOrder.courier.estimatedDelivery}
+                    {selectedOrder.courier?.estimatedDelivery || '24-72h'}
                   </p>
                 </div>
               </div>
@@ -250,24 +295,24 @@ export const OrderTrackerView: React.FC = () => {
                   <div className="min-w-0">
                     <h4 className="text-xs font-bold text-slate-200 flex flex-wrap items-center gap-1.5">
                       <span>{t('অটোমেটেড এআই ভয়েস কল হিস্টোরি', 'Automated AI Voice Call Status')}</span>
-                      {selectedOrder.aiCallStatus.called && (
+                      {selectedOrder.aiCallStatus?.called && (
                         <span className="bg-emerald-500 text-slate-950 text-[10px] font-black px-1.5 py-0.5 rounded-full">
                           {t('সম্পন্ন', 'Done')}
                         </span>
                       )}
                     </h4>
                     <p className="text-[11px] text-slate-400 mt-0.5 break-words">
-                      {selectedOrder.aiCallStatus.called
+                      {selectedOrder.aiCallStatus?.called
                         ? t(
-                            `এআই কল সময়: ${selectedOrder.aiCallStatus.callTimestamp || 'আজ'} | কাস্টমার নিশ্চিতকৃত`,
-                            `Call logged: ${selectedOrder.aiCallStatus.callTimestamp} | Customer verified`
+                            `এআই কল সময়: ${selectedOrder.aiCallStatus?.callTimestamp || 'আজ'} | কাস্টমার নিশ্চিতকৃত`,
+                            `Call logged: ${selectedOrder.aiCallStatus?.callTimestamp || 'Today'} | Customer verified`
                           )
                         : t('অর্ডারটি এখনো এআই কলের অপেক্ষায় রয়েছে।', 'Awaiting automated AI confirmation call.')}
                     </p>
                   </div>
                 </div>
 
-                {!selectedOrder.aiCallStatus.called && (
+                {!selectedOrder.aiCallStatus?.called && (
                   <button
                     onClick={() => startAICall(selectedOrder)}
                     className="px-3.5 py-2 bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-xs rounded-xl shadow cursor-pointer transition-colors shrink-0 w-full sm:w-auto"
@@ -286,11 +331,11 @@ export const OrderTrackerView: React.FC = () => {
                   <span>{t('কুরিয়ার ট্র্যাকিং ও লোকেশন হিস্টোরি', 'Live Courier Tracking Updates')}</span>
                 </h3>
                 <span className="font-mono text-[11px] sm:text-xs font-bold text-emerald-700 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/50 px-2.5 py-1 rounded-lg border border-emerald-200 dark:border-emerald-800 break-all">
-                  {selectedOrder.courier.provider}: {selectedOrder.courier.trackingCode}
+                  {selectedOrder.courier?.provider || 'Steadfast'}: {selectedOrder.courier?.trackingCode || t('অপেক্ষমাণ', 'Pending')}
                 </span>
               </div>
 
-              {selectedOrder.courier.riderName && (
+              {selectedOrder.courier?.riderName && (
                 <div className="mb-4 bg-emerald-50 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-800 rounded-2xl p-3 flex flex-wrap items-center justify-between gap-3">
                   <div className="flex items-center gap-2.5 min-w-0">
                     <div className="w-9 h-9 rounded-full bg-emerald-600 text-white flex items-center justify-center font-bold shrink-0">
@@ -301,38 +346,46 @@ export const OrderTrackerView: React.FC = () => {
                         {t('ডেলিভারি রাইডার:', 'Delivery Rider:')} {selectedOrder.courier.riderName}
                       </p>
                       <p className="text-[11px] text-slate-600 dark:text-slate-400 truncate">
-                        {t('কুরিয়ার হাব:', 'Hub:')} {selectedOrder.courier.currentLocation}
+                        {t('কুরিয়ার হাব:', 'Hub:')} {selectedOrder.courier?.currentLocation || 'Warehouse'}
                       </p>
                     </div>
                   </div>
-                  <a
-                    href={`tel:${selectedOrder.courier.riderPhone}`}
-                    className="flex items-center gap-1.5 text-xs font-bold text-emerald-700 bg-white dark:bg-slate-800 dark:text-emerald-300 border border-emerald-300 dark:border-emerald-700 px-3 py-1.5 rounded-xl shadow-sm hover:bg-emerald-100 transition-colors shrink-0"
-                  >
-                    <Phone className="w-3.5 h-3.5" />
-                    <span>{selectedOrder.courier.riderPhone}</span>
-                  </a>
+                  {selectedOrder.courier?.riderPhone && (
+                    <a
+                      href={`tel:${selectedOrder.courier.riderPhone}`}
+                      className="flex items-center gap-1.5 text-xs font-bold text-emerald-700 bg-white dark:bg-slate-800 dark:text-emerald-300 border border-emerald-300 dark:border-emerald-700 px-3 py-1.5 rounded-xl shadow-sm hover:bg-emerald-100 transition-colors shrink-0"
+                    >
+                      <Phone className="w-3.5 h-3.5" />
+                      <span>{selectedOrder.courier.riderPhone}</span>
+                    </a>
+                  )}
                 </div>
               )}
 
               {/* History list */}
               <div className="space-y-4 relative pl-4 border-l border-slate-200 dark:border-slate-700 ml-2">
-                {selectedOrder.courier.history.map((h, idx) => (
-                  <div key={idx} className="relative">
-                    <div className="absolute -left-[23px] top-1 w-3.5 h-3.5 rounded-full bg-emerald-600 border-2 border-white dark:border-slate-900 ring-2 ring-emerald-200 dark:ring-emerald-900" />
-                    <div>
-                      <div className="flex flex-wrap items-baseline justify-between gap-1">
-                        <h5 className="text-xs font-bold text-slate-900 dark:text-white">{h.status}</h5>
-                        <span className="text-[10px] text-slate-400 font-medium">{h.time}</span>
+                {safeCourierHistory.length > 0 ? (
+                  safeCourierHistory.map((h, idx) => (
+                    <div key={idx} className="relative">
+                      <div className="absolute -left-[23px] top-1 w-3.5 h-3.5 rounded-full bg-emerald-600 border-2 border-white dark:border-slate-900 ring-2 ring-emerald-200 dark:ring-emerald-900" />
+                      <div>
+                        <div className="flex flex-wrap items-baseline justify-between gap-1">
+                          <h5 className="text-xs font-bold text-slate-900 dark:text-white">{h.status}</h5>
+                          <span className="text-[10px] text-slate-400 font-medium">{h.time}</span>
+                        </div>
+                        <p className="text-xs text-slate-600 dark:text-slate-400 mt-0.5 break-words">{h.note}</p>
+                        <span className="inline-flex items-center gap-1 text-[10px] text-slate-400 mt-1">
+                          <MapPin className="w-3 h-3 text-slate-400 shrink-0" />
+                          <span>{h.location}</span>
+                        </span>
                       </div>
-                      <p className="text-xs text-slate-600 dark:text-slate-400 mt-0.5 break-words">{h.note}</p>
-                      <span className="inline-flex items-center gap-1 text-[10px] text-slate-400 mt-1">
-                        <MapPin className="w-3 h-3 text-slate-400 shrink-0" />
-                        <span>{h.location}</span>
-                      </span>
                     </div>
-                  </div>
-                ))}
+                  ))
+                ) : (
+                  <p className="text-xs text-slate-400">
+                    {t('কুরিয়ার ট্র্যাকিং আপডেট শিগগিরই যুক্ত হবে।', 'Courier tracking updates will appear shortly.')}
+                  </p>
+                )}
               </div>
             </div>
           </div>
@@ -348,19 +401,21 @@ export const OrderTrackerView: React.FC = () => {
               <div className="space-y-2 text-xs">
                 <div>
                   <span className="text-slate-400">{t('নাম:', 'Name:')}</span>
-                  <p className="font-bold text-slate-800 dark:text-slate-200 break-words">{selectedOrder.customer.name}</p>
+                  <p className="font-bold text-slate-800 dark:text-slate-200 break-words">{selectedOrder.customer?.name || 'Customer'}</p>
                 </div>
                 <div>
                   <span className="text-slate-400">{t('মোবাইল নম্বর:', 'Phone:')}</span>
-                  <p className="font-bold font-mono text-slate-800 dark:text-slate-200">{selectedOrder.customer.phone}</p>
+                  <p className="font-bold font-mono text-slate-800 dark:text-slate-200">{safeCustomerPhone || 'N/A'}</p>
                 </div>
                 <div>
                   <span className="text-slate-400">{t('ঠিকানা:', 'Address:')}</span>
                   <p className="font-medium text-slate-700 dark:text-slate-300 break-words">
-                    {selectedOrder.customer.address}, {selectedOrder.customer.thana}, {selectedOrder.customer.district}
+                    {[selectedOrder.customer?.address, selectedOrder.customer?.thana, selectedOrder.customer?.district]
+                      .filter(Boolean)
+                      .join(', ') || 'Bangladesh'}
                   </p>
                 </div>
-                {selectedOrder.customer.note && (
+                {selectedOrder.customer?.note && (
                   <div>
                     <span className="text-slate-400">{t('বিশেষ নোট:', 'Special Note:')}</span>
                     <p className="italic text-slate-600 dark:text-slate-400 break-words">{selectedOrder.customer.note}</p>
@@ -376,51 +431,65 @@ export const OrderTrackerView: React.FC = () => {
               </h3>
 
               <div className="space-y-2.5">
-                {selectedOrder.items.map((item, i) => (
-                  <div key={i} className="flex items-center gap-3 min-w-0">
-                    {item.image?.trim() ? (
-                      <img
-                        src={item.image}
-                        alt={item.productTitle}
-                        className="w-12 h-12 object-cover rounded-xl border border-slate-200 dark:border-slate-700 shrink-0"
-                      />
-                    ) : (
-                      <div className="w-12 h-12 rounded-xl bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 shrink-0" />
-                    )}
-                    <div className="flex-1 min-w-0">
-                      <p className="font-bold text-xs text-slate-900 dark:text-white truncate">
-                        {lang === 'bn' ? item.productTitleBn : item.productTitle}
-                      </p>
-                      <p className="text-[11px] text-slate-500 truncate">
-                        {item.selectedColor && `Color: ${item.selectedColor} `}
-                        {item.selectedSize && `| Size: ${item.selectedSize}`}
-                      </p>
-                      <p className="text-xs font-bold text-emerald-600">
-                        ৳ {item.price.toLocaleString()} x {item.quantity}
-                      </p>
+                {safeItems.map((item, i) => {
+                  const unitPrice = getItemUnitPrice(item);
+                  const qty = getItemQuantity(item);
+                  const title =
+                    lang === 'bn'
+                      ? item.productTitleBn || item.productTitle || 'পণ্য'
+                      : item.productTitle || item.productTitleBn || 'Product';
+                  return (
+                    <div key={i} className="flex items-center gap-3 min-w-0">
+                      {item.image?.trim() ? (
+                        <img
+                          src={item.image}
+                          alt={title}
+                          className="w-12 h-12 object-cover rounded-xl border border-slate-200 dark:border-slate-700 shrink-0"
+                        />
+                      ) : (
+                        <div className="w-12 h-12 rounded-xl bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 shrink-0" />
+                      )}
+                      <div className="flex-1 min-w-0">
+                        <p className="font-bold text-xs text-slate-900 dark:text-white truncate">{title}</p>
+                        {(item.selectedColor || item.selectedSize) && (
+                          <p className="text-[11px] text-slate-500 truncate">
+                            {item.selectedColor && `Color: ${item.selectedColor} `}
+                            {item.selectedSize && `| Size: ${item.selectedSize}`}
+                          </p>
+                        )}
+                        <p className="text-xs font-bold text-emerald-600">
+                          ৳ {unitPrice.toLocaleString()} x {qty}
+                        </p>
+                      </div>
                     </div>
-                  </div>
-                ))}
+                  );
+                })}
               </div>
 
               <div className="border-t border-slate-100 dark:border-slate-800 pt-3 space-y-1.5 text-xs text-slate-600 dark:text-slate-400">
                 <div className="flex justify-between gap-2">
                   <span>{t('পেমেন্ট পদ্ধতি:', 'Payment Method:')}</span>
-                  <span className="font-bold uppercase text-slate-800 dark:text-slate-200">{selectedOrder.payment.method}</span>
+                  <span className="font-bold uppercase text-slate-800 dark:text-slate-200">
+                    {selectedOrder.payment?.method || 'cod'}
+                  </span>
                 </div>
-                {selectedOrder.payment.trxId && (
+                {selectedOrder.payment?.trxId && (
                   <div className="flex justify-between gap-2">
                     <span>{t('TrxID:', 'TrxID:')}</span>
-                    <span className="font-mono font-bold text-slate-800 dark:text-slate-200 break-all">{selectedOrder.payment.trxId}</span>
+                    <span className="font-mono font-bold text-slate-800 dark:text-slate-200 break-all">
+                      {selectedOrder.payment.trxId}
+                    </span>
                   </div>
                 )}
                 <div className="flex justify-between gap-2">
                   <span>{t('ডেলিভারি চার্জ:', 'Delivery Fee:')}</span>
-                  <span>৳ {selectedOrder.pricing.deliveryFee}</span>
+                  <span>৳ {safeNum(selectedOrder.pricing?.deliveryFee, 0).toLocaleString()}</span>
                 </div>
                 <div className="flex justify-between gap-2 font-bold text-sm text-slate-900 dark:text-white border-t border-slate-200 dark:border-slate-700 pt-2">
                   <span>{t('সর্বমোট মূল্য:', 'Grand Total:')}</span>
-                  <span className="text-emerald-600">৳ {selectedOrder.pricing.total.toLocaleString()}</span>
+                  <span className="text-emerald-600">
+                    ৳ {safeNum(selectedOrder.pricing?.total, 0).toLocaleString()}
+                  </span>
                 </div>
               </div>
             </div>
@@ -435,10 +504,10 @@ export const OrderTrackerView: React.FC = () => {
                 {t('অর্ডার সংক্রান্ত যেকোনো তথ্য জানতে বা মেমো পেতে সরাসরি হোয়াটসঅ্যাপে মেসেজ দিন।', 'Get instant order status, invoices and courier rider updates on WhatsApp.')}
               </p>
               <a
-                href={`https://wa.me/${selectedOrder.customer.phone.replace(/[^0-9]/g, '').startsWith('88') ? selectedOrder.customer.phone.replace(/[^0-9]/g, '') : `88${selectedOrder.customer.phone.replace(/[^0-9]/g, '')}`}?text=${encodeURIComponent(
+                href={`https://wa.me/${waCustomerHrefPhone}?text=${encodeURIComponent(
                   lang === 'bn'
-                    ? `আসসালামু আলাইকুম ${selectedOrder.customer.name},\nBuyOne BD থেকে আপনার অর্ডার #${selectedOrder.id}-এর বর্তমান আপডেট:\nস্ট্যাটাস: ${selectedOrder.status.toUpperCase()}\nকুরিয়ার: ${selectedOrder.courier.provider} (${selectedOrder.courier.trackingCode})\nবর্তমান অবস্থান: ${selectedOrder.courier.currentLocation}\nমোট বিল: ৳${selectedOrder.pricing.total}\nধন্যবাদ!`
-                    : `Assalamu Alaikum ${selectedOrder.customer.name},\nLive update for your BuyOne BD Order #${selectedOrder.id}:\nStatus: ${selectedOrder.status.toUpperCase()}\nCourier: ${selectedOrder.courier.provider} (${selectedOrder.courier.trackingCode})\nCurrent Location: ${selectedOrder.courier.currentLocation}\nTotal Bill: ৳${selectedOrder.pricing.total}\nThank you!`
+                    ? `আসসালামু আলাইকুম ${selectedOrder.customer?.name || 'গ্রাহক'},\nBuyOne BD থেকে আপনার অর্ডার #${selectedOrder.id}-এর বর্তমান আপডেট:\nস্ট্যাটাস: ${String(selectedOrder.status || 'pending').toUpperCase()}\nকুরিয়ার: ${selectedOrder.courier?.provider || 'Steadfast'} (${selectedOrder.courier?.trackingCode || 'Pending'})\nবর্তমান অবস্থান: ${selectedOrder.courier?.currentLocation || 'Warehouse'}\nমোট বিল: ৳${safeNum(selectedOrder.pricing?.total, 0)}\nধন্যবাদ!`
+                    : `Assalamu Alaikum ${selectedOrder.customer?.name || 'Customer'},\nLive update for your BuyOne BD Order #${selectedOrder.id}:\nStatus: ${String(selectedOrder.status || 'pending').toUpperCase()}\nCourier: ${selectedOrder.courier?.provider || 'Steadfast'} (${selectedOrder.courier?.trackingCode || 'Pending'})\nCurrent Location: ${selectedOrder.courier?.currentLocation || 'Warehouse'}\nTotal Bill: ৳${safeNum(selectedOrder.pricing?.total, 0)}\nThank you!`
                 )}`}
                 target="_blank"
                 rel="noopener noreferrer"
@@ -485,22 +554,30 @@ export const OrderTrackerView: React.FC = () => {
             <div className="text-right">
               <p className="text-xs uppercase font-bold text-slate-500">{t('কাস্টমার ইনভয়েস', 'Customer Invoice')}</p>
               <p className="text-lg font-mono font-black">#{selectedOrder.id}</p>
-              <p className="text-[11px] text-slate-600">{new Date(selectedOrder.createdAt).toLocaleDateString()}</p>
+              <p className="text-[11px] text-slate-600">
+                {selectedOrder.createdAt ? new Date(selectedOrder.createdAt).toLocaleDateString() : ''}
+              </p>
             </div>
           </div>
 
           <div className="grid grid-cols-2 gap-4 text-xs mb-5 p-3 border border-slate-300 rounded">
             <div>
               <p className="font-black uppercase text-slate-500 text-[10px]">{t('বিল গ্রহণকারী', 'Bill To')}</p>
-              <p className="font-bold text-sm">{selectedOrder.customer.name}</p>
-              <p className="font-mono font-bold">{selectedOrder.customer.phone}</p>
-              <p>{selectedOrder.customer.address}, {selectedOrder.customer.thana}, {selectedOrder.customer.district}</p>
+              <p className="font-bold text-sm">{selectedOrder.customer?.name || 'Customer'}</p>
+              <p className="font-mono font-bold">{safeCustomerPhone || 'N/A'}</p>
+              <p>
+                {[selectedOrder.customer?.address, selectedOrder.customer?.thana, selectedOrder.customer?.district]
+                  .filter(Boolean)
+                  .join(', ') || 'Bangladesh'}
+              </p>
             </div>
             <div className="text-right">
               <p className="font-black uppercase text-slate-500 text-[10px]">{t('শিপিং ও পেমেন্ট', 'Shipping & Payment')}</p>
-              <p>{t('অবস্থা:', 'Status:')} <strong className="uppercase">{selectedOrder.status}</strong></p>
-              <p>{t('পদ্ধতি:', 'Method:')} <strong className="uppercase">{selectedOrder.payment.method}</strong></p>
-              <p>{t('কুরিয়ার:', 'Courier:')} {selectedOrder.courier.provider} ({selectedOrder.courier.trackingCode || t('অপেক্ষমাণ', 'Pending')})</p>
+              <p>{t('অবস্থা:', 'Status:')} <strong className="uppercase">{selectedOrder.status || 'pending'}</strong></p>
+              <p>{t('পদ্ধতি:', 'Method:')} <strong className="uppercase">{selectedOrder.payment?.method || 'cod'}</strong></p>
+              <p>
+                {t('কুরিয়ার:', 'Courier:')} {selectedOrder.courier?.provider || 'Steadfast'} ({selectedOrder.courier?.trackingCode || t('অপেক্ষমাণ', 'Pending')})
+              </p>
             </div>
           </div>
 
@@ -514,37 +591,45 @@ export const OrderTrackerView: React.FC = () => {
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-200">
-              {selectedOrder.items.map((item, idx) => (
-                <tr key={idx}>
-                  <td className="py-2">
-                    <span className="font-bold">{lang === 'bn' ? item.productTitleBn : item.productTitle}</span>
-                    {(item.selectedColor || item.selectedSize) && (
-                      <span className="text-[11px] text-slate-600"> ({[item.selectedColor, item.selectedSize].filter(Boolean).join(', ')})</span>
-                    )}
-                  </td>
-                  <td className="py-2 text-center font-mono">{item.quantity}</td>
-                  <td className="py-2 text-right font-mono">৳{item.price.toLocaleString()}</td>
-                  <td className="py-2 text-right font-mono font-bold">৳{(item.price * item.quantity).toLocaleString()}</td>
-                </tr>
-              ))}
+              {safeItems.map((item, idx) => {
+                const unitPrice = getItemUnitPrice(item);
+                const qty = getItemQuantity(item);
+                const title =
+                  lang === 'bn'
+                    ? item.productTitleBn || item.productTitle || 'পণ্য'
+                    : item.productTitle || item.productTitleBn || 'Product';
+                return (
+                  <tr key={idx}>
+                    <td className="py-2">
+                      <span className="font-bold">{title}</span>
+                      {(item.selectedColor || item.selectedSize) && (
+                        <span className="text-[11px] text-slate-600"> ({[item.selectedColor, item.selectedSize].filter(Boolean).join(', ')})</span>
+                      )}
+                    </td>
+                    <td className="py-2 text-center font-mono">{qty}</td>
+                    <td className="py-2 text-right font-mono">৳{unitPrice.toLocaleString()}</td>
+                    <td className="py-2 text-right font-mono font-bold">৳{(unitPrice * qty).toLocaleString()}</td>
+                  </tr>
+                );
+              })}
             </tbody>
           </table>
 
           <div className="ml-auto max-w-xs space-y-1 text-xs font-mono border-t border-slate-900 pt-3">
-            <div className="flex justify-between"><span>{t('পণ্যের মূল্য:', 'Subtotal:')}</span><span>৳{selectedOrder.pricing.subtotal.toLocaleString()}</span></div>
-            <div className="flex justify-between"><span>{t('ডেলিভারি চার্জ:', 'Delivery Fee:')}</span><span>৳{selectedOrder.pricing.deliveryFee.toLocaleString()}</span></div>
-            {selectedOrder.pricing.discount > 0 && (
-              <div className="flex justify-between"><span>{t('ডিসকাউন্ট:', 'Discount:')}</span><span>-৳{selectedOrder.pricing.discount.toLocaleString()}</span></div>
+            <div className="flex justify-between"><span>{t('পণ্যের মূল্য:', 'Subtotal:')}</span><span>৳{safeNum(selectedOrder.pricing?.subtotal, 0).toLocaleString()}</span></div>
+            <div className="flex justify-between"><span>{t('ডেলিভারি চার্জ:', 'Delivery Fee:')}</span><span>৳{safeNum(selectedOrder.pricing?.deliveryFee, 0).toLocaleString()}</span></div>
+            {safeNum(selectedOrder.pricing?.discount, 0) > 0 && (
+              <div className="flex justify-between"><span>{t('ডিসকাউন্ট:', 'Discount:')}</span><span>-৳{safeNum(selectedOrder.pricing?.discount, 0).toLocaleString()}</span></div>
             )}
-            {(selectedOrder.pricing.advancePaid || 0) > 0 && (
-              <div className="flex justify-between"><span>{t('অগ্রিম পরিশোধিত:', 'Advance Paid:')}</span><span>৳{selectedOrder.pricing.advancePaid?.toLocaleString()}</span></div>
+            {safeNum(selectedOrder.pricing?.advancePaid, 0) > 0 && (
+              <div className="flex justify-between"><span>{t('অগ্রিম পরিশোধিত:', 'Advance Paid:')}</span><span>৳{safeNum(selectedOrder.pricing?.advancePaid, 0).toLocaleString()}</span></div>
             )}
             <div className="flex justify-between font-black text-sm border-t border-slate-300 pt-1">
-              <span>{t('সর্বমোট বিল:', 'Grand Total:')}</span><span>৳{selectedOrder.pricing.total.toLocaleString()}</span>
+              <span>{t('সর্বমোট বিল:', 'Grand Total:')}</span><span>৳{safeNum(selectedOrder.pricing?.total, 0).toLocaleString()}</span>
             </div>
-            {(selectedOrder.payment.dueAmount || 0) > 0 && (
+            {safeNum(selectedOrder.payment?.dueAmount, 0) > 0 && (
               <div className="flex justify-between font-bold text-rose-700">
-                <span>{t('বকেয়া (COD):', 'Balance Due (COD):')}</span><span>৳{selectedOrder.payment.dueAmount?.toLocaleString()}</span>
+                <span>{t('বকেয়া (COD):', 'Balance Due (COD):')}</span><span>৳{safeNum(selectedOrder.payment?.dueAmount, 0).toLocaleString()}</span>
               </div>
             )}
           </div>
