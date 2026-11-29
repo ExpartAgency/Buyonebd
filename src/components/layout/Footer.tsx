@@ -16,6 +16,8 @@ export const Footer: React.FC = () => {
     navigateToPath,
     recordPageVisit,
     openPartnerPortal,
+    isAdminLoggedIn,
+    setIsAdminLoginOpen,
     t,
     lang
   } = useStore();
@@ -225,6 +227,22 @@ export const Footer: React.FC = () => {
                   className="hover:text-emerald-400 cursor-pointer transition-colors text-left"
                 >
                   {t('অ্যাফিলিয়েট প্রোগ্রাম', 'Affiliate Program')}
+                </button>
+              </li>
+              <li>
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (isAdminLoggedIn) {
+                      setActiveView('admin');
+                      navigateToPath('/hossain');
+                    } else {
+                      setIsAdminLoginOpen(true);
+                    }
+                  }}
+                  className="hover:text-emerald-400 cursor-pointer transition-colors text-left"
+                >
+                  {t('অ্যাডমিন প্যানেল (/hossain)', 'Admin Panel (/hossain)')}
                 </button>
               </li>
             </ul>

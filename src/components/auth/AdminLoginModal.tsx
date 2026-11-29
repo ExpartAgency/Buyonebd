@@ -71,9 +71,17 @@ export const AdminLoginModal: React.FC<AdminLoginModalProps> = ({ onSuccessNavig
 
     try {
       const saved = JSON.parse(localStorage.getItem(LOCKOUT_STORAGE_KEY) || '{}');
-      if (saved.failedCount) setFailedCount(Number(saved.failedCount) || 0);
-      if (saved.lockoutUntil && Number(saved.lockoutUntil) > Date.now()) {
+      const activeLock = saved.lockoutUntil && Number(saved.lockoutUntil) > Date.now();
+      const staleAge = !saved.updatedAt || Date.now() - Number(saved.updatedAt) > lockoutMinutes * 60 * 1000;
+      if (activeLock) {
+        setFailedCount(Number(saved.failedCount) || maxAttempts);
         setLockoutUntil(Number(saved.lockoutUntil));
+      } else if (staleAge || saved.lockoutUntil) {
+        setFailedCount(0);
+        setLockoutUntil(0);
+        localStorage.removeItem(LOCKOUT_STORAGE_KEY);
+      } else if (saved.failedCount) {
+        setFailedCount(Number(saved.failedCount) || 0);
       }
     } catch {}
 
@@ -122,7 +130,7 @@ export const AdminLoginModal: React.FC<AdminLoginModalProps> = ({ onSuccessNavig
     if (lockoutEnabled && nextFails >= maxAttempts) {
       const until = Date.now() + lockoutMinutes * 60 * 1000;
       setLockoutUntil(until);
-      safeStorageSetItem(LOCKOUT_STORAGE_KEY, JSON.stringify({ failedCount: nextFails, lockoutUntil: until }));
+      safeStorageSetItem(LOCKOUT_STORAGE_KEY, JSON.stringify({ failedCount: nextFails, lockoutUntil: until, updatedAt: Date.now() }));
       addSecurityLog(
         'Brute-Force Lockout Triggered',
         `${nextFails} failed admin logins. Locked for ${lockoutMinutes} minutes.`,
@@ -135,7 +143,7 @@ export const AdminLoginModal: React.FC<AdminLoginModalProps> = ({ onSuccessNavig
         )
       );
     } else {
-      safeStorageSetItem(LOCKOUT_STORAGE_KEY, JSON.stringify({ failedCount: nextFails, lockoutUntil: 0 }));
+      safeStorageSetItem(LOCKOUT_STORAGE_KEY, JSON.stringify({ failedCount: nextFails, lockoutUntil: 0, updatedAt: Date.now() }));
       const remaining = Math.max(1, maxAttempts - nextFails);
       setError(`${t(reasonBn, reasonEn)} (${t(`আরও ${remaining} বার সুযোগ`, `${remaining} attempts left`)})`);
     }
@@ -172,7 +180,7 @@ export const AdminLoginModal: React.FC<AdminLoginModalProps> = ({ onSuccessNavig
 
     setIsLoading(true);
     try {
-      const ok = await loginAdmin(email, password, securityPin);
+      const ok = await loginAdmin(email.trim(), password, securityPin);
       if (ok) {
         setFailedCount(0);
         setLockoutUntil(0);
