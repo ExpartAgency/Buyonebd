@@ -26,7 +26,6 @@ export const CustomerLoginModal: React.FC = () => {
     sendPasswordResetOtp,
     resetCustomerPassword,
     openPartnerPortal,
-    setIsAdminLoginOpen,
     settings,
     t,
     addToast
@@ -467,7 +466,7 @@ export const CustomerLoginModal: React.FC = () => {
           )}
 
           <div className="pt-3 border-t border-slate-100 dark:border-slate-800 space-y-2">
-            <div className="flex flex-wrap items-center justify-center gap-x-3 gap-y-1.5 text-[11px] font-bold">
+            <div className="flex items-center justify-center gap-3 text-[11px] font-bold">
               <button
                 type="button"
                 onClick={() => {
@@ -488,17 +487,6 @@ export const CustomerLoginModal: React.FC = () => {
                 className="text-emerald-600 dark:text-emerald-400 hover:underline cursor-pointer"
               >
                 {t('হোলসেল B2B', 'Wholesale B2B')}
-              </button>
-              <span className="text-slate-300 dark:text-slate-700">·</span>
-              <button
-                type="button"
-                onClick={() => {
-                  setIsCustomerLoginOpen(false);
-                  setIsAdminLoginOpen(true);
-                }}
-                className="text-slate-500 dark:text-slate-400 hover:text-emerald-600 dark:hover:text-emerald-400 hover:underline cursor-pointer"
-              >
-                {t('অ্যাডমিন লগইন', 'Admin Login')}
               </button>
             </div>
             <div className="flex items-center justify-center gap-1.5 text-[10px] text-slate-400">

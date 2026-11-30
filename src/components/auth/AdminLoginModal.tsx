@@ -37,13 +37,16 @@ export const AdminLoginModal: React.FC<AdminLoginModalProps> = ({ onSuccessNavig
     loaded: boolean;
     claimAllowed: boolean;
     isConfigured: boolean;
-  }>({ loaded: false, claimAllowed: false, isConfigured: true });
+    pinRequired: boolean;
+  }>({ loaded: false, claimAllowed: false, isConfigured: true, pinRequired: false });
 
   const secCfg = settings.securitySettings;
   const lockoutEnabled = secCfg?.loginLockoutEnabled !== false;
   const maxAttempts = Math.max(2, Number(secCfg?.maxLoginAttempts) || 5);
   const lockoutMinutes = Math.max(1, Number(secCfg?.lockoutMinutes) || 15);
-  const pinRequired = Boolean(secCfg?.adminPinEnabled && secCfg?.adminPin?.trim());
+  const pinRequired = authStatus.loaded
+    ? authStatus.pinRequired
+    : Boolean(secCfg?.adminPinEnabled && (secCfg?.adminPinConfigured || secCfg?.adminPin?.trim()));
 
   useEffect(() => {
     if (!isAdminLoginOpen) return;
@@ -60,7 +63,8 @@ export const AdminLoginModal: React.FC<AdminLoginModalProps> = ({ onSuccessNavig
         setAuthStatus({
           loaded: true,
           claimAllowed: Boolean(data.claimAllowed),
-          isConfigured: Boolean(data.isConfigured)
+          isConfigured: Boolean(data.isConfigured),
+          pinRequired: Boolean(data.pinRequired)
         });
       })
       .catch(() => {
@@ -180,7 +184,7 @@ export const AdminLoginModal: React.FC<AdminLoginModalProps> = ({ onSuccessNavig
 
     setIsLoading(true);
     try {
-      const ok = await loginAdmin(email.trim(), password, securityPin);
+      const ok = await loginAdmin(email.trim(), password, securityPin.trim());
       if (ok) {
         setFailedCount(0);
         setLockoutUntil(0);

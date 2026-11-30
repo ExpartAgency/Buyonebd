@@ -16285,7 +16285,7 @@ echo json_encode(['success' => false, 'error' => 'Unknown action']);
               sec.enableStrictHeaders,
               sec.maskPublicSecrets,
               sec.loginLockoutEnabled,
-              sec.adminPinEnabled && Boolean(sec.adminPin),
+              sec.adminPinEnabled && Boolean(sec.adminPin || sec.adminPinConfigured),
               sec.checkoutHoneypotEnabled,
               sec.blockDuplicateOrdersMinutes > 0
             ].filter(Boolean).length;
@@ -16407,12 +16407,19 @@ echo json_encode(['success' => false, 'error' => 'Unknown action']);
 
                     {sec.adminPinEnabled && (
                       <div>
-                        <label className="block text-[10px] text-amber-300 font-bold mb-1">{at('অ্যাডমিন সিক্রেট পিন সেট করুন', 'Set Secret Admin PIN')}</label>
+                        <label className="block text-[10px] text-amber-300 font-bold mb-1">
+                          {at('অ্যাডমিন সিক্রেট পিন সেট করুন', 'Set Secret Admin PIN')}
+                          {sec.adminPinConfigured && !sec.adminPin && (
+                            <span className="ml-2 text-emerald-400">
+                              ({at('সেট করা আছে — পরিবর্তন করতে নতুন পিন দিন', 'Configured — enter new PIN to update')})
+                            </span>
+                          )}
+                        </label>
                         <input
                           type="password"
-                          value={sec.adminPin}
+                          value={sec.adminPin || ''}
                           onChange={(e) => updateSec({ adminPin: e.target.value })}
-                          placeholder="e.g. 246810"
+                          placeholder={sec.adminPinConfigured ? '•••••••' : 'e.g. 246810'}
                           className="w-full px-3 py-2 bg-slate-950 border border-amber-500/40 rounded-xl text-white font-mono"
                         />
                       </div>

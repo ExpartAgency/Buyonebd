@@ -3018,7 +3018,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         body: JSON.stringify({
           email: cleanEmail,
           password: pass,
-          pin: pin ?? settingsRef.current.securitySettings?.adminPin ?? ''
+          pin: (pin ?? '').trim()
         })
       });
       const res = await safeParseJson<{ success?: boolean; token?: string; error?: string; claimRequired?: boolean; locked?: boolean }>(r);
@@ -3463,48 +3463,6 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       void hydrateCustomerAccountData(normalizedMatched.phone);
       addToast('success', t('লগইন সফল হয়েছে!', 'Welcome Back!'), normalizedMatched.name);
       return true;
-    }
-
-    if (!matched && cleanId.includes('@')) {
-      try {
-        const adminRes = await fetch('/api/admin/auth/login', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            email: cleanId,
-            password,
-            pin: ''
-          })
-        });
-        const adminJson = await safeParseJson<{
-          success?: boolean;
-          token?: string;
-          error?: string;
-          locked?: boolean;
-        }>(adminRes);
-        if (adminRes.ok && adminJson?.success && adminJson?.token) {
-          try {
-            localStorage.removeItem('buyone_admin_lockout_v1');
-          } catch {}
-          setAdminAuthToken(adminJson.token);
-          setIsAdminLoggedIn(true);
-          safeStorageSetItem(LOCAL_STORAGE_ADMIN_LAST_ACTIVITY, String(Date.now()));
-          setIsCustomerLoginOpen(false);
-          setIsAdminLoginOpen(false);
-          setActiveView('admin');
-          if (window.location.pathname !== '/hossain') {
-            window.history.pushState({}, '', '/hossain');
-          }
-          addSecurityLog('Admin Login Success', `Authenticated as ${cleanId}`, 'info');
-          addToast('success', t('অ্যাডমিন লগইন সফল!', 'Admin Logged In!'), t('ড্যাশবোর্ডে প্রবেশের অনুমতি দেওয়া হয়েছে।', 'Dashboard unlocked.'));
-          void fetchStoreSnapshotFromServer(false, true);
-          return true;
-        }
-        if (adminJson?.locked && adminJson?.error) {
-          addToast('error', t('সিকিউরিটি লক সক্রিয়', 'Security Lockout Active'), adminJson.error);
-          return false;
-        }
-      } catch {}
     }
 
     addToast(

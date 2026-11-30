@@ -776,6 +776,7 @@ export interface SecuritySettings {
   lockoutMinutes: number;
   adminPinEnabled: boolean;
   adminPin: string;
+  adminPinConfigured?: boolean;
   checkoutHoneypotEnabled: boolean;
   checkoutRateLimitSeconds: number;
   blockDuplicateOrdersMinutes: number;

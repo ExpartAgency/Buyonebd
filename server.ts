@@ -2073,9 +2073,16 @@ function redactSensitiveSettingsForPublic(rawData: any) {
       };
     }
     if (s.securitySettings) {
+      const hasPin = Boolean(
+        String(s.securitySettings.adminPinHash || '').trim() ||
+          String(s.securitySettings.adminPin || '').trim() ||
+          (process.env.ADMIN_PIN && process.env.ADMIN_PIN.trim())
+      );
       s.securitySettings = {
         ...s.securitySettings,
-        adminPin: ''
+        adminPin: '',
+        adminPinHash: '',
+        adminPinConfigured: hasPin
       };
     }
     if (s.globalMarketingSettings) {
@@ -2107,6 +2114,8 @@ function redactSensitiveSettingsForPublic(rawData: any) {
 function stripAdminOnlyBlobsForStorefront(data: any) {
   if (!data || typeof data !== 'object') return data;
   const {
+    adminCredentials: _adminCredentials,
+    securityLogs: _securityLogs,
     socialPosts: _socialPosts,
     mediaLibrary: _mediaLibrary,
     visitorLogs: _visitorLogs,
@@ -2297,11 +2306,22 @@ app.post('/api/store/sync', requireAdminAuth, (req, res) => {
           current.settings.hostingerDbSettings?.phpBridgeSecret ||
           ''
       },
-      securitySettings: {
-        ...(current.settings.securitySettings || {}),
-        ...(settings.securitySettings || {}),
-        adminPin: settings.securitySettings?.adminPin || current.settings.securitySettings?.adminPin || ''
-      },
+      securitySettings: (() => {
+        const curSec = current.settings.securitySettings || {};
+        const incSec = settings.securitySettings || {};
+        const rawNewPin = typeof incSec.adminPin === 'string' ? incSec.adminPin.trim() : '';
+        const nextHash = rawNewPin
+          ? hashAdminPassword(rawNewPin)
+          : curSec.adminPinHash || '';
+        const nextLegacyPin = rawNewPin ? '' : curSec.adminPin || '';
+        return {
+          ...curSec,
+          ...incSec,
+          adminPin: nextLegacyPin,
+          adminPinHash: nextHash,
+          adminPinConfigured: Boolean(nextHash || nextLegacyPin)
+        };
+      })(),
       globalMarketingSettings: {
         ...(current.settings.globalMarketingSettings || {}),
         ...(settings.globalMarketingSettings || {}),
@@ -5828,11 +5848,15 @@ app.get('/api/admin/auth/status', (_req, res) => {
   const saved = loadStoreData() || {};
   const envConfigured = Boolean(process.env.ADMIN_PASSCODE && process.env.ADMIN_PASSCODE.trim());
   const claimConfigured = Boolean(saved?.adminCredentials?.passwordHash);
+  const sec = saved?.settings?.securitySettings || {};
+  const envPinConfigured = Boolean(process.env.ADMIN_PIN && process.env.ADMIN_PIN.trim());
+  const pinConfigured = envPinConfigured || Boolean(String(sec.adminPinHash || '').trim() || String(sec.adminPin || '').trim());
   return res.json({
     success: true,
     isConfigured: envConfigured || claimConfigured,
     envConfigured,
-    claimAllowed: !envConfigured && !claimConfigured
+    claimAllowed: !envConfigured && !claimConfigured,
+    pinRequired: Boolean(sec.adminPinEnabled && pinConfigured)
   });
 });
 
@@ -5885,7 +5909,7 @@ app.post('/api/admin/auth/login', (req, res) => {
 
   const email = String(req.body?.email || '').trim().toLowerCase();
   const password = String(req.body?.password || '');
-  const pin = String(req.body?.pin || '');
+  const pin = String(req.body?.pin || '').trim();
 
   const envPass = String(process.env.ADMIN_PASSCODE || '').trim();
   const claimed = saved?.adminCredentials;
@@ -5897,8 +5921,19 @@ app.post('/api/admin/auth/login', (req, res) => {
     });
   }
 
-  const expectedPin = sec.adminPinEnabled && sec.adminPin ? String(sec.adminPin) : '';
-  const pinOk = !expectedPin || safeEqualStrings(pin, expectedPin);
+  const envPin = String(process.env.ADMIN_PIN || '').trim();
+  const storedPinHash = String(sec.adminPinHash || '').trim();
+  const storedLegacyPin = String(sec.adminPin || '').trim();
+  let pinOk = true;
+  if (sec.adminPinEnabled) {
+    if (envPin) {
+      pinOk = safeEqualStrings(pin, envPin);
+    } else if (storedPinHash) {
+      pinOk = Boolean(pin) && verifyPasswordScrypt(pin, storedPinHash);
+    } else if (storedLegacyPin) {
+      pinOk = safeEqualStrings(pin, storedLegacyPin);
+    }
+  }
 
   let emailAndPassOk = false;
   if (envPass) {
