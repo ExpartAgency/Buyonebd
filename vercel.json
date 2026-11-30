@@ -1,5 +1,10 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
+  "functions": {
+    "api/**/*.ts": {
+      "includeFiles": "{data/**,firebase-applet-config.json}"
+    }
+  },
   "rewrites": [
     { "source": "/hossain", "destination": "/index.html" },
     { "source": "/hossain/:path*", "destination": "/index.html" },

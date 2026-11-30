@@ -6097,11 +6097,12 @@ app.post('/api/admin/auth/firebase-session', async (req, res) => {
     if (!authorized) {
       return res.status(403).json({ success: false, error: 'Account is not authorized for admin access.' });
     }
+    adminLoginAttempts.delete(getClientIp(req));
     const saved = loadStoreData() || {};
     const idleMinutes = Math.max(5, Number(saved?.settings?.securitySettings?.idleLogoutMinutes) || 60);
     const token = signAdminSessionToken(email, idleMinutes * 60 * 1000);
     appendServerSecurityEvent('Admin Firebase Verified', `Verified Google session for ${email}`, 'info');
-    return res.json({ success: true, token, email, expiresInMinutes: idleMinutes });
+    return res.status(200).json({ success: true, token, email, expiresInMinutes: idleMinutes });
   } catch (err: any) {
     return res.status(500).json({ success: false, error: err?.message || 'Firebase session verification failed' });
   }

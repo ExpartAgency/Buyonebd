@@ -660,7 +660,7 @@ interface StoreContextType {
     email: string,
     pass: string,
     pin?: string,
-    onAuthMeta?: (meta: { error?: string; pinRequired?: boolean; pinMissing?: boolean; pinInvalid?: boolean; locked?: boolean; claimRequired?: boolean }) => void
+    onAuthMeta?: (meta: { error?: string; pinRequired?: boolean; pinMissing?: boolean; pinInvalid?: boolean; locked?: boolean; claimRequired?: boolean; serverUnavailable?: boolean }) => void
   ) => Promise<boolean>;
   claimAdminCredentials: (email: string, password: string) => Promise<{ success: boolean; error?: string }>;
   logoutAdmin: () => void;
@@ -3082,7 +3082,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     email: string,
     pass: string,
     pin?: string,
-    onAuthMeta?: (meta: { error?: string; pinRequired?: boolean; pinMissing?: boolean; pinInvalid?: boolean; locked?: boolean; claimRequired?: boolean }) => void
+    onAuthMeta?: (meta: { error?: string; pinRequired?: boolean; pinMissing?: boolean; pinInvalid?: boolean; locked?: boolean; claimRequired?: boolean; serverUnavailable?: boolean }) => void
   ): Promise<boolean> => {
     const cleanEmail = email.trim().toLowerCase();
     let serverErrorMsg = '';
@@ -3110,6 +3110,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       if (r.ok && res?.success && res?.token) {
         try {
           localStorage.removeItem('buyone_admin_lockout_v1');
+          localStorage.removeItem('buyone_admin_lockout_v2');
         } catch {}
         setAdminAuthToken(res.token);
         setIsAdminLoggedIn(true);
@@ -3124,14 +3125,15 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         void fetchStoreSnapshotFromServer(false, true);
         return true;
       }
-      if (onAuthMeta && res) {
+      if (onAuthMeta) {
         onAuthMeta({
-          error: res.error,
-          pinRequired: res.pinRequired,
-          pinMissing: res.pinMissing,
-          pinInvalid: res.pinInvalid,
-          locked: res.locked,
-          claimRequired: res.claimRequired
+          error: res?.error,
+          pinRequired: res?.pinRequired,
+          pinMissing: res?.pinMissing,
+          pinInvalid: res?.pinInvalid,
+          locked: res?.locked,
+          claimRequired: res?.claimRequired,
+          serverUnavailable: r.status === 404 || r.status >= 500
         });
       }
       if (res?.pinMissing) {
@@ -3140,7 +3142,11 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       if (res?.error && (res.locked || res.claimRequired || res.pinMissing || res.pinInvalid)) {
         serverErrorMsg = res.error;
       }
-    } catch {}
+    } catch {
+      if (onAuthMeta) {
+        onAuthMeta({ serverUnavailable: true });
+      }
+    }
 
     if (isPinMissingOnly) {
       addToast(

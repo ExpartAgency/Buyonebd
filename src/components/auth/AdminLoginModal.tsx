@@ -7,7 +7,8 @@ interface AdminLoginModalProps {
   onSuccessNavigate?: () => void;
 }
 
-const LOCKOUT_STORAGE_KEY = 'buyone_admin_lockout_v1';
+const LOCKOUT_STORAGE_KEY = 'buyone_admin_lockout_v2';
+const LEGACY_LOCKOUT_STORAGE_KEY = 'buyone_admin_lockout_v1';
 
 export const AdminLoginModal: React.FC<AdminLoginModalProps> = ({ onSuccessNavigate }) => {
   const {
@@ -44,7 +45,7 @@ export const AdminLoginModal: React.FC<AdminLoginModalProps> = ({ onSuccessNavig
   const secCfg = settings.securitySettings;
   const lockoutEnabled = secCfg?.loginLockoutEnabled !== false;
   const maxAttempts = Math.max(2, Number(secCfg?.maxLoginAttempts) || 5);
-  const lockoutMinutes = Math.max(1, Number(secCfg?.lockoutMinutes) || 15);
+  const lockoutMinutes = Math.min(5, Math.max(1, Number(secCfg?.lockoutMinutes) || 5));
   const settingsPinRequired = Boolean(secCfg?.adminPinEnabled && (secCfg?.adminPinConfigured || secCfg?.adminPin?.trim()));
   const isFirstRunSetup = authStatus.loaded && authStatus.claimAllowed && !authStatus.isConfigured;
   const pinRequired = !isFirstRunSetup && (authStatus.pinRequired || settingsPinRequired);
@@ -85,6 +86,7 @@ export const AdminLoginModal: React.FC<AdminLoginModalProps> = ({ onSuccessNavig
     loadAuthStatus(0);
 
     try {
+      localStorage.removeItem(LEGACY_LOCKOUT_STORAGE_KEY);
       const saved = JSON.parse(localStorage.getItem(LOCKOUT_STORAGE_KEY) || '{}');
       const activeLock = saved.lockoutUntil && Number(saved.lockoutUntil) > Date.now();
       const staleAge = !saved.updatedAt || Date.now() - Number(saved.updatedAt) > lockoutMinutes * 60 * 1000;
@@ -194,7 +196,7 @@ export const AdminLoginModal: React.FC<AdminLoginModalProps> = ({ onSuccessNavig
     }
 
     setIsLoading(true);
-    let authMeta: { error?: string; pinRequired?: boolean; pinMissing?: boolean; pinInvalid?: boolean; locked?: boolean } = {};
+    let authMeta: { error?: string; pinRequired?: boolean; pinMissing?: boolean; pinInvalid?: boolean; locked?: boolean; serverUnavailable?: boolean } = {};
     try {
       const ok = await loginAdmin(email.trim(), password, securityPin.trim(), (meta) => {
         authMeta = meta;
@@ -202,7 +204,10 @@ export const AdminLoginModal: React.FC<AdminLoginModalProps> = ({ onSuccessNavig
       if (ok) {
         setFailedCount(0);
         setLockoutUntil(0);
-        localStorage.removeItem(LOCKOUT_STORAGE_KEY);
+        try {
+          localStorage.removeItem(LOCKOUT_STORAGE_KEY);
+          localStorage.removeItem(LEGACY_LOCKOUT_STORAGE_KEY);
+        } catch {}
         setIsAdminLoginOpen(false);
         if (onSuccessNavigate) {
           onSuccessNavigate();
@@ -211,7 +216,14 @@ export const AdminLoginModal: React.FC<AdminLoginModalProps> = ({ onSuccessNavig
         if (authMeta.pinRequired) {
           setAuthStatus((prev) => ({ ...prev, loaded: true, pinRequired: true }));
         }
-        if (authMeta.pinMissing) {
+        if (authMeta.serverUnavailable) {
+          setError(
+            t(
+              'অথেনটিকেশন সার্ভারের সাথে সংযোগ করা যায়নি। অনুগ্রহ করে Google Cloud Sync দিয়ে লগইন করুন বা পেজ রিফ্রেশ করুন।',
+              'Admin authentication service unreachable. Please refresh or use Sign In with Google Cloud Sync below.'
+            )
+          );
+        } else if (authMeta.pinMissing) {
           setError(
             t(
               '২-ধাপ সিকিউরিটি পিন দিন এবং আবার লগইন করুন।',
@@ -239,13 +251,21 @@ export const AdminLoginModal: React.FC<AdminLoginModalProps> = ({ onSuccessNavig
   };
 
   const handleGoogleSyncLogin = async () => {
-    if (isLockedOut || isLoading) return;
+    if (isLoading) return;
     setError(null);
     setIsLoading(true);
     const ok = await signInAdminWithGoogle();
     setIsLoading(false);
-    if (ok && onSuccessNavigate) {
-      onSuccessNavigate();
+    if (ok) {
+      setFailedCount(0);
+      setLockoutUntil(0);
+      try {
+        localStorage.removeItem(LOCKOUT_STORAGE_KEY);
+        localStorage.removeItem(LEGACY_LOCKOUT_STORAGE_KEY);
+      } catch {}
+      if (onSuccessNavigate) {
+        onSuccessNavigate();
+      }
     }
   };
 
@@ -425,7 +445,7 @@ export const AdminLoginModal: React.FC<AdminLoginModalProps> = ({ onSuccessNavig
           <div className="mt-4 pt-4 border-t border-slate-100 dark:border-slate-800 space-y-2.5">
             <button
               type="button"
-              disabled={isLoading || isLockedOut}
+              disabled={isLoading}
               onClick={handleGoogleSyncLogin}
               className="w-full py-2.5 px-4 bg-sky-600 hover:bg-sky-500 text-white font-bold text-xs rounded-xl flex items-center justify-center gap-2 transition-colors cursor-pointer shadow-md shadow-sky-600/20 disabled:opacity-50"
             >
