@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { useStore } from '../../context/StoreContext';
 import { Lock, Mail, Eye, EyeOff, ShieldCheck, Key, AlertCircle, X, Sparkles, ShieldAlert } from 'lucide-react';
 import { safeStorageSetItem } from '../../utils/safeStorage';
@@ -33,6 +33,7 @@ export const AdminLoginModal: React.FC<AdminLoginModalProps> = ({ onSuccessNavig
   const [failedCount, setFailedCount] = useState(0);
   const [lockoutUntil, setLockoutUntil] = useState<number>(0);
   const [secondsLeft, setSecondsLeft] = useState(0);
+  const pinInputRef = useRef<HTMLInputElement | null>(null);
   const [authStatus, setAuthStatus] = useState<{
     loaded: boolean;
     claimAllowed: boolean;
@@ -44,9 +45,9 @@ export const AdminLoginModal: React.FC<AdminLoginModalProps> = ({ onSuccessNavig
   const lockoutEnabled = secCfg?.loginLockoutEnabled !== false;
   const maxAttempts = Math.max(2, Number(secCfg?.maxLoginAttempts) || 5);
   const lockoutMinutes = Math.max(1, Number(secCfg?.lockoutMinutes) || 15);
-  const pinRequired = authStatus.loaded
-    ? authStatus.pinRequired
-    : Boolean(secCfg?.adminPinEnabled && (secCfg?.adminPinConfigured || secCfg?.adminPin?.trim()));
+  const settingsPinRequired = Boolean(secCfg?.adminPinEnabled && (secCfg?.adminPinConfigured || secCfg?.adminPin?.trim()));
+  const isFirstRunSetup = authStatus.loaded && authStatus.claimAllowed && !authStatus.isConfigured;
+  const pinRequired = !isFirstRunSetup && (authStatus.pinRequired || settingsPinRequired);
 
   useEffect(() => {
     if (!isAdminLoginOpen) return;
@@ -56,22 +57,32 @@ export const AdminLoginModal: React.FC<AdminLoginModalProps> = ({ onSuccessNavig
     setSecurityPin('');
     setError(null);
     let cancelled = false;
-    fetch('/api/admin/auth/status')
-      .then((r) => (r.ok ? r.json() : null))
-      .then((data) => {
-        if (cancelled || !data) return;
-        setAuthStatus({
-          loaded: true,
-          claimAllowed: Boolean(data.claimAllowed),
-          isConfigured: Boolean(data.isConfigured),
-          pinRequired: Boolean(data.pinRequired)
+    let retryTimer: ReturnType<typeof setTimeout> | null = null;
+
+    const loadAuthStatus = (attempt = 0) => {
+      fetch(`/api/admin/auth/status?t=${Date.now()}`, { cache: 'no-store' })
+        .then((r) => (r.ok ? r.json() : null))
+        .then((data) => {
+          if (cancelled) return;
+          if (data && typeof data === 'object') {
+            setAuthStatus({
+              loaded: true,
+              claimAllowed: Boolean(data.claimAllowed),
+              isConfigured: Boolean(data.isConfigured),
+              pinRequired: Boolean(data.pinRequired)
+            });
+          } else if (attempt < 2) {
+            retryTimer = setTimeout(() => loadAuthStatus(attempt + 1), 800);
+          }
+        })
+        .catch(() => {
+          if (!cancelled && attempt < 2) {
+            retryTimer = setTimeout(() => loadAuthStatus(attempt + 1), 800);
+          }
         });
-      })
-      .catch(() => {
-        if (!cancelled) {
-          setAuthStatus((prev) => ({ ...prev, loaded: true }));
-        }
-      });
+    };
+
+    loadAuthStatus(0);
 
     try {
       const saved = JSON.parse(localStorage.getItem(LOCKOUT_STORAGE_KEY) || '{}');
@@ -91,6 +102,7 @@ export const AdminLoginModal: React.FC<AdminLoginModalProps> = ({ onSuccessNavig
 
     return () => {
       cancelled = true;
+      if (retryTimer) clearTimeout(retryTimer);
     };
   }, [isAdminLoginOpen]);
 
@@ -116,7 +128,6 @@ export const AdminLoginModal: React.FC<AdminLoginModalProps> = ({ onSuccessNavig
   if (!isAdminLoginOpen) return null;
 
   const isLockedOut = lockoutEnabled && secondsLeft > 0;
-  const isFirstRunSetup = authStatus.loaded && authStatus.claimAllowed && !authStatus.isConfigured;
 
   const handleClose = () => {
     setIsAdminLoginOpen(false);
@@ -183,8 +194,11 @@ export const AdminLoginModal: React.FC<AdminLoginModalProps> = ({ onSuccessNavig
     }
 
     setIsLoading(true);
+    let authMeta: { error?: string; pinRequired?: boolean; pinMissing?: boolean; pinInvalid?: boolean; locked?: boolean } = {};
     try {
-      const ok = await loginAdmin(email.trim(), password, securityPin.trim());
+      const ok = await loginAdmin(email.trim(), password, securityPin.trim(), (meta) => {
+        authMeta = meta;
+      });
       if (ok) {
         setFailedCount(0);
         setLockoutUntil(0);
@@ -194,10 +208,30 @@ export const AdminLoginModal: React.FC<AdminLoginModalProps> = ({ onSuccessNavig
           onSuccessNavigate();
         }
       } else {
-        recordFailure(
-          'ভুল ইমেইল, পাসওয়ার্ড অথবা পিন! অনুগ্রহ করে সঠিক তথ্য দিন।',
-          'Invalid email, password, or PIN! Please verify your credentials.'
-        );
+        if (authMeta.pinRequired) {
+          setAuthStatus((prev) => ({ ...prev, loaded: true, pinRequired: true }));
+        }
+        if (authMeta.pinMissing) {
+          setError(
+            t(
+              '২-ধাপ সিকিউরিটি পিন দিন এবং আবার লগইন করুন।',
+              '2-Step Security PIN is required. Enter your Security PIN below and click Enter Dashboard.'
+            )
+          );
+          setTimeout(() => pinInputRef.current?.focus(), 60);
+        } else if (authMeta.pinInvalid) {
+          recordFailure(
+            '২-ধাপ সিকিউরিটি পিন ভুল হয়েছে! অনুগ্রহ করে সঠিক পিন দিন।',
+            'Invalid 2-Step Security PIN! Please verify your PIN.'
+          );
+        } else if (authMeta.locked && authMeta.error) {
+          setError(authMeta.error);
+        } else {
+          recordFailure(
+            'ভুল ইমেইল, পাসওয়ার্ড অথবা পিন! অনুগ্রহ করে সঠিক তথ্য দিন।',
+            'Invalid email, password, or PIN! Please verify your credentials.'
+          );
+        }
       }
     } finally {
       setIsLoading(false);
@@ -354,12 +388,15 @@ export const AdminLoginModal: React.FC<AdminLoginModalProps> = ({ onSuccessNavig
                   {t('২-ধাপ সিকিউরিটি পিন', '2-Step Security PIN')}
                 </label>
                 <input
+                  ref={pinInputRef}
                   type="password"
                   required
+                  inputMode="numeric"
+                  autoComplete="one-time-code"
                   disabled={isLockedOut}
                   value={securityPin}
                   onChange={(e) => setSecurityPin(e.target.value)}
-                  placeholder="••••"
+                  placeholder="•••••••"
                   className="w-full px-4 py-2.5 bg-slate-50 dark:bg-slate-800/70 border border-emerald-300 dark:border-emerald-700 rounded-xl text-sm font-mono tracking-widest text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-emerald-500 disabled:opacity-50"
                 />
               </div>

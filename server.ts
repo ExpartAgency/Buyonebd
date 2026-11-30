@@ -6007,24 +6007,35 @@ app.post('/api/admin/auth/login', (req, res) => {
   const envPin = String(process.env.ADMIN_PIN || '').trim();
   const storedPinHash = String(sec.adminPinHash || '').trim();
   const storedLegacyPin = String(sec.adminPin || '').trim();
+  const pinConfigured = Boolean(envPin || storedPinHash || storedLegacyPin);
+  const pinRequiredNow = Boolean(sec.adminPinEnabled && pinConfigured);
   let pinOk = true;
-  if (sec.adminPinEnabled) {
+  if (pinRequiredNow) {
     if (envPin) {
-      pinOk = safeEqualStrings(pin, envPin);
+      pinOk = Boolean(pin) && safeEqualStrings(pin, envPin);
     } else if (storedPinHash) {
       pinOk = Boolean(pin) && verifyPasswordScrypt(pin, storedPinHash);
     } else if (storedLegacyPin) {
-      pinOk = safeEqualStrings(pin, storedLegacyPin);
+      pinOk = Boolean(pin) && safeEqualStrings(pin, storedLegacyPin);
     }
   }
 
   let emailAndPassOk = false;
-  if (envPass) {
-    const expectedEnvEmail = String(process.env.ADMIN_EMAIL || claimed?.email || 'hossain@gmail.com').trim().toLowerCase();
-    emailAndPassOk = safeEqualStrings(email, expectedEnvEmail) && safeEqualStrings(password, envPass);
-  } else if (claimed?.passwordHash) {
+  if (claimed?.passwordHash) {
     const expectedClaimEmail = String(claimed.email || 'hossain@gmail.com').trim().toLowerCase();
     emailAndPassOk = safeEqualStrings(email, expectedClaimEmail) && verifyPasswordScrypt(password, claimed.passwordHash);
+  } else if (envPass) {
+    const expectedEnvEmail = String(process.env.ADMIN_EMAIL || claimed?.email || 'hossain@gmail.com').trim().toLowerCase();
+    emailAndPassOk = safeEqualStrings(email, expectedEnvEmail) && safeEqualStrings(password, envPass);
+  }
+
+  if (emailAndPassOk && !pinOk && !pin) {
+    return res.status(401).json({
+      success: false,
+      pinRequired: true,
+      pinMissing: true,
+      error: '2-Step Security PIN is required.'
+    });
   }
 
   if (!emailAndPassOk || !pinOk) {
@@ -6036,11 +6047,17 @@ app.post('/api/admin/auth/login', (req, res) => {
       `Failed login for ${email || 'unknown'} from IP ${ip} (attempt ${nextFailures}/${maxAttempts})`,
       lockedUntil ? 'blocked' : 'warning'
     );
+    const reasonMsg =
+      emailAndPassOk && !pinOk
+        ? 'Invalid 2-Step Security PIN.'
+        : 'Invalid admin email or password.';
     return res.status(401).json({
       success: false,
+      pinRequired: pinRequiredNow,
+      pinInvalid: emailAndPassOk && !pinOk,
       error: lockedUntil
         ? `Too many failed attempts. Locked for ${Math.ceil(lockoutMs / 60000)} minutes.`
-        : 'Invalid admin credentials.'
+        : reasonMsg
     });
   }
 

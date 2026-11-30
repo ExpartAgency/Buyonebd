@@ -656,7 +656,12 @@ interface StoreContextType {
   setIsAdminLoginOpen: (open: boolean) => void;
   adminSessionRemainingSec: number;
   lockAdminSessionNow: () => void;
-  loginAdmin: (email: string, pass: string, pin?: string) => Promise<boolean>;
+  loginAdmin: (
+    email: string,
+    pass: string,
+    pin?: string,
+    onAuthMeta?: (meta: { error?: string; pinRequired?: boolean; pinMissing?: boolean; pinInvalid?: boolean; locked?: boolean; claimRequired?: boolean }) => void
+  ) => Promise<boolean>;
   claimAdminCredentials: (email: string, password: string) => Promise<{ success: boolean; error?: string }>;
   logoutAdmin: () => void;
   firebaseAdminUserEmail: string | null;
@@ -3073,9 +3078,15 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     }
   };
 
-  const loginAdmin = async (email: string, pass: string, pin?: string): Promise<boolean> => {
+  const loginAdmin = async (
+    email: string,
+    pass: string,
+    pin?: string,
+    onAuthMeta?: (meta: { error?: string; pinRequired?: boolean; pinMissing?: boolean; pinInvalid?: boolean; locked?: boolean; claimRequired?: boolean }) => void
+  ): Promise<boolean> => {
     const cleanEmail = email.trim().toLowerCase();
     let serverErrorMsg = '';
+    let isPinMissingOnly = false;
     try {
       const r = await fetch('/api/admin/auth/login', {
         method: 'POST',
@@ -3086,7 +3097,16 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
           pin: (pin ?? '').trim()
         })
       });
-      const res = await safeParseJson<{ success?: boolean; token?: string; error?: string; claimRequired?: boolean; locked?: boolean }>(r);
+      const res = await safeParseJson<{
+        success?: boolean;
+        token?: string;
+        error?: string;
+        claimRequired?: boolean;
+        locked?: boolean;
+        pinRequired?: boolean;
+        pinMissing?: boolean;
+        pinInvalid?: boolean;
+      }>(r);
       if (r.ok && res?.success && res?.token) {
         try {
           localStorage.removeItem('buyone_admin_lockout_v1');
@@ -3104,10 +3124,32 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         void fetchStoreSnapshotFromServer(false, true);
         return true;
       }
-      if (res?.error && (res.locked || res.claimRequired)) {
+      if (onAuthMeta && res) {
+        onAuthMeta({
+          error: res.error,
+          pinRequired: res.pinRequired,
+          pinMissing: res.pinMissing,
+          pinInvalid: res.pinInvalid,
+          locked: res.locked,
+          claimRequired: res.claimRequired
+        });
+      }
+      if (res?.pinMissing) {
+        isPinMissingOnly = true;
+      }
+      if (res?.error && (res.locked || res.claimRequired || res.pinMissing || res.pinInvalid)) {
         serverErrorMsg = res.error;
       }
     } catch {}
+
+    if (isPinMissingOnly) {
+      addToast(
+        'info',
+        t('২-ধাপ সিকিউরিটি পিন প্রয়োজন', '2-Step Security PIN Required'),
+        t('অনুগ্রহ করে আপনার ২-ধাপ সিকিউরিটি পিন লিখে আবার সাবমিট করুন।', 'Please enter your 2-Step Security PIN below and submit.')
+      );
+      return false;
+    }
 
     addSecurityLog('Admin Login Failed', `Rejected attempt for ${cleanEmail || 'unknown'}`, 'warning');
     addToast(
