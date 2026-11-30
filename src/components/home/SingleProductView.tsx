@@ -730,7 +730,7 @@ export const SingleProductView: React.FC<SingleProductViewProps> = ({ product, o
                         <Star className="w-4 h-4 fill-amber-400 text-amber-400" />
                         <span>{realStats.averageRating}</span>
                         <span className="text-slate-500 dark:text-slate-400 font-normal">
-                          ({realStats.reviewsCount.toLocaleString()} {t('রিভিউ', 'reviews')})
+                          ({(Number(realStats.reviewsCount) || 0).toLocaleString()} {t('রিভিউ', 'reviews')})
                         </span>
                       </button>
                       <span className="text-slate-300 dark:text-slate-700">|</span>
@@ -741,7 +741,7 @@ export const SingleProductView: React.FC<SingleProductViewProps> = ({ product, o
                       </span>
                       {realStats.soldCount > 0 && (
                         <span className="text-[11px] font-bold text-slate-500 dark:text-slate-400">
-                          · {realStats.soldCount.toLocaleString()}+ {t('বিক্রি', 'sold')}
+                          · {(Number(realStats.soldCount) || 0).toLocaleString()}+ {t('বিক্রি', 'sold')}
                         </span>
                       )}
                     </div>
@@ -759,7 +759,7 @@ export const SingleProductView: React.FC<SingleProductViewProps> = ({ product, o
                   <p className="mt-1 inline-flex items-center gap-1.5 text-[11px] sm:text-xs font-bold text-emerald-700 dark:text-emerald-400 tabular-nums">
                     <Eye className="w-3.5 h-3.5 shrink-0" />
                     <span>
-                      {getProductViewCount(product.id).toLocaleString()}{' '}
+                      {(Number(getProductViewCount(product.id)) || 0).toLocaleString()}{' '}
                       {t(
                         settings.viewerCounter?.labelBn || 'জন এই পণ্যটি দেখেছেন',
                         settings.viewerCounter?.labelEn || 'people viewed this'
@@ -786,18 +786,18 @@ export const SingleProductView: React.FC<SingleProductViewProps> = ({ product, o
                 <div className="flex flex-wrap items-baseline justify-between gap-2">
                   <div className="flex flex-wrap items-baseline gap-3 tabular-nums">
                     <span className="text-3xl sm:text-4xl font-black text-emerald-600 dark:text-emerald-400 font-mono">
-                      ৳{totalPayable.toLocaleString()}
+                      ৳{(Number(totalPayable) || 0).toLocaleString()}
                     </span>
-                    {product.originalPrice > effectiveUnitPrice && (
+                    {(Number(product.originalPrice) || 0) > effectiveUnitPrice && (
                       <span className="text-base text-slate-400 line-through font-mono">
-                        ৳{(product.originalPrice * quantity).toLocaleString()}
+                        ৳{((Number(product.originalPrice) || 0) * quantity).toLocaleString()}
                       </span>
                     )}
                   </div>
 
                   {unitSavings > 0 && (
                     <span className="bg-rose-500/10 text-rose-600 dark:text-rose-400 text-xs font-black px-2.5 py-1 rounded-lg border border-rose-500/20 tabular-nums">
-                      {t(`${cms?.saveBadgeLabelBn || 'সাশ্রয়'} ৳${unitSavings.toLocaleString()}`, `${cms?.saveBadgeLabelEn || 'Save'} ৳${unitSavings.toLocaleString()}`)}
+                      {t(`${cms?.saveBadgeLabelBn || 'সাশ্রয়'} ৳${(Number(unitSavings) || 0).toLocaleString()}`, `${cms?.saveBadgeLabelEn || 'Save'} ৳${(Number(unitSavings) || 0).toLocaleString()}`)}
                     </span>
                   )}
                 </div>
@@ -805,10 +805,10 @@ export const SingleProductView: React.FC<SingleProductViewProps> = ({ product, o
                 {partnerPrice.mode === 'reseller' && (
                   <div className="p-2.5 rounded-xl bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800/60 flex flex-wrap items-center justify-between gap-2 text-xs tabular-nums">
                     <span className="font-bold text-emerald-700 dark:text-emerald-300">
-                      {t('রিসেলার মূল্য', 'Reseller Rate')}: ৳{effectiveUnitPrice.toLocaleString()} / {t('পিস', 'unit')} ({t('খুচরা', 'Retail')} ৳{product.price.toLocaleString()})
+                      {t('রিসেলার মূল্য', 'Reseller Rate')}: ৳{(Number(effectiveUnitPrice) || 0).toLocaleString()} / {t('পিস', 'unit')} ({t('খুচরা', 'Retail')} ৳{(Number(product.price) || 0).toLocaleString()})
                     </span>
                     <span className="font-bold text-slate-900 dark:text-white">
-                      {t('প্রতি পিসে লাভ', 'Margin')}: ৳{(partnerPrice.estimatedProfitPerUnit || 0).toLocaleString()}
+                      {t('প্রতি পিসে লাভ', 'Margin')}: ৳{(Number(partnerPrice.estimatedProfitPerUnit) || 0).toLocaleString()}
                     </span>
                   </div>
                 )}
@@ -816,7 +816,7 @@ export const SingleProductView: React.FC<SingleProductViewProps> = ({ product, o
                 {partnerPrice.mode === 'wholesale' && (
                   <div className="p-3 rounded-xl bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800/60 space-y-1.5 text-xs tabular-nums">
                     <div className="flex items-center justify-between font-bold text-emerald-800 dark:text-emerald-300">
-                      <span>{t('হোলসেল B2B ট্রেড রেট', 'Wholesale B2B Rate')}: ৳{effectiveUnitPrice.toLocaleString()}/{t('পিস', 'unit')}</span>
+                      <span>{t('হোলসেল B2B ট্রেড রেট', 'Wholesale B2B Rate')}: ৳{(Number(effectiveUnitPrice) || 0).toLocaleString()}/{t('পিস', 'unit')}</span>
                       <span>MOQ {partnerPrice.minQty || 10} {t('পিস', 'pcs')}</span>
                     </div>
                     {product.wholesaleTiers && product.wholesaleTiers.length > 0 && (
@@ -828,7 +828,7 @@ export const SingleProductView: React.FC<SingleProductViewProps> = ({ product, o
                             onClick={() => setQuantity(tier.minQty)}
                             className="px-2.5 py-1 rounded-lg bg-white dark:bg-slate-900 border border-emerald-300 dark:border-emerald-700 font-mono text-[11px] font-bold text-slate-800 dark:text-slate-200 cursor-pointer hover:border-emerald-500"
                           >
-                            {tier.minQty}+ {t('পিস', 'pcs')} → ৳{tier.unitPrice.toLocaleString()}
+                            {tier.minQty}+ {t('পিস', 'pcs')} → ৳{(Number(tier.unitPrice) || 0).toLocaleString()}
                           </button>
                         ))}
                       </div>
@@ -1167,8 +1167,8 @@ export const SingleProductView: React.FC<SingleProductViewProps> = ({ product, o
                 const fmtWa = rawWaDigits.startsWith('88') ? rawWaDigits : `88${rawWaDigits}`;
                 const waBody =
                   lang === 'bn'
-                    ? `আসসালামু আলাইকুম BuyOne BD,\nআমি WhatsApp-এ এই পণ্যটি অর্ডার করতে চাই:\nপণ্য: ${displayTitle}\nSKU: ${product.sku}\n${variantSummary ? `ভ্যারিয়েন্ট: ${variantSummary}\n` : ''}পরিমাণ: ${quantity} পিস\nমোট মূল্য: ৳${totalPayable.toLocaleString()}\nলিংক: ${canonicalUrl}\n\nআমার নাম ও ঠিকানা:`
-                    : `Assalamu Alaikum BuyOne BD,\nI would like to order this product via WhatsApp:\nProduct: ${displayTitle}\nSKU: ${product.sku}\n${variantSummary ? `Variant: ${variantSummary}\n` : ''}Quantity: ${quantity} pcs\nTotal Price: ৳${totalPayable.toLocaleString()}\nLink: ${canonicalUrl}\n\nMy Name & Delivery Address:`;
+                    ? `আসসালামু আলাইকুম BuyOne BD,\nআমি WhatsApp-এ এই পণ্যটি অর্ডার করতে চাই:\nপণ্য: ${displayTitle}\nSKU: ${product.sku}\n${variantSummary ? `ভ্যারিয়েন্ট: ${variantSummary}\n` : ''}পরিমাণ: ${quantity} পিস\nমোট মূল্য: ৳${(Number(totalPayable) || 0).toLocaleString()}\nলিংক: ${canonicalUrl}\n\nআমার নাম ও ঠিকানা:`
+                    : `Assalamu Alaikum BuyOne BD,\nI would like to order this product via WhatsApp:\nProduct: ${displayTitle}\nSKU: ${product.sku}\n${variantSummary ? `Variant: ${variantSummary}\n` : ''}Quantity: ${quantity} pcs\nTotal Price: ৳${(Number(totalPayable) || 0).toLocaleString()}\nLink: ${canonicalUrl}\n\nMy Name & Delivery Address:`;
                 const orderViaWaHref = `https://wa.me/${fmtWa}?text=${encodeURIComponent(waBody)}`;
 
                 return (

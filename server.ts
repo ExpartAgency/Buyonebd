@@ -2051,19 +2051,31 @@ function redactSensitiveSettingsForPublic(rawData: any) {
       s.smtpSettings = { ...s.smtpSettings, pass: '' };
     }
     if (s.courierSettings?.steadfast) {
-      s.courierSettings.steadfast = { ...s.courierSettings.steadfast, secretKey: '' };
+      s.courierSettings.steadfast = { ...s.courierSettings.steadfast, apiKey: '', secretKey: '' };
     }
     if (s.courierSettings?.pathao) {
-      s.courierSettings.pathao = { ...s.courierSettings.pathao, clientSecret: '' };
+      s.courierSettings.pathao = { ...s.courierSettings.pathao, clientSecret: '', password: '' };
+    }
+    if (s.courierSettings?.redx) {
+      s.courierSettings.redx = { ...s.courierSettings.redx, token: '' };
+    }
+    if (s.courierSettings?.paperfly) {
+      s.courierSettings.paperfly = { ...s.courierSettings.paperfly, apiKey: '', password: '' };
+    }
+    if (s.courierSettings?.sundarban) {
+      s.courierSettings.sundarban = { ...s.courierSettings.sundarban, apiKey: '' };
     }
     if (s.marketingSettings?.facebookPixel) {
       s.marketingSettings.facebookPixel = { ...s.marketingSettings.facebookPixel, accessToken: '' };
     }
     if (s.marketingSettings?.whatsappCloudApi) {
-      s.marketingSettings.whatsappCloudApi = { ...s.marketingSettings.whatsappCloudApi, accessToken: '' };
+      s.marketingSettings.whatsappCloudApi = { ...s.marketingSettings.whatsappCloudApi, accessToken: '', verifyToken: '' };
     }
     if (s.aiSettings) {
       s.aiSettings = { ...s.aiSettings, geminiApiKey: '', openaiApiKey: '', claudeApiKey: '' };
+    }
+    if (s.n8nAutomation) {
+      s.n8nAutomation = { ...s.n8nAutomation, webhookSecret: '', webhookUrl: '' };
     }
     if (s.hostingerDbSettings) {
       s.hostingerDbSettings = {
@@ -2329,6 +2341,77 @@ app.post('/api/store/sync', requireAdminAuth, (req, res) => {
           settings.globalMarketingSettings?.smsApiKey ||
           current.settings.globalMarketingSettings?.smsApiKey ||
           ''
+      },
+      courierSettings: {
+        ...(current.settings.courierSettings || {}),
+        ...(settings.courierSettings || {}),
+        steadfast: {
+          ...(current.settings.courierSettings?.steadfast || {}),
+          ...(settings.courierSettings?.steadfast || {}),
+          apiKey: settings.courierSettings?.steadfast?.apiKey || current.settings.courierSettings?.steadfast?.apiKey || '',
+          secretKey: settings.courierSettings?.steadfast?.secretKey || current.settings.courierSettings?.steadfast?.secretKey || ''
+        },
+        pathao: {
+          ...(current.settings.courierSettings?.pathao || {}),
+          ...(settings.courierSettings?.pathao || {}),
+          clientSecret: settings.courierSettings?.pathao?.clientSecret || current.settings.courierSettings?.pathao?.clientSecret || '',
+          password: settings.courierSettings?.pathao?.password || current.settings.courierSettings?.pathao?.password || ''
+        },
+        redx: {
+          ...(current.settings.courierSettings?.redx || {}),
+          ...(settings.courierSettings?.redx || {}),
+          token: settings.courierSettings?.redx?.token || current.settings.courierSettings?.redx?.token || ''
+        },
+        paperfly: {
+          ...(current.settings.courierSettings?.paperfly || {}),
+          ...(settings.courierSettings?.paperfly || {}),
+          apiKey: settings.courierSettings?.paperfly?.apiKey || current.settings.courierSettings?.paperfly?.apiKey || '',
+          password: settings.courierSettings?.paperfly?.password || current.settings.courierSettings?.paperfly?.password || ''
+        },
+        sundarban: {
+          ...(current.settings.courierSettings?.sundarban || {}),
+          ...(settings.courierSettings?.sundarban || {}),
+          apiKey: settings.courierSettings?.sundarban?.apiKey || current.settings.courierSettings?.sundarban?.apiKey || ''
+        }
+      },
+      marketingSettings: {
+        ...(current.settings.marketingSettings || {}),
+        ...(settings.marketingSettings || {}),
+        facebookPixel: {
+          ...(current.settings.marketingSettings?.facebookPixel || {}),
+          ...(settings.marketingSettings?.facebookPixel || {}),
+          accessToken:
+            settings.marketingSettings?.facebookPixel?.accessToken ||
+            current.settings.marketingSettings?.facebookPixel?.accessToken ||
+            ''
+        },
+        whatsappCloudApi: {
+          ...(current.settings.marketingSettings?.whatsappCloudApi || {}),
+          ...(settings.marketingSettings?.whatsappCloudApi || {}),
+          accessToken:
+            settings.marketingSettings?.whatsappCloudApi?.accessToken ||
+            current.settings.marketingSettings?.whatsappCloudApi?.accessToken ||
+            '',
+          verifyToken:
+            settings.marketingSettings?.whatsappCloudApi?.verifyToken ||
+            current.settings.marketingSettings?.whatsappCloudApi?.verifyToken ||
+            ''
+        }
+      },
+      aiSettings: {
+        ...(current.settings.aiSettings || {}),
+        ...(settings.aiSettings || {}),
+        geminiApiKey: settings.aiSettings?.geminiApiKey || current.settings.aiSettings?.geminiApiKey || '',
+        openaiApiKey: settings.aiSettings?.openaiApiKey || current.settings.aiSettings?.openaiApiKey || '',
+        claudeApiKey: settings.aiSettings?.claudeApiKey || current.settings.aiSettings?.claudeApiKey || ''
+      },
+      n8nAutomation: {
+        ...(current.settings.n8nAutomation || {}),
+        ...(settings.n8nAutomation || {}),
+        webhookSecret:
+          settings.n8nAutomation?.webhookSecret || current.settings.n8nAutomation?.webhookSecret || '',
+        webhookUrl:
+          settings.n8nAutomation?.webhookUrl || current.settings.n8nAutomation?.webhookUrl || ''
       },
       socialAutoConfig: (() => {
         const nextCfg: Record<string, any> = {

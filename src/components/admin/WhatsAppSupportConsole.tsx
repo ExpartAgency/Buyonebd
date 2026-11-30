@@ -301,22 +301,22 @@ export const WhatsAppSupportConsole: React.FC<WhatsAppSupportConsoleProps> = ({
           `Name: ${reseller.name} (${reseller.resellerCode})`,
           `Phone: ${reseller.phone} | District: ${reseller.district}`,
           `Status: ${reseller.status.toUpperCase()} | Commission: ${reseller.commissionPercent}%`,
-          `Wallet Balance: ৳${reseller.walletBalance.toLocaleString()} | Orders: ${reseller.totalOrders}`,
+          `Wallet Balance: ৳${(Number(reseller.walletBalance) || 0).toLocaleString()} | Orders: ${reseller.totalOrders || 0}`,
           `Support: ${hotline}`
         ].join('\n');
       }
       return '';
     }
     const itemsList = (ord.items || [])
-      .map((it) => `• ${it.productTitleBn || it.productTitle} x${it.quantity} (৳${(it.price * it.quantity).toLocaleString()})`)
+      .map((it) => `• ${it?.productTitleBn || it?.productTitle || 'Product'} x${Number(it?.quantity) || 1} (৳${((Number(it?.price) || 0) * (Number(it?.quantity) || 1)).toLocaleString()})`)
       .join('\n');
     const lines = [
       `Order #${ord.id} — ${storeName}`,
-      `Customer: ${ord.customer.name} (${ord.customer.phone})`,
-      `Address: ${ord.customer.address}, ${ord.customer.district}`,
+      `Customer: ${ord.customer?.name || 'Customer'} (${ord.customer?.phone || ''})`,
+      `Address: ${ord.customer?.address || ''}, ${ord.customer?.district || ''}`,
       `Items:\n${itemsList}`,
-      `Total: ৳${ord.pricing.total.toLocaleString()} (Due: ৳${ord.payment.dueAmount ?? 0})`,
-      `Status: ${ord.status.toUpperCase()} | Payment: ${ord.payment.method.toUpperCase()}`,
+      `Total: ৳${(Number(ord.pricing?.total) || 0).toLocaleString()} (Due: ৳${Number(ord.payment?.dueAmount) || 0})`,
+      `Status: ${String(ord.status || 'pending').toUpperCase()} | Payment: ${String(ord.payment?.method || 'cod').toUpperCase()}`,
       `Courier: ${ord.courier?.provider || 'Steadfast'}${ord.courier?.trackingCode ? ` · Tracking: ${ord.courier.trackingCode}` : ''}`
     ];
     if (ord.resellerCode || reseller) {
@@ -790,7 +790,7 @@ export const WhatsAppSupportConsole: React.FC<WhatsAppSupportConsoleProps> = ({
                       {activeContact.reseller && (
                         <span className="text-[11px] font-mono text-emerald-400">
                           {activeContact.reseller.resellerCode} · {activeContact.reseller.commissionPercent}% · Wallet ৳
-                          {activeContact.reseller.walletBalance.toLocaleString()}
+                          {(Number(activeContact.reseller.walletBalance) || 0).toLocaleString()}
                         </span>
                       )}
                     </div>
@@ -835,7 +835,7 @@ export const WhatsAppSupportConsole: React.FC<WhatsAppSupportConsoleProps> = ({
                       >
                         {contactOrders.map((ord) => (
                           <option key={ord.id} value={ord.id}>
-                            #{ord.id} · ৳{ord.pricing.total.toLocaleString()} ({ord.status})
+                            #{ord.id} · ৳{(Number(ord.pricing?.total) || 0).toLocaleString()} ({ord.status})
                           </option>
                         ))}
                       </select>
@@ -847,15 +847,15 @@ export const WhatsAppSupportConsole: React.FC<WhatsAppSupportConsoleProps> = ({
 
                     {activeOrder ? (
                       <span className="text-[11px] text-slate-300 truncate">
-                        {activeOrder.items.map((i) => `${i.productTitle} x${i.quantity}`).join(', ')} ·{' '}
-                        <strong className="text-white">৳{activeOrder.pricing.total.toLocaleString()}</strong> ·{' '}
+                        {(activeOrder.items || []).map((i) => `${i?.productTitle || 'Product'} x${Number(i?.quantity) || 1}`).join(', ')} ·{' '}
+                        <strong className="text-white">৳{(Number(activeOrder.pricing?.total) || 0).toLocaleString()}</strong> ·{' '}
                         <span className="uppercase text-amber-300">{activeOrder.status}</span>
                         {activeOrder.courier?.trackingCode ? ` · ${activeOrder.courier.trackingCode}` : ''}
                       </span>
                     ) : (
                       activeContact.reseller && (
                         <span className="text-[11px] text-slate-300 truncate">
-                          {activeContact.reseller.resellerCode} · Wallet ৳{activeContact.reseller.walletBalance.toLocaleString()} · Status:{' '}
+                          {activeContact.reseller.resellerCode} · Wallet ৳{(Number(activeContact.reseller.walletBalance) || 0).toLocaleString()} · Status:{' '}
                           <strong className="uppercase text-amber-300">{activeContact.reseller.status}</strong>
                         </span>
                       )

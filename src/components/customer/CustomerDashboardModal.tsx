@@ -1073,7 +1073,7 @@ export const CustomerDashboardModal: React.FC = () => {
                               <div className="min-w-0">
                                 <span className="font-bold uppercase text-slate-900 dark:text-white">{req.method}</span>
                                 <span className="mx-1.5 text-slate-400">•</span>
-                                <span className="font-mono font-black text-emerald-600 dark:text-emerald-400">৳{req.amount.toLocaleString()}</span>
+                                <span className="font-mono font-black text-emerald-600 dark:text-emerald-400">৳{(Number(req.amount) || 0).toLocaleString()}</span>
                                 <span className="ml-2 text-[10px] font-mono text-slate-400 break-all">TrxID: {req.trxId}</span>
                               </div>
                               <span
@@ -1546,7 +1546,7 @@ export const CustomerDashboardModal: React.FC = () => {
                           <p className="text-xs font-bold text-slate-800 dark:text-slate-200 line-clamp-1">
                             {lang === 'bn' ? p.titleBn : p.title}
                           </p>
-                          <p className="text-xs font-black text-emerald-600 font-mono">৳{p.price.toLocaleString()}</p>
+                          <p className="text-xs font-black text-emerald-600 font-mono">৳{(Number(p.price) || 0).toLocaleString()}</p>
                         </div>
                         <button
                           onClick={() => {
@@ -1595,7 +1595,7 @@ export const CustomerDashboardModal: React.FC = () => {
                           <p className="text-xs font-bold text-slate-800 dark:text-slate-200 line-clamp-1">
                             {lang === 'bn' ? p.titleBn : p.title}
                           </p>
-                          <p className="text-xs font-black text-emerald-600 font-mono">৳{p.price.toLocaleString()}</p>
+                          <p className="text-xs font-black text-emerald-600 font-mono">৳{(Number(p.price) || 0).toLocaleString()}</p>
                         </div>
                         <button
                           onClick={() => {

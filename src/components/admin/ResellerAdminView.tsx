@@ -257,7 +257,7 @@ export const ResellerAdminView: React.FC<ResellerAdminViewProps> = ({ onOpenWhat
         <div className="p-4 rounded-2xl bg-slate-900 border border-slate-800">
           <span className="text-xs text-slate-400 block">{at('পেন্ডিং পে-আউট', 'Pending Payouts')}</span>
           <span className="text-2xl font-bold text-emerald-400 font-mono mt-1 block">
-            ৳{pendingPayoutTotal.toLocaleString()}
+            ৳{(Number(pendingPayoutTotal) || 0).toLocaleString()}
           </span>
           <span className="text-[11px] text-slate-400">
             {resellerPayouts.filter((p) => p.status === 'pending').length} requests
@@ -508,9 +508,9 @@ export const ResellerAdminView: React.FC<ResellerAdminViewProps> = ({ onOpenWhat
                     <td className="py-3 px-3">
                       <div className="flex items-center gap-2">
                         <div>
-                          <p className="font-mono font-bold text-emerald-400">৳{r.walletBalance.toLocaleString()}</p>
+                          <p className="font-mono font-bold text-emerald-400">৳{(Number(r.walletBalance) || 0).toLocaleString()}</p>
                           <p className="text-[11px] text-slate-400">
-                            Earned ৳{r.totalEarnings.toLocaleString()} · {r.totalOrders} ord
+                            Earned ৳{(Number(r.totalEarnings) || 0).toLocaleString()} · {r.totalOrders || 0} ord
                           </p>
                         </div>
                         <button
@@ -704,10 +704,10 @@ export const ResellerAdminView: React.FC<ResellerAdminViewProps> = ({ onOpenWhat
                 >
                   <div>
                     <p className="font-bold text-white">
-                      {pay.resellerName} ({pay.resellerPhone}) · <span className="text-emerald-400 font-mono">৳{pay.amount.toLocaleString()}</span>
+                      {pay.resellerName} ({pay.resellerPhone}) · <span className="text-emerald-400 font-mono">৳{(Number(pay.amount) || 0).toLocaleString()}</span>
                     </p>
                     <p className="text-[11px] text-slate-400 uppercase mt-0.5">
-                      {pay.method} · {pay.accountNumber} · {new Date(pay.createdAt).toLocaleString()}
+                      {pay.method} · {pay.accountNumber} · {pay.createdAt ? new Date(pay.createdAt).toLocaleString() : ''}
                       {pay.trxId ? ` · TrxID: ${pay.trxId}` : ''}
                     </p>
                   </div>
@@ -789,7 +789,7 @@ export const ResellerAdminView: React.FC<ResellerAdminViewProps> = ({ onOpenWhat
               >
                 <div>
                   <p className="font-bold text-white">
-                    {tp.resellerName} ({tp.resellerPhone}) · <span className="text-sky-400 font-mono">+৳{tp.amount.toLocaleString()}</span>
+                    {tp.resellerName} ({tp.resellerPhone}) · <span className="text-sky-400 font-mono">+৳{(Number(tp.amount) || 0).toLocaleString()}</span>
                   </p>
                   <p className="text-[11px] text-slate-400 uppercase mt-0.5">
                     {tp.method} · From {tp.senderNumber} · TrxID: <span className="text-white font-mono">{tp.trxId}</span>
@@ -977,13 +977,13 @@ export const ResellerAdminView: React.FC<ResellerAdminViewProps> = ({ onOpenWhat
                       #{ord.id} · {ord.resellerName} ({ord.resellerCode})
                     </p>
                     <p className="text-[11px] text-slate-400">
-                      Customer: {ord.customer.name} ({ord.customer.district}) · {ord.status}
+                      Customer: {ord.customer?.name || 'Customer'} ({ord.customer?.district || ''}) · {ord.status}
                     </p>
                   </div>
                   <div className="text-right">
-                    <p className="font-mono font-bold text-white">Total ৳{ord.pricing.total.toLocaleString()}</p>
+                    <p className="font-mono font-bold text-white">Total ৳{(Number(ord.pricing?.total) || 0).toLocaleString()}</p>
                     <p className="text-[11px] text-emerald-400 font-mono">
-                      Profit ৳{(ord.resellerProfit || 0).toLocaleString()}
+                      Profit ৳{(Number(ord.resellerProfit) || 0).toLocaleString()}
                     </p>
                   </div>
                 </div>

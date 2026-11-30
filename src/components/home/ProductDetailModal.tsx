@@ -1282,8 +1282,8 @@ export const ProductDetailModal: React.FC<ProductDetailModalProps> = ({
               </h4>
               <p className="text-xs text-slate-500">
                 {t(
-                  `পণ্যটির বর্তমান মূল্য ৳${product.price.toLocaleString()}। মূল্য কমলেই আপনাকে এসএমএস বা ইমেইলে জানিয়ে দেওয়া হবে।`,
-                  `Current price is ৳${product.price.toLocaleString()}. We will notify you immediately when the price drops.`
+                  `পণ্যটির বর্তমান মূল্য ৳${(Number(product.price) || 0).toLocaleString()}। মূল্য কমলেই আপনাকে এসএমএস বা ইমেইলে জানিয়ে দেওয়া হবে।`,
+                  `Current price is ৳${(Number(product.price) || 0).toLocaleString()}. We will notify you immediately when the price drops.`
                 )}
               </p>
             </div>
@@ -1316,8 +1316,8 @@ export const ProductDetailModal: React.FC<ProductDetailModalProps> = ({
                 />
                 <p className="text-[11px] text-slate-400 mt-1">
                   {t(
-                    `মূল্য ৳${targetPrice.toLocaleString()} বা তার নিচে নামলেই তাৎক্ষণিক অ্যালার্ট পাঠানো হবে।`,
-                    `Alert will trigger when price drops to ৳${targetPrice.toLocaleString()} or lower.`
+                    `মূল্য ৳${(Number(targetPrice) || 0).toLocaleString()} বা তার নিচে নামলেই তাৎক্ষণিক অ্যালার্ট পাঠানো হবে।`,
+                    `Alert will trigger when price drops to ৳${(Number(targetPrice) || 0).toLocaleString()} or lower.`
                   )}
                 </p>
               </div>

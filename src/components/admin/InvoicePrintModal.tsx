@@ -169,13 +169,14 @@ export const InvoicePrintModal: React.FC<InvoicePrintModalProps> = ({
               return isNaN(d.getTime()) ? ord.createdAt : d.toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' });
             })();
             const codDue =
-              ord.payment.dueAmount !== undefined
-                ? ord.payment.dueAmount
-                : ord.payment.method === 'cod'
-                ? Math.max(0, ord.pricing.total - (ord.pricing.advancePaid || 0))
+              ord.payment?.dueAmount !== undefined
+                ? Number(ord.payment.dueAmount) || 0
+                : ord.payment?.method === 'cod'
+                ? Math.max(0, (Number(ord.pricing?.total) || 0) - (Number(ord.pricing?.advancePaid) || 0))
                 : 0;
             const tracking = ord.courier?.trackingCode || invoiceNo;
             const displayLogo = invCfg.logoUrl || settings.logoUrl;
+            const safeItems = Array.isArray(ord.items) ? ord.items : [];
 
             return (
               <article
@@ -223,14 +224,14 @@ export const InvoicePrintModal: React.FC<InvoicePrintModalProps> = ({
                       <div className="flex items-center justify-between">
                         <span className="text-[9px] font-black uppercase tracking-wider text-slate-600">RECIPIENT / TO:</span>
                         <span className="text-[10px] font-bold uppercase px-1.5 bg-slate-900 text-white">
-                          {ord.customer.district}
+                          {ord.customer?.district || ''}
                         </span>
                       </div>
-                      <p className="font-black text-sm text-slate-950">{ord.customer.name}</p>
-                      <p className="font-mono font-black text-xs text-slate-900">{ord.customer.phone}</p>
+                      <p className="font-black text-sm text-slate-950">{ord.customer?.name || 'Customer'}</p>
+                      <p className="font-mono font-black text-xs text-slate-900">{ord.customer?.phone || ''}</p>
                       <p className="text-[11px] text-slate-800">
-                        {ord.customer.address}
-                        {ord.customer.thana ? `, ${ord.customer.thana}` : ''}
+                        {ord.customer?.address || ''}
+                        {ord.customer?.thana ? `, ${ord.customer.thana}` : ''}
                       </p>
                     </div>
 
@@ -244,24 +245,24 @@ export const InvoicePrintModal: React.FC<InvoicePrintModalProps> = ({
                         </span>
                       </div>
                       <div className="text-right text-[10px]">
-                        <span className="block text-slate-600">Total Bill: ৳{ord.pricing.total.toLocaleString()}</span>
-                        <span className="font-bold">Items: {ord.items.reduce((s, i) => s + i.quantity, 0)} pcs</span>
+                        <span className="block text-slate-600">Total Bill: ৳{(Number(ord.pricing?.total) || 0).toLocaleString()}</span>
+                        <span className="font-bold">Items: {safeItems.reduce((s, i) => s + (Number(i?.quantity) || 1), 0)} pcs</span>
                       </div>
                     </div>
 
                     {paperSize !== 'label_3x2' && (
                       <div className="border-t border-slate-300 pt-1.5 space-y-0.5">
-                        {ord.items.slice(0, 4).map((it, i) => (
+                        {safeItems.slice(0, 4).map((it, i) => (
                           <div key={i} className="flex justify-between text-[10px]">
                             <span className="truncate pr-2">
-                              {it.quantity}× {it.productTitle}
-                              {it.selectedSize ? ` (${it.selectedSize})` : ''}
+                              {Number(it?.quantity) || 1}× {it?.productTitle || 'Product'}
+                              {it?.selectedSize ? ` (${it.selectedSize})` : ''}
                             </span>
-                            <span className="font-mono shrink-0">৳{(it.price * it.quantity).toLocaleString()}</span>
+                            <span className="font-mono shrink-0">৳{((Number(it?.price) || 0) * (Number(it?.quantity) || 1)).toLocaleString()}</span>
                           </div>
                         ))}
-                        {ord.items.length > 4 && (
-                          <p className="text-[9px] text-slate-600">+{ord.items.length - 4} more item(s) inside package</p>
+                        {safeItems.length > 4 && (
+                          <p className="text-[9px] text-slate-600">+{safeItems.length - 4} more item(s) inside package</p>
                         )}
                       </div>
                     )}
@@ -305,9 +306,9 @@ export const InvoicePrintModal: React.FC<InvoicePrintModalProps> = ({
                         <span>INV: {invoiceNo}</span>
                         <span>{dateStr}</span>
                       </div>
-                      <p className="font-bold">Customer: {ord.customer.name}</p>
-                      <p>Phone: {ord.customer.phone}</p>
-                      <p>{ord.customer.address}, {ord.customer.district}</p>
+                      <p className="font-bold">Customer: {ord.customer?.name || 'Customer'}</p>
+                      <p>Phone: {ord.customer?.phone || ''}</p>
+                      <p>{ord.customer?.address || ''}, {ord.customer?.district || ''}</p>
                     </div>
 
                     <div className="border-b border-dashed border-slate-400 pb-2 space-y-1.5">
@@ -315,15 +316,15 @@ export const InvoicePrintModal: React.FC<InvoicePrintModalProps> = ({
                         <span>ITEM</span>
                         <span>AMOUNT</span>
                       </div>
-                      {ord.items.map((it, idx) => (
+                      {safeItems.map((it, idx) => (
                         <div key={idx} className="space-y-0.5">
                           <div className="flex items-start justify-between gap-2">
-                            <span className="font-bold min-w-0 flex-1 break-words">{it.productTitle}</span>
-                            <span className="shrink-0 whitespace-nowrap font-bold">৳{(it.price * it.quantity).toLocaleString()}</span>
+                            <span className="font-bold min-w-0 flex-1 break-words">{it?.productTitle || 'Product'}</span>
+                            <span className="shrink-0 whitespace-nowrap font-bold">৳{((Number(it?.price) || 0) * (Number(it?.quantity) || 1)).toLocaleString()}</span>
                           </div>
                           <div className="text-[9px] text-slate-600 break-words">
-                            {it.quantity} × ৳{it.price.toLocaleString()}
-                            {invCfg.showSku && (it.selectedColor || it.selectedSize)
+                            {Number(it?.quantity) || 1} × ৳{(Number(it?.price) || 0).toLocaleString()}
+                            {invCfg.showSku && (it?.selectedColor || it?.selectedSize)
                               ? ` [${[it.selectedColor, it.selectedSize].filter(Boolean).join('/')}]`
                               : ''}
                           </div>
@@ -334,27 +335,27 @@ export const InvoicePrintModal: React.FC<InvoicePrintModalProps> = ({
                     <div className="space-y-0.5 text-[10px] border-b border-dashed border-slate-400 pb-2">
                       <div className="flex justify-between">
                         <span>Subtotal:</span>
-                        <span>৳{ord.pricing.subtotal.toLocaleString()}</span>
+                        <span>৳{(Number(ord.pricing?.subtotal) || 0).toLocaleString()}</span>
                       </div>
                       <div className="flex justify-between">
-                        <span>Delivery ({ord.customer.district}):</span>
-                        <span>৳{ord.pricing.deliveryFee.toLocaleString()}</span>
+                        <span>Delivery ({ord.customer?.district || ''}):</span>
+                        <span>৳{(Number(ord.pricing?.deliveryFee) || 0).toLocaleString()}</span>
                       </div>
-                      {ord.pricing.discount > 0 && (
+                      {(Number(ord.pricing?.discount) || 0) > 0 && (
                         <div className="flex justify-between">
                           <span>Discount:</span>
-                          <span>-৳{ord.pricing.discount.toLocaleString()}</span>
+                          <span>-৳{(Number(ord.pricing?.discount) || 0).toLocaleString()}</span>
                         </div>
                       )}
-                      {(ord.pricing.advancePaid || 0) > 0 && (
+                      {(Number(ord.pricing?.advancePaid) || 0) > 0 && (
                         <div className="flex justify-between">
                           <span>Advance Paid:</span>
-                          <span>-৳{(ord.pricing.advancePaid || 0).toLocaleString()}</span>
+                          <span>-৳{(Number(ord.pricing?.advancePaid) || 0).toLocaleString()}</span>
                         </div>
                       )}
                       <div className="flex justify-between font-black text-xs pt-1 border-t border-slate-300">
                         <span>TOTAL / COD DUE:</span>
-                        <span>৳{(codDue > 0 ? codDue : ord.pricing.total).toLocaleString()}</span>
+                        <span>৳{(codDue > 0 ? codDue : (Number(ord.pricing?.total) || 0)).toLocaleString()}</span>
                       </div>
                     </div>
 
@@ -432,16 +433,16 @@ export const InvoicePrintModal: React.FC<InvoicePrintModalProps> = ({
                     <div className="grid grid-cols-1 sm:grid-cols-12 gap-4 p-3.5 rounded-xs bg-slate-50 border border-slate-200">
                       <div className="sm:col-span-7 space-y-1">
                         <p className="text-[10px] font-black uppercase tracking-wider text-slate-500">BILL & DELIVER TO</p>
-                        <p className="text-sm font-black text-slate-950">{ord.customer.name}</p>
-                        <p className="font-mono font-bold text-slate-800">Phone: {ord.customer.phone}</p>
-                        {invCfg.showCustomerEmail && Boolean((ord.customer as Record<string, any>).email) && (
+                        <p className="text-sm font-black text-slate-950">{ord.customer?.name || 'Customer'}</p>
+                        <p className="font-mono font-bold text-slate-800">Phone: {ord.customer?.phone || ''}</p>
+                        {invCfg.showCustomerEmail && Boolean((ord.customer as Record<string, any>)?.email) && (
                           <p className="font-mono text-[11px] text-slate-700">Email: {(ord.customer as Record<string, any>).email}</p>
                         )}
                         <p className="text-slate-700">
-                          {ord.customer.address}
-                          {ord.customer.thana ? `, ${ord.customer.thana}` : ''}, {ord.customer.district}
+                          {ord.customer?.address || ''}
+                          {ord.customer?.thana ? `, ${ord.customer.thana}` : ''}, {ord.customer?.district || ''}
                         </p>
-                        {invCfg.showOrderNotes !== false && ord.customer.note && (
+                        {invCfg.showOrderNotes !== false && ord.customer?.note && (
                           <p className="text-[11px] text-slate-600 italic">Note: {ord.customer.note}</p>
                         )}
                       </div>
@@ -449,8 +450,8 @@ export const InvoicePrintModal: React.FC<InvoicePrintModalProps> = ({
                       <div className="sm:col-span-5 flex flex-col sm:items-end justify-between gap-2">
                         <div className="sm:text-right text-[11px]">
                           <span className="text-slate-500 font-bold uppercase block">Payment Method</span>
-                          <span className="font-black uppercase text-slate-900">{ord.payment.method}</span>
-                          {ord.payment.trxId && <span className="block font-mono text-[10px]">TrxID: {ord.payment.trxId}</span>}
+                          <span className="font-black uppercase text-slate-900">{ord.payment?.method || 'cod'}</span>
+                          {ord.payment?.trxId && <span className="block font-mono text-[10px]">TrxID: {ord.payment.trxId}</span>}
                         </div>
                         {invCfg.showBarcode !== false && renderBarcodeBars(tracking)}
                       </div>
@@ -469,12 +470,12 @@ export const InvoicePrintModal: React.FC<InvoicePrintModalProps> = ({
                           </tr>
                         </thead>
                         <tbody className="divide-y divide-slate-200 border border-slate-200">
-                          {ord.items.map((it, idx) => (
+                          {safeItems.map((it, idx) => (
                             <tr key={idx}>
                               <td className="py-2.5 px-2.5 sm:px-3 font-mono text-slate-500">{idx + 1}</td>
                               <td className="py-2.5 px-2.5 sm:px-3">
                                 <div className="flex items-center gap-2.5">
-                                  {invCfg.showProductImages && it.image && (
+                                  {invCfg.showProductImages && it?.image && (
                                     <img
                                       src={it.image}
                                       alt={it.productTitle}
@@ -483,9 +484,9 @@ export const InvoicePrintModal: React.FC<InvoicePrintModalProps> = ({
                                     />
                                   )}
                                   <div className="min-w-0">
-                                    <p className="font-bold text-slate-950 break-words">{it.productTitle}</p>
-                                    {it.productTitleBn && <p className="text-[10px] text-slate-500 break-words">{it.productTitleBn}</p>}
-                                    {invCfg.showSku && (it.selectedColor || it.selectedSize) && (
+                                    <p className="font-bold text-slate-950 break-words">{it?.productTitle || 'Product'}</p>
+                                    {it?.productTitleBn && <p className="text-[10px] text-slate-500 break-words">{it.productTitleBn}</p>}
+                                    {invCfg.showSku && (it?.selectedColor || it?.selectedSize) && (
                                       <p className="text-[10px] font-mono text-slate-600">
                                         Variant: {[it.selectedColor, it.selectedSize].filter(Boolean).join(' · ')}
                                       </p>
@@ -493,10 +494,10 @@ export const InvoicePrintModal: React.FC<InvoicePrintModalProps> = ({
                                   </div>
                                 </div>
                               </td>
-                              <td className="py-2.5 px-2.5 sm:px-3 text-center font-mono font-bold whitespace-nowrap">{it.quantity}</td>
-                              <td className="py-2.5 px-2.5 sm:px-3 text-right font-mono whitespace-nowrap">৳{it.price.toLocaleString()}</td>
+                              <td className="py-2.5 px-2.5 sm:px-3 text-center font-mono font-bold whitespace-nowrap">{Number(it?.quantity) || 1}</td>
+                              <td className="py-2.5 px-2.5 sm:px-3 text-right font-mono whitespace-nowrap">৳{(Number(it?.price) || 0).toLocaleString()}</td>
                               <td className="py-2.5 px-2.5 sm:px-3 text-right font-mono font-bold whitespace-nowrap">
-                                ৳{(it.price * it.quantity).toLocaleString()}
+                                ৳{((Number(it?.price) || 0) * (Number(it?.quantity) || 1)).toLocaleString()}
                               </td>
                             </tr>
                           ))}
@@ -529,27 +530,27 @@ export const InvoicePrintModal: React.FC<InvoicePrintModalProps> = ({
                       <div className="sm:col-span-6 border border-slate-200 rounded-xs p-3.5 space-y-1.5">
                         <div className="flex justify-between text-slate-700">
                           <span>Subtotal</span>
-                          <span className="font-mono font-bold">৳{ord.pricing.subtotal.toLocaleString()}</span>
+                          <span className="font-mono font-bold">৳{(Number(ord.pricing?.subtotal) || 0).toLocaleString()}</span>
                         </div>
                         <div className="flex justify-between text-slate-700">
-                          <span>Delivery Charge ({ord.customer.district})</span>
-                          <span className="font-mono font-bold">৳{ord.pricing.deliveryFee.toLocaleString()}</span>
+                          <span>Delivery Charge ({ord.customer?.district || ''})</span>
+                          <span className="font-mono font-bold">৳{(Number(ord.pricing?.deliveryFee) || 0).toLocaleString()}</span>
                         </div>
-                        {ord.pricing.discount > 0 && (
+                        {(Number(ord.pricing?.discount) || 0) > 0 && (
                           <div className="flex justify-between text-emerald-700">
                             <span>Discount / Coupon</span>
-                            <span className="font-mono font-bold">-৳{ord.pricing.discount.toLocaleString()}</span>
+                            <span className="font-mono font-bold">-৳{(Number(ord.pricing?.discount) || 0).toLocaleString()}</span>
                           </div>
                         )}
-                        {(ord.pricing.advancePaid || 0) > 0 && (
+                        {(Number(ord.pricing?.advancePaid) || 0) > 0 && (
                           <div className="flex justify-between text-sky-700">
                             <span>Advance Paid</span>
-                            <span className="font-mono font-bold">-৳{(ord.pricing.advancePaid || 0).toLocaleString()}</span>
+                            <span className="font-mono font-bold">-৳{(Number(ord.pricing?.advancePaid) || 0).toLocaleString()}</span>
                           </div>
                         )}
                         <div className="flex justify-between text-sm font-black text-slate-950 pt-2 border-t border-slate-300">
                           <span>Grand Total</span>
-                          <span className="font-mono">৳{ord.pricing.total.toLocaleString()}</span>
+                          <span className="font-mono">৳{(Number(ord.pricing?.total) || 0).toLocaleString()}</span>
                         </div>
                         <div className="flex justify-between text-xs font-black pt-1" style={{ color: accent }}>
                           <span>Payable COD / Balance Due</span>

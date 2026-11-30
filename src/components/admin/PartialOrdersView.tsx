@@ -215,9 +215,10 @@ export const PartialOrdersView: React.FC<PartialOrdersViewProps> = ({ onOpenInvo
                   const paid = Math.max(0, ord.pricing?.advancePaid || 0);
                   const due = Math.max(0, ord.payment?.dueAmount ?? total - paid);
                   const pct = Math.min(100, Math.round((paid / total) * 100));
-                  const cleanPhone = ord.customer.phone.replace(/[^0-9]/g, '');
+                  const cleanPhone = String(ord.customer?.phone || '').replace(/[^0-9]/g, '');
                   const waPhone = cleanPhone.startsWith('88') ? cleanPhone : '88' + cleanPhone;
                   const historyCount = ord.pricing?.paymentHistory?.length || 0;
+                  const safeItems = Array.isArray(ord.items) ? ord.items : [];
 
                   return (
                     <tr key={ord.id} className="hover:bg-slate-800/40">
@@ -229,23 +230,23 @@ export const PartialOrdersView: React.FC<PartialOrdersViewProps> = ({ onOpenInvo
                         >
                           #{ord.id}
                         </button>
-                        <p className="font-bold text-white mt-0.5">{ord.customer.name}</p>
-                        <p className="font-mono text-[11px] text-emerald-400">{ord.customer.phone}</p>
-                        <p className="text-[10px] text-slate-500">{ord.customer.district}</p>
+                        <p className="font-bold text-white mt-0.5">{ord.customer?.name || 'Customer'}</p>
+                        <p className="font-mono text-[11px] text-emerald-400">{ord.customer?.phone || ''}</p>
+                        <p className="text-[10px] text-slate-500">{ord.customer?.district || ''}</p>
                       </td>
                       <td className="py-3.5 px-4 max-w-[210px]">
                         <div className="space-y-0.5">
-                          {ord.items.slice(0, 3).map((it, idx) => (
+                          {safeItems.slice(0, 3).map((it, idx) => (
                             <p key={idx} className="truncate text-slate-200 font-medium">
-                              {at(it.productTitleBn || it.productTitle, it.productTitle)} ×{it.quantity}
+                              {at(it?.productTitleBn || it?.productTitle || 'পণ্য', it?.productTitle || 'Product')} ×{Number(it?.quantity) || 1}
                             </p>
                           ))}
-                          {ord.items.length > 3 && (
-                            <span className="text-[10px] text-slate-400">+{ord.items.length - 3} more</span>
+                          {safeItems.length > 3 && (
+                            <span className="text-[10px] text-slate-400">+{safeItems.length - 3} more</span>
                           )}
                         </div>
                         <span className="text-[10px] text-slate-500 block mt-1">
-                          {ord.payment.method.toUpperCase()} {ord.payment.trxId ? `• ${ord.payment.trxId}` : ''}
+                          {String(ord.payment?.method || 'cod').toUpperCase()} {ord.payment?.trxId ? `• ${ord.payment.trxId}` : ''}
                         </span>
                       </td>
                       <td className="py-3.5 px-4 min-w-[200px]">
@@ -340,7 +341,7 @@ export const PartialOrdersView: React.FC<PartialOrdersViewProps> = ({ onOpenInvo
                           </button>
                           <a
                             href={`https://wa.me/${waPhone}?text=${encodeURIComponent(
-                              `আসসালামু আলাইকুম ${ord.customer.name},\nআপনার BuyOne BD অর্ডার #${ord.id}-এ অগ্রিম ৳${paid.toLocaleString()} জমা হয়েছে এবং বকেয়া আছে ৳${due.toLocaleString()} (মোট ৳${total.toLocaleString()})। ডেলিভারির সময় বাকি টাকা পরিশোধ করবেন। ধন্যবাদ!`
+                              `আসসালামু আলাইকুম ${ord.customer?.name || ''},\nআপনার BuyOne BD অর্ডার #${ord.id}-এ অগ্রিম ৳${paid.toLocaleString()} জমা হয়েছে এবং বকেয়া আছে ৳${due.toLocaleString()} (মোট ৳${total.toLocaleString()})। ডেলিভারির সময় বাকি টাকা পরিশোধ করবেন। ধন্যবাদ!`
                             )}`}
                             target="_blank"
                             rel="noopener noreferrer"

@@ -1303,19 +1303,19 @@ export const AdminDashboard: React.FC = () => {
       const matchesSearch =
         !q ||
         ord.id.toLowerCase().includes(q) ||
-        ord.customer.name.toLowerCase().includes(q) ||
-        ord.customer.phone.includes(q) ||
+        (ord.customer?.name || '').toLowerCase().includes(q) ||
+        (ord.customer?.phone || '').includes(q) ||
         (ord.courier?.trackingCode || '').toLowerCase().includes(q);
       const matchesStatus =
         statusFilter === 'all'
           ? true
           : statusFilter === 'partial'
-          ? ord.status === 'partial' || ((ord.pricing.advancePaid || 0) > 0 && (ord.payment.dueAmount || 0) > 0)
+          ? ord.status === 'partial' || ((ord.pricing?.advancePaid || 0) > 0 && (ord.payment?.dueAmount || 0) > 0)
           : ord.status === statusFilter;
       const matchesChannel =
         orderChannelFilter === 'all' || (ord.source || 'online') === orderChannelFilter;
       const matchesCustomer =
-        orderCustomerFilter === 'all' || ord.customer.phone === orderCustomerFilter;
+        orderCustomerFilter === 'all' || ord.customer?.phone === orderCustomerFilter;
       let matchesDate = true;
       if (orderDateFilter !== 'all') {
         const createdMs = new Date(ord.createdAt).getTime();
@@ -1332,7 +1332,7 @@ export const AdminDashboard: React.FC = () => {
   }, [orders, orderSearch, statusFilter, orderChannelFilter, orderCustomerFilter, orderDateFilter]);
 
   // Aggregate Stats
-  const totalRevenue = orders.reduce((sum, o) => (o.status !== 'cancelled' ? sum + o.pricing.total : sum), 0);
+  const totalRevenue = orders.reduce((sum, o) => (o.status !== 'cancelled' ? sum + (Number(o.pricing?.total) || 0) : sum), 0);
   const confirmedOrders = orders.filter((o) => o.status === 'ai_confirmed' || o.status === 'shipped' || o.status === 'delivered');
   const aiSuccessRate = orders.length > 0 ? Math.round((confirmedOrders.length / orders.length) * 100) : 0;
   const deliveredCount = orders.filter((o) => o.status === 'delivered').length;
@@ -1410,10 +1410,10 @@ export const AdminDashboard: React.FC = () => {
     });
 
     orders.forEach((ord) => {
-      const rec = upsert(ord.customer.phone, ord.customer.name, ord.customer.district);
+      const rec = upsert(ord.customer?.phone, ord.customer?.name, ord.customer?.district);
       rec.customerOrders.push(ord);
       if (ord.status !== 'cancelled') {
-        rec.totalSpent += ord.pricing.total;
+        rec.totalSpent += Number(ord.pricing?.total) || 0;
       }
     });
 
@@ -3550,10 +3550,10 @@ export const AdminDashboard: React.FC = () => {
                                   <div key={ord.id} className="p-2.5 rounded-xl bg-slate-950 border border-slate-800 text-[11px] space-y-1.5">
                                     <div className="flex items-center justify-between gap-2 tabular-nums">
                                       <span className="font-mono font-bold text-emerald-400">#{ord.id}</span>
-                                      <span className="font-mono font-bold text-white">৳{ord.pricing.total.toLocaleString()}</span>
+                                      <span className="font-mono font-bold text-white">৳{(Number(ord.pricing?.total) || 0).toLocaleString()}</span>
                                     </div>
                                     <p className="text-slate-300 truncate">
-                                      {ord.items.map((i) => `${at(i.productTitleBn, i.productTitle)} ×${i.quantity}`).join(', ')}
+                                      {(ord.items || []).map((i) => `${at(i?.productTitleBn || '', i?.productTitle || 'Product')} ×${Number(i?.quantity) || 1}`).join(', ')}
                                     </p>
                                     <div className="flex items-center justify-between gap-1.5 pt-0.5">
                                       <select
@@ -4209,11 +4209,11 @@ export const AdminDashboard: React.FC = () => {
                         <tr key={ord.id} className="hover:bg-slate-800/40">
                           <td className="py-3 px-3 font-mono font-bold text-emerald-400">{ord.id}</td>
                           <td className="py-3 px-3">
-                            <div className="font-bold text-white">{ord.customer.name}</div>
-                            <div className="text-slate-400 text-[11px]">{ord.customer.phone}</div>
+                            <div className="font-bold text-white">{ord.customer?.name || 'Customer'}</div>
+                            <div className="text-slate-400 text-[11px]">{ord.customer?.phone || ''}</div>
                           </td>
-                          <td className="py-3 px-3">{ord.customer.district}</td>
-                          <td className="py-3 px-3 font-bold text-white">৳ {ord.pricing.total.toLocaleString()}</td>
+                          <td className="py-3 px-3">{ord.customer?.district || ''}</td>
+                          <td className="py-3 px-3 font-bold text-white">৳ {(Number(ord.pricing?.total) || 0).toLocaleString()}</td>
                           <td className="py-3 px-3">
                             <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/20 text-emerald-400">
                               {ord.status}
@@ -4737,13 +4737,13 @@ export const AdminDashboard: React.FC = () => {
                         paginatedOrders.map((ord) => {
                           const isChecked = selectedOrderIds.includes(ord.id);
                           const isBooked = Boolean(ord.courier?.trackingCode);
-                          const cleanPhone = ord.customer.phone.replace(/[^0-9]/g, '');
+                          const cleanPhone = String(ord.customer?.phone || '').replace(/[^0-9]/g, '');
                           const waPhone = cleanPhone.startsWith('88') ? cleanPhone : '88' + cleanPhone;
                           const createdDate = new Date(ord.createdAt);
                           const dateStr = isNaN(createdDate.getTime())
                             ? ord.createdAt
                             : createdDate.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
-                          const hasPartial = ord.status === 'partial' || ((ord.pricing.advancePaid || 0) > 0 && (ord.payment.dueAmount || 0) > 0);
+                          const hasPartial = ord.status === 'partial' || ((ord.pricing?.advancePaid || 0) > 0 && (ord.payment?.dueAmount || 0) > 0);
                           const selectedCourier: CourierProvider = rowCourierChoice[ord.id] || ord.courier?.provider || 'Steadfast';
 
                           return (
@@ -4769,7 +4769,7 @@ export const AdminDashboard: React.FC = () => {
                                     onClick={() => setSelectedOrderDetails(ord)}
                                     className="font-bold text-sky-400 hover:underline text-left cursor-pointer"
                                   >
-                                    #{ord.id} {ord.customer.name}
+                                    #{ord.id} {ord.customer?.name || 'Customer'}
                                   </button>
                                   <button
                                     type="button"
@@ -4780,16 +4780,16 @@ export const AdminDashboard: React.FC = () => {
                                     <Eye className="w-3.5 h-3.5" />
                                   </button>
                                 </div>
-                                <div className="text-[10px] font-mono text-slate-400">{ord.customer.phone}</div>
+                                <div className="text-[10px] font-mono text-slate-400">{ord.customer?.phone || ''}</div>
                                 {(() => {
-                                  const ordNorm = normalizePhoneKey(ord.customer.phone);
+                                  const ordNorm = normalizePhoneKey(ord.customer?.phone);
                                   const ordTs = new Date(ord.createdAt).getTime();
                                   const hasDup24h =
                                     Boolean(ordNorm) &&
                                     orders.some(
                                       (other) =>
                                         other.id !== ord.id &&
-                                        normalizePhoneKey(other.customer.phone) === ordNorm &&
+                                        normalizePhoneKey(other.customer?.phone) === ordNorm &&
                                         Math.abs(new Date(other.createdAt).getTime() - ordTs) < 86400000
                                     );
                                   const isLowSuccess =
@@ -4830,7 +4830,7 @@ export const AdminDashboard: React.FC = () => {
                                 </select>
                               </td>
                               <td className="py-3 px-3 font-mono font-black text-white whitespace-nowrap">
-                                ৳{ord.pricing.total.toLocaleString()}
+                                ৳{(Number(ord.pricing?.total) || 0).toLocaleString()}
                               </td>
                               <td className="py-3 px-3 whitespace-nowrap">
                                 <div className="space-y-1">
@@ -5003,14 +5003,14 @@ export const AdminDashboard: React.FC = () => {
                                 <div className="flex items-center gap-1">
                                   {hasPartial ? (
                                     <span className="px-2 py-0.5 rounded bg-amber-500/20 text-amber-300 text-[10px] font-bold">
-                                      Partial (Due ৳{ord.payment.dueAmount})
+                                      Partial (Due ৳{Number(ord.payment?.dueAmount) || 0})
                                     </span>
                                   ) : (
-                                    <span className="text-[10px] text-slate-500 mr-1">{ord.payment.method.toUpperCase()}</span>
+                                    <span className="text-[10px] text-slate-500 mr-1">{String(ord.payment?.method || 'cod').toUpperCase()}</span>
                                   )}
                                   <a
                                     href={`https://wa.me/${waPhone}?text=${encodeURIComponent(
-                                      `আসসালামু আলাইকুম ${ord.customer.name},\nBuyOne BD থেকে আপনার অর্ডার #${ord.id} (৳${ord.pricing.total}) কনফার্ম করা হয়েছে। ট্র্যাকিং: ${ord.courier?.trackingCode || 'প্রক্রিয়াধীন'}`
+                                      `আসসালামু আলাইকুম ${ord.customer?.name || ''},\nBuyOne BD থেকে আপনার অর্ডার #${ord.id} (৳${Number(ord.pricing?.total) || 0}) কনফার্ম করা হয়েছে। ট্র্যাকিং: ${ord.courier?.trackingCode || 'প্রক্রিয়াধীন'}`
                                     )}`}
                                     target="_blank"
                                     rel="noopener noreferrer"
@@ -5242,15 +5242,15 @@ export const AdminDashboard: React.FC = () => {
                 });
               });
               orders.forEach((o) => {
-                const ph = (o.customer.phone || '').replace(/[^0-9]/g, '').slice(-11) || o.customer.phone;
+                const ph = String(o.customer?.phone || '').replace(/[^0-9]/g, '').slice(-11) || String(o.customer?.phone || '');
                 if (!ph || map.has(ph)) return;
                 map.set(ph, {
                   key: ph,
-                  name: o.customer.name,
-                  phone: o.customer.phone,
+                  name: o.customer?.name || 'Customer',
+                  phone: o.customer?.phone || '',
                   walletBalance: 0,
                   loyaltyPoints: 0,
-                  pastOrdersCount: orders.filter((ord) => (ord.customer.phone || '').replace(/[^0-9]/g, '').slice(-11) === ph).length
+                  pastOrdersCount: orders.filter((ord) => String(ord.customer?.phone || '').replace(/[^0-9]/g, '').slice(-11) === ph).length
                 });
               });
               return Array.from(map.values());
@@ -5562,16 +5562,16 @@ export const AdminDashboard: React.FC = () => {
                             <tr key={po.id} className="hover:bg-slate-800/40">
                               <td className="py-2 px-3 font-mono font-bold text-emerald-400">#{po.id}</td>
                               <td className="py-2 px-3">
-                                <div className="font-bold text-white">{po.customer.name}</div>
-                                <div className="text-[10px] font-mono text-slate-400">{po.customer.phone}</div>
+                                <div className="font-bold text-white">{po.customer?.name || 'Walk-in'}</div>
+                                <div className="text-[10px] font-mono text-slate-400">{po.customer?.phone || ''}</div>
                               </td>
                               <td className="py-2 px-3 truncate max-w-[180px]">
-                                {po.items.map((it) => `${it.productTitleBn} ×${it.quantity}`).join(', ')}
+                                {(po.items || []).map((it) => `${it.productTitleBn} ×${it.quantity}`).join(', ')}
                               </td>
                               <td className="py-2 px-3 font-mono font-bold">
-                                <span className="text-white">৳{po.pricing.total.toLocaleString()}</span>
-                                {(po.payment.dueAmount || 0) > 0 && (
-                                  <span className="block text-[10px] text-amber-400">Due: ৳{po.payment.dueAmount?.toLocaleString()}</span>
+                                <span className="text-white">৳{(Number(po.pricing?.total) || 0).toLocaleString()}</span>
+                                {(po.payment?.dueAmount || 0) > 0 && (
+                                  <span className="block text-[10px] text-amber-400">Due: ৳{(Number(po.payment?.dueAmount) || 0).toLocaleString()}</span>
                                 )}
                               </td>
                               <td className="py-2 px-3">
@@ -5778,7 +5778,7 @@ export const AdminDashboard: React.FC = () => {
                               <div className="min-w-0 flex-1">
                                 <h4 className="text-xs font-bold text-white line-clamp-1">{at(prod.titleBn, prod.title)}</h4>
                                 <div className="flex items-center gap-2 mt-0.5 tabular-nums">
-                                  <span className="text-sm font-black text-emerald-400 font-mono">৳{prod.price.toLocaleString()}</span>
+                                  <span className="text-sm font-black text-emerald-400 font-mono">৳{(Number(prod.price) || 0).toLocaleString()}</span>
                                   <span className="text-[10px] text-slate-400">Stock: {prod.stock}</span>
                                 </div>
                                 <p className="text-[10px] font-mono text-slate-400 truncate">SKU: {prod.sku}</p>
@@ -6048,7 +6048,7 @@ export const AdminDashboard: React.FC = () => {
                               {posCustomerOrdersList.slice(0, 5).map((po) => (
                                 <div key={po.id} className="flex items-center justify-between text-slate-300 font-mono">
                                   <span>#{po.id} ({po.status})</span>
-                                  <span className="text-emerald-400 font-bold">৳{po.pricing.total.toLocaleString()}</span>
+                                  <span className="text-emerald-400 font-bold">৳{(Number(po.pricing?.total) || 0).toLocaleString()}</span>
                                 </div>
                               ))}
                             </div>
@@ -6515,7 +6515,7 @@ export const AdminDashboard: React.FC = () => {
                         </button>
                       </div>
                       <p className="text-xs text-slate-300">
-                        {posReturnOrder.customer.name} ({posReturnOrder.customer.phone}) · <strong className="text-emerald-400">৳{posReturnOrder.pricing.total.toLocaleString()}</strong>
+                        {posReturnOrder.customer?.name || 'Customer'} ({posReturnOrder.customer?.phone || ''}) · <strong className="text-emerald-400">৳{(Number(posReturnOrder.pricing?.total) || 0).toLocaleString()}</strong>
                       </p>
                       <div>
                         <label className="block text-xs font-bold text-slate-300 mb-1">{at('রিটার্নের কারণ', 'Return / Exchange Reason')}</label>
@@ -6591,40 +6591,40 @@ export const AdminDashboard: React.FC = () => {
                           <p className="text-[11px] font-mono text-slate-600 break-all">Invoice #{posReceiptOrder.id}</p>
                         </div>
                         <div className="text-xs space-y-1 break-words">
-                          <p><strong>Customer:</strong> {posReceiptOrder.customer.name} ({posReceiptOrder.customer.phone})</p>
-                          <p><strong>Date:</strong> {new Date(posReceiptOrder.createdAt).toLocaleString()}</p>
-                          <p><strong>Method:</strong> {posReceiptOrder.payment.method.toUpperCase()} {posReceiptOrder.payment.trxId ? `(${posReceiptOrder.payment.trxId})` : ''}</p>
+                          <p><strong>Customer:</strong> {posReceiptOrder.customer?.name || 'Walk-in'} ({posReceiptOrder.customer?.phone || ''})</p>
+                          <p><strong>Date:</strong> {posReceiptOrder.createdAt ? new Date(posReceiptOrder.createdAt).toLocaleString() : ''}</p>
+                          <p><strong>Method:</strong> {(posReceiptOrder.payment?.method || 'cod').toUpperCase()} {posReceiptOrder.payment?.trxId ? `(${posReceiptOrder.payment.trxId})` : ''}</p>
                         </div>
                         <div className="border-y border-dashed border-slate-400 py-2 space-y-1.5 text-xs">
-                          {posReceiptOrder.items.map((it, idx) => (
+                          {(posReceiptOrder.items || []).map((it, idx) => (
                             <div key={idx} className="flex items-start justify-between gap-2">
                               <span className="min-w-0 flex-1 break-words leading-snug">
                                 {it.productTitleBn}
                                 {it.selectedColor ? ` (${it.selectedColor})` : ''}
                                 {it.selectedSize ? ` [${it.selectedSize}]` : ''} ×{it.quantity}
                               </span>
-                              <span className="font-mono font-bold shrink-0 whitespace-nowrap">৳{(it.price * it.quantity).toLocaleString()}</span>
+                              <span className="font-mono font-bold shrink-0 whitespace-nowrap">৳{((Number(it.price) || 0) * (Number(it.quantity) || 1)).toLocaleString()}</span>
                             </div>
                           ))}
                         </div>
                         <div className="text-xs font-mono space-y-1 tabular-nums">
-                          <div className="flex justify-between gap-2"><span>Subtotal:</span><span className="whitespace-nowrap">৳{posReceiptOrder.pricing.subtotal.toLocaleString()}</span></div>
-                          <div className="flex justify-between gap-2"><span>Discount:</span><span className="whitespace-nowrap">-৳{posReceiptOrder.pricing.discount.toLocaleString()}</span></div>
-                          {(posReceiptOrder.pricing.loyaltyDiscount || 0) > 0 && (
-                            <div className="flex justify-between gap-2 text-amber-700"><span>Loyalty Redeemed:</span><span className="whitespace-nowrap">-৳{posReceiptOrder.pricing.loyaltyDiscount?.toLocaleString()}</span></div>
+                          <div className="flex justify-between gap-2"><span>Subtotal:</span><span className="whitespace-nowrap">৳{(Number(posReceiptOrder.pricing?.subtotal) || 0).toLocaleString()}</span></div>
+                          <div className="flex justify-between gap-2"><span>Discount:</span><span className="whitespace-nowrap">-৳{(Number(posReceiptOrder.pricing?.discount) || 0).toLocaleString()}</span></div>
+                          {(posReceiptOrder.pricing?.loyaltyDiscount || 0) > 0 && (
+                            <div className="flex justify-between gap-2 text-amber-700"><span>Loyalty Redeemed:</span><span className="whitespace-nowrap">-৳{(Number(posReceiptOrder.pricing?.loyaltyDiscount) || 0).toLocaleString()}</span></div>
                           )}
                           <div className="flex justify-between gap-2 font-black text-sm pt-1 border-t border-slate-300">
-                            <span>GRAND TOTAL:</span><span className="whitespace-nowrap">৳{posReceiptOrder.pricing.total.toLocaleString()}</span>
+                            <span>GRAND TOTAL:</span><span className="whitespace-nowrap">৳{(Number(posReceiptOrder.pricing?.total) || 0).toLocaleString()}</span>
                           </div>
-                          {(posReceiptOrder.pricing.advancePaid || 0) > 0 && (posReceiptOrder.payment.dueAmount || 0) > 0 && (
+                          {(posReceiptOrder.pricing?.advancePaid || 0) > 0 && (posReceiptOrder.payment?.dueAmount || 0) > 0 && (
                             <>
-                              <div className="flex justify-between gap-2 text-emerald-700"><span>Paid Now:</span><span className="whitespace-nowrap">৳{posReceiptOrder.pricing.advancePaid?.toLocaleString()}</span></div>
-                              <div className="flex justify-between gap-2 font-bold text-rose-700"><span>Balance Due:</span><span className="whitespace-nowrap">৳{posReceiptOrder.payment.dueAmount?.toLocaleString()}</span></div>
+                              <div className="flex justify-between gap-2 text-emerald-700"><span>Paid Now:</span><span className="whitespace-nowrap">৳{(Number(posReceiptOrder.pricing?.advancePaid) || 0).toLocaleString()}</span></div>
+                              <div className="flex justify-between gap-2 font-bold text-rose-700"><span>Balance Due:</span><span className="whitespace-nowrap">৳{(Number(posReceiptOrder.payment?.dueAmount) || 0).toLocaleString()}</span></div>
                             </>
                           )}
-                          {(posReceiptOrder.pricing.loyaltyPointsEarned || 0) > 0 && (
+                          {(posReceiptOrder.pricing?.loyaltyPointsEarned || 0) > 0 && (
                             <div className="flex justify-between gap-2 text-emerald-700 font-bold text-[11px] pt-1">
-                              <span>Loyalty Points Earned:</span><span className="whitespace-nowrap">+{posReceiptOrder.pricing.loyaltyPointsEarned} pts</span>
+                              <span>Loyalty Points Earned:</span><span className="whitespace-nowrap">+{posReceiptOrder.pricing?.loyaltyPointsEarned} pts</span>
                             </div>
                           )}
                         </div>
@@ -6662,7 +6662,7 @@ export const AdminDashboard: React.FC = () => {
                       <div id="buyone-print-root" className="p-4 border-2 border-dashed border-slate-400 rounded-xl space-y-1 bg-white text-slate-950">
                         <p className="text-[10px] font-bold uppercase text-slate-500">{settings.storeName || 'BuyOne BD'}</p>
                         <p className="text-xs font-black truncate">{printableBarcodeProduct.titleBn}</p>
-                        <p className="text-sm font-black text-emerald-700 font-mono">৳{printableBarcodeProduct.price.toLocaleString()}</p>
+                        <p className="text-sm font-black text-emerald-700 font-mono">৳{(Number(printableBarcodeProduct.price) || 0).toLocaleString()}</p>
                         <svg viewBox="0 0 180 42" className="w-full max-w-[192px] h-10 mx-auto">
                           {Array.from({ length: 42 }).map((_, i) => (
                             <rect key={i} x={i * 4.2 + 2} y={2} width={i % 4 === 0 ? 3 : 1.5} height={38} fill="#0f172a" />
@@ -6970,8 +6970,8 @@ export const AdminDashboard: React.FC = () => {
                             </div>
                             <h4 className="font-bold text-sm text-white line-clamp-1">{at(prod.titleBn, prod.title)}</h4>
                             <div className="flex items-baseline gap-2 mt-1 tabular-nums">
-                              <span className="font-black text-sm text-emerald-400">৳ {prod.price.toLocaleString()}</span>
-                              <span className="text-xs text-slate-500 line-through">৳ {prod.originalPrice.toLocaleString()}</span>
+                              <span className="font-black text-sm text-emerald-400">৳ {(Number(prod.price) || 0).toLocaleString()}</span>
+                              <span className="text-xs text-slate-500 line-through">৳ {(Number(prod.originalPrice) || 0).toLocaleString()}</span>
                             </div>
                             <div className="text-[11px] text-slate-400 mt-0.5 truncate tabular-nums">
                               {at(`স্টক: ${prod.stock} টি • SKU: ${prod.sku}`, `Stock: ${prod.stock} • SKU: ${prod.sku}`)}
@@ -8572,8 +8572,8 @@ export const AdminDashboard: React.FC = () => {
                       <div className="overflow-hidden flex-1 min-w-0 text-xs">
                         <h5 className="font-bold truncate text-white">{at(prod.titleBn, prod.title)}</h5>
                         <div className="flex items-center gap-2 mt-0.5">
-                          <span className="font-bold text-rose-400">৳ {prod.price.toLocaleString()}</span>
-                          <span className="line-through text-[10px] text-slate-500">৳ {prod.originalPrice.toLocaleString()}</span>
+                          <span className="font-bold text-rose-400">৳ {(Number(prod.price) || 0).toLocaleString()}</span>
+                          <span className="line-through text-[10px] text-slate-500">৳ {(Number(prod.originalPrice) || 0).toLocaleString()}</span>
                         </div>
                       </div>
                     </div>
@@ -10981,7 +10981,7 @@ export const AdminDashboard: React.FC = () => {
                         <option value="">{at('-- পেন্ডিং অর্ডার নির্বাচন করুন --', '-- Select Order to Call --')}</option>
                         {orders.slice(0, 30).map((ord) => (
                           <option key={ord.id} value={ord.id}>
-                            {ord.id} • {ord.customer.name} (৳{ord.pricing.total}) [{ord.status}]
+                            {ord.id} • {ord.customer?.name || 'Customer'} (৳{Number(ord.pricing?.total) || 0}) [{ord.status}]
                           </option>
                         ))}
                       </select>

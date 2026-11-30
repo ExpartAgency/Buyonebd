@@ -981,6 +981,69 @@ function migrateLegacyPhoneStr(val: any, isWhatsapp = false): any {
   return out;
 }
 
+function normalizeOrderRecord(raw: any): Order {
+  const pricing = raw?.pricing || {};
+  const payment = raw?.payment || {};
+  const customer = raw?.customer || {};
+  const courier = raw?.courier || {};
+  const items = Array.isArray(raw?.items)
+    ? raw.items.filter(Boolean).map((it: any) => ({
+        ...it,
+        productId: String(it?.productId || ''),
+        productTitle: String(it?.productTitle || it?.productTitleBn || 'Product'),
+        productTitleBn: String(it?.productTitleBn || it?.productTitle || 'পণ্য'),
+        price: Number(it?.price) || 0,
+        quantity: Math.max(1, Number(it?.quantity) || 1),
+        image: String(it?.image || '')
+      }))
+    : [];
+  const total = Number(pricing.total) || 0;
+  const advancePaid = Number(pricing.advancePaid) || 0;
+  return {
+    ...(raw || {}),
+    id: String(raw?.id || ''),
+    status: raw?.status || 'pending',
+    createdAt: String(raw?.createdAt || new Date().toISOString()),
+    items,
+    customer: {
+      name: String(customer.name || ''),
+      phone: String(customer.phone || ''),
+      district: String(customer.district || 'Dhaka'),
+      address: String(customer.address || ''),
+      thana: customer.thana ? String(customer.thana) : undefined,
+      note: customer.note ? String(customer.note) : undefined
+    },
+    pricing: {
+      subtotal: Number(pricing.subtotal) || 0,
+      deliveryFee: Number(pricing.deliveryFee) || 0,
+      discount: Number(pricing.discount) || 0,
+      total,
+      advancePaid,
+      walletUsed: Number(pricing.walletUsed) || 0,
+      ...(pricing.couponCode ? { couponCode: pricing.couponCode } : {}),
+      ...(Array.isArray(pricing.paymentHistory) ? { paymentHistory: pricing.paymentHistory } : {})
+    },
+    payment: {
+      method: payment.method || 'cod',
+      status: payment.status || 'pending',
+      dueAmount: payment.dueAmount !== undefined ? Math.max(0, Number(payment.dueAmount) || 0) : Math.max(0, total - advancePaid),
+      ...(payment.trxId ? { trxId: payment.trxId } : {}),
+      ...(payment.senderNumber ? { senderNumber: payment.senderNumber } : {}),
+      ...(payment.screenshotUrl ? { screenshotUrl: payment.screenshotUrl } : {})
+    },
+    courier: {
+      provider: courier.provider || 'steadfast',
+      status: courier.status || 'pending',
+      ...courier,
+      history: Array.isArray(courier.history) ? courier.history : []
+    },
+    aiCallStatus: {
+      ...(raw?.aiCallStatus || {}),
+      confirmedByCustomer: Boolean(raw?.aiCallStatus?.confirmedByCustomer)
+    }
+  };
+}
+
 function mergeSettings(raw: any): StoreSettings {
   if (!raw || typeof raw !== 'object') return INITIAL_SETTINGS;
   return {
@@ -2049,7 +2112,9 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       const saved = localStorage.getItem(LOCAL_STORAGE_ORDERS);
       const parsed = saved ? JSON.parse(saved) : [];
       return Array.isArray(parsed)
-        ? parsed.filter((o: any) => o && o.id && !DEMO_FAKE_ORDER_IDS.has(String(o.id)))
+        ? parsed
+            .filter((o: any) => o && o.id && !DEMO_FAKE_ORDER_IDS.has(String(o.id)))
+            .map((o: any) => normalizeOrderRecord(o))
         : [];
     } catch {
       return [];
@@ -6427,25 +6492,51 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       cancelled: 7
     };
 
-    const mergePair = (existing: Order | undefined, incoming: Order): Order => {
+    const mergePair = (existing: Order | undefined, rawIncoming: Order): Order => {
+      const incoming = normalizeOrderRecord(rawIncoming);
       if (!existing) return incoming;
-      const exTime = new Date(existing.updatedAt || existing.createdAt || 0).getTime();
+      const normExisting = normalizeOrderRecord(existing);
+      const isRedactedPublicIncoming =
+        !rawIncoming?.pricing &&
+        rawIncoming?.customer?.name === 'Verified Buyer' &&
+        !rawIncoming?.customer?.phone;
+
+      if (isRedactedPublicIncoming && (normExisting.customer.phone || normExisting.pricing.total > 0)) {
+        return normalizeOrderRecord({
+          ...normExisting,
+          status: incoming.status || normExisting.status,
+          updatedAt: incoming.updatedAt || normExisting.updatedAt,
+          aiCallStatus: {
+            ...(normExisting.aiCallStatus || {}),
+            ...(incoming.aiCallStatus || {}),
+            confirmedByCustomer:
+              Boolean(incoming.aiCallStatus?.confirmedByCustomer) ||
+              Boolean(normExisting.aiCallStatus?.confirmedByCustomer)
+          },
+          courier: {
+            ...(normExisting.courier || {}),
+            ...(incoming.courier || {})
+          }
+        });
+      }
+
+      const exTime = new Date(normExisting.updatedAt || normExisting.createdAt || 0).getTime();
       const inTime = new Date(incoming.updatedAt || incoming.createdAt || 0).getTime();
-      const exStage = stagePriority[existing.status] || 0;
+      const exStage = stagePriority[normExisting.status] || 0;
       const inStage = stagePriority[incoming.status] || 0;
 
       // Never downgrade an already confirmed/processing/shipped/delivered order back to pending
       const preferIncoming =
         inTime > exTime + 500 ||
         (inTime === exTime && inStage >= exStage) ||
-        (inStage > exStage && existing.status === 'pending');
+        (inStage > exStage && normExisting.status === 'pending');
 
-      const winner = preferIncoming ? incoming : existing;
-      const loser = preferIncoming ? existing : incoming;
+      const winner = preferIncoming ? incoming : normExisting;
+      const loser = preferIncoming ? normExisting : incoming;
       const confirmedByCustomer =
         Boolean(winner.aiCallStatus?.confirmedByCustomer) || Boolean(loser.aiCallStatus?.confirmedByCustomer);
 
-      return {
+      return normalizeOrderRecord({
         ...loser,
         ...winner,
         status: winner.status === 'pending' && confirmedByCustomer ? 'ai_confirmed' : winner.status,
@@ -6458,7 +6549,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
           ...(loser.courier || {}),
           ...(winner.courier || {})
         }
-      };
+      });
     };
 
     setOrders((prev) => {
