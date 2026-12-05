@@ -294,7 +294,13 @@ export const WhatsAppAgentModal: React.FC = () => {
   };
 
   const openRealWhatsApp = () => {
-    window.open(getWhatsAppDirectLink(), '_blank', 'noopener,noreferrer');
+    const a = document.createElement('a');
+    a.href = getWhatsAppDirectLink();
+    a.target = '_blank';
+    a.rel = 'noopener noreferrer';
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
   };
 
   const handleSubmitWhatsAppInquiry = async (e: React.FormEvent) => {
@@ -701,7 +707,7 @@ export const WhatsAppAgentModal: React.FC = () => {
                         {lang === 'bn' ? selectedProductForPage.titleBn || selectedProductForPage.title : selectedProductForPage.title}
                       </p>
                       <p className="text-[11px] font-bold text-emerald-700 dark:text-emerald-400 tabular-nums">
-                        ৳{selectedProductForPage.price.toLocaleString()}
+                        ৳{(Number(selectedProductForPage.price) || 0).toLocaleString()}
                       </p>
                     </div>
                     <button
@@ -792,9 +798,9 @@ export const WhatsAppAgentModal: React.FC = () => {
                                       <span className="text-xs font-extrabold text-emerald-700 dark:text-emerald-400">
                                         ৳{Number(ap.price || 0).toLocaleString()}
                                       </span>
-                                      {ap.originalPrice && ap.originalPrice > ap.price && (
+                                      {(Number(ap.originalPrice) || 0) > (Number(ap.price) || 0) && (
                                         <span className="text-[10px] text-slate-400 line-through">
-                                          ৳{ap.originalPrice.toLocaleString()}
+                                          ৳{(Number(ap.originalPrice) || 0).toLocaleString()}
                                         </span>
                                       )}
                                     </div>

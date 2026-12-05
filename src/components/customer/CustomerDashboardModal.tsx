@@ -647,10 +647,10 @@ export const CustomerDashboardModal: React.FC = () => {
                             {n.category === 'price_drop' && typeof n.newPrice === 'number' && (
                               <div className="flex items-center gap-2 font-mono tabular-nums text-xs pt-0.5">
                                 {typeof n.oldPrice === 'number' && n.oldPrice > n.newPrice && (
-                                  <span className="line-through text-slate-400">৳{n.oldPrice.toLocaleString()}</span>
+                                  <span className="line-through text-slate-400">৳{(Number(n.oldPrice) || 0).toLocaleString()}</span>
                                 )}
                                 <span className="font-black text-emerald-600 dark:text-emerald-400">
-                                  ৳{n.newPrice.toLocaleString()}
+                                  ৳{(Number(n.newPrice) || 0).toLocaleString()}
                                 </span>
                               </div>
                             )}

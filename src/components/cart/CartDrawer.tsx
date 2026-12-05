@@ -186,7 +186,7 @@ export const CartDrawer: React.FC = () => {
                               )}
                               {pInfo.mode === 'wholesale' && (
                                 <span className="text-[10px] text-emerald-600 dark:text-emerald-400 font-semibold tabular-nums">
-                                  {t('হোলসেল', 'B2B')} ৳{pInfo.unitPrice.toLocaleString()}{t('/পিস', '/pc')} · MOQ {pInfo.minQty}
+                                  {t('হোলসেল', 'B2B')} ৳{(Number(pInfo.unitPrice) || 0).toLocaleString()}{t('/পিস', '/pc')} · MOQ {pInfo.minQty}
                                 </span>
                               )}
                             </div>
@@ -226,7 +226,7 @@ export const CartDrawer: React.FC = () => {
                       </span>
                       {upsellData.freeShippingGap > 0 && (
                         <span className="text-[10px] font-semibold text-emerald-700 dark:text-emerald-400 tabular-nums">
-                          {t(`ফ্রি ডেলিভারি বাকি ৳${upsellData.freeShippingGap.toLocaleString()}`, `৳${upsellData.freeShippingGap.toLocaleString()} to free ship`)}
+                          {t(`ফ্রি ডেলিভারি বাকি ৳${(Number(upsellData.freeShippingGap) || 0).toLocaleString()}`, `৳${(Number(upsellData.freeShippingGap) || 0).toLocaleString()} to free ship`)}
                         </span>
                       )}
                     </div>
@@ -249,7 +249,7 @@ export const CartDrawer: React.FC = () => {
                             : upsellData.recommendedProduct.title}
                         </p>
                         <p className="text-[11px] font-mono font-bold text-emerald-600 dark:text-emerald-400 tabular-nums">
-                          ৳{upsellData.recommendedProduct.price.toLocaleString()}
+                          ৳{(Number(upsellData.recommendedProduct.price) || 0).toLocaleString()}
                         </p>
                       </div>
                       <button

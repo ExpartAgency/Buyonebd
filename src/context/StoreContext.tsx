@@ -1944,7 +1944,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         productTitle: newProduct.title,
         productUrl: `${baseUrl}&utm_source=${plat}&utm_medium=auto_launch`,
         title: `✨ New Arrival: ${newProduct.titleBn || newProduct.title}`,
-        caption: `🆕 নতুন কালেকশন এখন ${settingsRef.current.storeName}-এ!\n✅ ${newProduct.titleBn || newProduct.title}\n💰 অফার মূল্য: মাত্র ৳${newProduct.price.toLocaleString()}\n🚚 সারা বাংলাদেশের ৬৪ জেলায় ক্যাশ অন ডেলিভারি।`,
+        caption: `🆕 নতুন কালেকশন এখন ${settingsRef.current.storeName}-এ!\n✅ ${newProduct.titleBn || newProduct.title}\n💰 অফার মূল্য: মাত্র ৳${(Number(newProduct.price) || 0).toLocaleString()}\n🚚 সারা বাংলাদেশের ৬৪ জেলায় ক্যাশ অন ডেলিভারি।`,
         hashtags: ['#BuyOneBD', '#NewArrival', '#BangladeshShopping', `#${plat}`],
         imageUrl: newProduct.images?.[0] || '',
         scheduledAt: new Date(nowMs + (idx * 25 + 2) * 60 * 1000).toISOString(),
@@ -1992,8 +1992,8 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         category: 'price_drop',
         title: `Price Drop: ${prevTarget.title} (-${dropPct}%)`,
         titleBn: `দাম কমেছে: ${prevTarget.titleBn || prevTarget.title} (-${dropPct}%)`,
-        message: `Dropped from ৳${prevTarget.price.toLocaleString()} to ৳${updates.price.toLocaleString()}. Grab it while stock lasts!`,
-        messageBn: `আগে ছিল ৳${prevTarget.price.toLocaleString()}, এখন মাত্র ৳${updates.price.toLocaleString()}!`,
+        message: `Dropped from ৳${(Number(prevTarget.price) || 0).toLocaleString()} to ৳${(Number(updates.price) || 0).toLocaleString()}. Grab it while stock lasts!`,
+        messageBn: `আগে ছিল ৳${(Number(prevTarget.price) || 0).toLocaleString()}, এখন মাত্র ৳${(Number(updates.price) || 0).toLocaleString()}!`,
         actionType: 'view_product',
         productId: id,
         oldPrice: prevTarget.price,
@@ -2396,7 +2396,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
           productTitle: matchedProd.title,
           productUrl: `${originUrl}/?product=${encodeURIComponent(slug)}&utm_source=facebook&utm_medium=review_proof`,
           title: `⭐ Verified ${rev.rating}/5 Customer Review: ${matchedProd.titleBn || matchedProd.title}`,
-          caption: `💬 কাস্টমার রিভিউ (${rev.customerName}):\n"${rev.comment}"\n\n✅ পণ্য: ${matchedProd.titleBn || matchedProd.title}\n💰 দাম: ৳${matchedProd.price.toLocaleString()} (৬৪ জেলায় ক্যাশ অন ডেলিভারি)`,
+          caption: `💬 কাস্টমার রিভিউ (${rev.customerName}):\n"${rev.comment}"\n\n✅ পণ্য: ${matchedProd.titleBn || matchedProd.title}\n💰 দাম: ৳${(Number(matchedProd.price) || 0).toLocaleString()} (৬৪ জেলায় ক্যাশ অন ডেলিভারি)`,
           hashtags: ['#BuyOneBD', '#CustomerReview', '#TrustedShopBD'],
           imageUrl: matchedProd.images?.[0] || '',
           scheduledAt: new Date(Date.now() + 20 * 60 * 1000).toISOString(),
@@ -4769,8 +4769,8 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       pushInternalNotification({
         id: `notif-topup-${requestId}`,
         category: 'promo',
-        title: `Wallet Credited: +৳${req.amount.toLocaleString()}`,
-        titleBn: `ওয়ালেটে ৳${req.amount.toLocaleString()} যোগ হয়েছে!`,
+        title: `Wallet Credited: +৳${(Number(req.amount) || 0).toLocaleString()}`,
+        titleBn: `ওয়ালেটে ৳${(Number(req.amount) || 0).toLocaleString()} যোগ হয়েছে!`,
         message: `Your ${req.method.toUpperCase()} wallet top-up (TrxID: ${req.trxId}) was approved and added to your lifetime balance.`,
         messageBn: `আপনার ${req.method.toUpperCase()} রিচার্জ (TrxID: ${req.trxId}) অনুমোদিত হয়ে ওয়ালেটে জমা হয়েছে।`,
         actionType: 'open_wallet',
@@ -5645,8 +5645,8 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         category: 'price_drop',
         title: `Target Price Reached: ${al.productTitle || matchedProd?.title || 'Product'}`,
         titleBn: `টার্গেট প্রাইস হিট: ${al.productTitleBn || matchedProd?.titleBn || 'পণ্য'}`,
-        message: `Your watched item is now ৳${currPrice.toLocaleString()} (Target was ৳${al.targetPrice.toLocaleString()}).`,
-        messageBn: `আপনার নির্বাচিত পণ্যটির দাম এখন ৳${currPrice.toLocaleString()} (টার্গেট: ৳${al.targetPrice.toLocaleString()})!`,
+        message: `Your watched item is now ৳${(Number(currPrice) || 0).toLocaleString()} (Target was ৳${(Number(al.targetPrice) || 0).toLocaleString()}).`,
+        messageBn: `আপনার নির্বাচিত পণ্যটির দাম এখন ৳${(Number(currPrice) || 0).toLocaleString()} (টার্গেট: ৳${(Number(al.targetPrice) || 0).toLocaleString()})!`,
         createdAt: new Date().toISOString(),
         actionType: 'view_product',
         productId: al.productId,
@@ -5671,12 +5671,12 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         titleBn: pct > 0 ? `${pct}% মূল্য ছাড়: ${p.titleBn || p.title}` : `ফ্ল্যাশ ডিল: ${p.titleBn || p.title}`,
         message:
           pct > 0
-            ? `Save ৳${(oldP - p.price).toLocaleString()} now — reduced from ৳${oldP.toLocaleString()} to ৳${p.price.toLocaleString()}.`
-            : `Limited-time Flash Sale offer at ৳${p.price.toLocaleString()}.`,
+            ? `Save ৳${Math.max(0, (Number(oldP) || 0) - (Number(p.price) || 0)).toLocaleString()} now — reduced from ৳${(Number(oldP) || 0).toLocaleString()} to ৳${(Number(p.price) || 0).toLocaleString()}.`
+            : `Limited-time Flash Sale offer at ৳${(Number(p.price) || 0).toLocaleString()}.`,
         messageBn:
           pct > 0
-            ? `৳${oldP.toLocaleString()} থেকে কমে এখন মাত্র ৳${p.price.toLocaleString()} (${pct}% ছাড়)!`
-            : `সীমিত সময়ের ফ্ল্যাশ অফার — মাত্র ৳${p.price.toLocaleString()}!`,
+            ? `৳${(Number(oldP) || 0).toLocaleString()} থেকে কমে এখন মাত্র ৳${(Number(p.price) || 0).toLocaleString()} (${pct}% ছাড়)!`
+            : `সীমিত সময়ের ফ্ল্যাশ অফার — মাত্র ৳${(Number(p.price) || 0).toLocaleString()}!`,
         createdAt: new Date(Date.now() - 3600 * 1000).toISOString(),
         actionType: 'view_product',
         productId: p.id,
@@ -9015,7 +9015,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         ? `আসসালামু আলাইকুম ${settings.storeName}! আমি এই পণ্যটি সম্পর্কে জানতে ও অর্ডার করতে চাই:`
         : `Hello ${settings.storeName}! I want to chat & order this product:`,
       `*${title}*`,
-      `Price: ৳${effectiveUnit.toLocaleString()} × ${qty} = ৳${(effectiveUnit * qty).toLocaleString()}`,
+      `Price: ৳${(Number(effectiveUnit) || 0).toLocaleString()} × ${qty} = ৳${((Number(effectiveUnit) || 0) * qty).toLocaleString()}`,
       product.sku ? `SKU: ${product.sku}` : '',
       resolvedVariant ? `Variant: ${resolvedVariant}` : '',
       resolvedCustomNote ? `Message: ${resolvedCustomNote}` : '',
@@ -9951,8 +9951,8 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         category: 'order_update',
         title: `Order Placed (#${newOrderId})`,
         titleBn: `নতুন অর্ডার সম্পন্ন (#${newOrderId})`,
-        message: `We received your order #${newOrderId} (৳${total.toLocaleString()}). Tap to track delivery status.`,
-        messageBn: `আপনার অর্ডার #${newOrderId} (৳${total.toLocaleString()}) গৃহীত হয়েছে। যেকোনো সময় লাইভ ট্র্যাক করুন।`,
+        message: `We received your order #${newOrderId} (৳${(Number(total) || 0).toLocaleString()}). Tap to track delivery status.`,
+        messageBn: `আপনার অর্ডার #${newOrderId} (৳${(Number(total) || 0).toLocaleString()}) গৃহীত হয়েছে। যেকোনো সময় লাইভ ট্র্যাক করুন।`,
         actionType: 'track_order',
         orderId: newOrderId,
         trackingCode: newOrder.courier?.trackingCode || newOrderId,
@@ -12954,7 +12954,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     };
     lastLocalMutationAtRef.current = Date.now();
     setExpenses((prev) => [item, ...prev].slice(0, 500));
-    addToast('success', t('খরচ যোগ হয়েছে', 'Expense Logged'), `${item.title} · ৳${item.amount.toLocaleString()}`);
+    addToast('success', t('খরচ যোগ হয়েছে', 'Expense Logged'), `${item.title} · ৳${(Number(item.amount) || 0).toLocaleString()}`);
     return item;
   };
 

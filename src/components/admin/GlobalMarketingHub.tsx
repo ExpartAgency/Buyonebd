@@ -238,11 +238,11 @@ export const GlobalMarketingHub: React.FC = () => {
       // Price Callout
       ctx.fillStyle = palette.accent;
       ctx.font = 'bold 96px monospace';
-      ctx.fillText(`৳${freeProduct.price.toLocaleString()}`, W / 2, 1435);
+      ctx.fillText(`৳${(Number(freeProduct.price) || 0).toLocaleString()}`, W / 2, 1435);
       if (freeProduct.originalPrice && freeProduct.originalPrice > freeProduct.price) {
         ctx.fillStyle = palette.sub;
         ctx.font = 'bold 42px monospace';
-        ctx.fillText(`Regular ৳${freeProduct.originalPrice.toLocaleString()}`, W / 2, 1500);
+        ctx.fillText(`Regular ৳${(Number(freeProduct.originalPrice) || 0).toLocaleString()}`, W / 2, 1500);
       }
 
       // Offer Note & Hotline Footer
@@ -308,9 +308,13 @@ export const GlobalMarketingHub: React.FC = () => {
   }, [qrTargetUrl]);
 
   const handlePrintQrInsert = () => {
-    const win = window.open('', '_blank', 'width=720,height=640');
-    if (!win) return;
-    win.document.write(`<!doctype html><html><head><title>Parcel Insert — ${settings.storeName}</title><style>
+    const escHtml = (v: unknown) =>
+      String(v ?? '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;');
+    const html = `<!doctype html><html><head><title>Parcel Insert — ${escHtml(settings.storeName)}</title><style>
       body{font-family:system-ui,-apple-system,sans-serif;padding:28px;color:#0f172a;background:#fff}
       .card{max-width:460px;margin:0 auto;border:2px dashed #059669;border-radius:18px;padding:24px;text-align:center}
       .brand{font-weight:900;font-size:20px;color:#059669;margin-bottom:6px}
@@ -320,14 +324,27 @@ export const GlobalMarketingHub: React.FC = () => {
       .coupon{margin-top:14px;display:inline-block;padding:6px 14px;border-radius:8px;background:#ecfdf5;border:1px solid #10b981;font-family:monospace;font-weight:900;font-size:15px;color:#047857}
       .foot{margin-top:14px;font-size:11px;color:#64748b}
     </style></head><body><div class="card">
-      <div class="brand">${settings.storeName}</div>
-      <div class="headline">${qrHeadline}</div>
-      <div class="sub">${qrSubtext}</div>
+      <div class="brand">${escHtml(settings.storeName)}</div>
+      <div class="headline">${escHtml(qrHeadline)}</div>
+      <div class="sub">${escHtml(qrSubtext)}</div>
       <div class="qr">${qrSvgMarkup}</div>
-      <div><span class="coupon">CODE: ${qrCouponCode || 'REPEAT50'}</span></div>
-      <div class="foot">Hotline / WhatsApp: ${settings.whatsappNumber || settings.hotline}<br/>${qrTargetUrl}</div>
-    </div><script>window.onload=function(){window.print()}</script></body></html>`);
-    win.document.close();
+      <div><span class="coupon">CODE: ${escHtml(qrCouponCode || 'REPEAT50')}</span></div>
+      <div class="foot">Hotline / WhatsApp: ${escHtml(settings.whatsappNumber || settings.hotline)}<br/>${escHtml(qrTargetUrl)}</div>
+    </div></body></html>`;
+    const iframe = document.createElement('iframe');
+    iframe.style.position = 'fixed';
+    iframe.style.width = '0';
+    iframe.style.height = '0';
+    iframe.style.border = '0';
+    iframe.srcdoc = html;
+    document.body.appendChild(iframe);
+    iframe.onload = () => {
+      try {
+        iframe.contentWindow?.focus();
+        iframe.contentWindow?.print();
+      } catch {}
+      setTimeout(() => iframe.remove(), 1500);
+    };
   };
 
   const handleDownloadQrSvg = () => {
@@ -845,6 +862,8 @@ export const GlobalMarketingHub: React.FC = () => {
 
   const merchantXmlUrl = `${origin}/api/feeds/google-merchant.xml`;
   const metaCsvUrl = `${origin}/api/feeds/meta-catalog.csv`;
+  const llmsTxtUrl = `${origin}/llms.txt`;
+  const aiCatalogJsonUrl = `${origin}/api/feeds/ai-catalog.json`;
   const utmBuiltUrl = `${origin}/?utm_source=${encodeURIComponent(utmSource)}&utm_medium=${encodeURIComponent(utmMedium)}&utm_campaign=${encodeURIComponent(utmCampaign)}`;
 
   return (
@@ -1242,6 +1261,58 @@ export const GlobalMarketingHub: React.FC = () => {
                 </div>
               </div>
               <p className="font-mono text-[11px] text-sky-400 break-all">{metaCsvUrl}</p>
+            </div>
+
+            <div className="p-3.5 rounded-xl bg-slate-950 border border-slate-800 space-y-2">
+              <div className="flex items-center justify-between">
+                <span className="font-bold text-slate-200">{at('AI সার্চ ও অ্যাসিস্ট্যান্ট ফিড (llms.txt — ChatGPT, Gemini, Perplexity)', 'AI Platforms Discovery (llms.txt — ChatGPT, Gemini, Perplexity)')}</span>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => handleCopy('llms', llmsTxtUrl)}
+                    className="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 font-semibold flex items-center gap-1 cursor-pointer"
+                  >
+                    {copiedFeed === 'llms' ? <Check className="w-3 h-3 text-emerald-400" /> : <Copy className="w-3 h-3" />}
+                    <span>Copy</span>
+                  </button>
+                  <a
+                    href="/llms.txt"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-semibold flex items-center gap-1"
+                  >
+                    <span>Test llms.txt</span>
+                    <ExternalLink className="w-3 h-3" />
+                  </a>
+                </div>
+              </div>
+              <p className="font-mono text-[11px] text-purple-400 break-all">{llmsTxtUrl}</p>
+            </div>
+
+            <div className="p-3.5 rounded-xl bg-slate-950 border border-slate-800 space-y-2">
+              <div className="flex items-center justify-between">
+                <span className="font-bold text-slate-200">{at('AI ক্যাটালগ JSON-LD ফিড (ChatGPT Shopping & AI Agents)', 'AI Catalog Schema Feed (/api/feeds/ai-catalog.json)')}</span>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => handleCopy('aijson', aiCatalogJsonUrl)}
+                    className="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 font-semibold flex items-center gap-1 cursor-pointer"
+                  >
+                    {copiedFeed === 'aijson' ? <Check className="w-3 h-3 text-emerald-400" /> : <Copy className="w-3 h-3" />}
+                    <span>Copy</span>
+                  </button>
+                  <a
+                    href="/api/feeds/ai-catalog.json"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-semibold flex items-center gap-1"
+                  >
+                    <span>Test JSON</span>
+                    <ExternalLink className="w-3 h-3" />
+                  </a>
+                </div>
+              </div>
+              <p className="font-mono text-[11px] text-amber-400 break-all">{aiCatalogJsonUrl}</p>
             </div>
           </div>
         </div>

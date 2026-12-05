@@ -38,7 +38,13 @@ export const Footer: React.FC = () => {
     } else if (url) {
       const target = safeHref(url, '');
       if (target && target !== '#') {
-        window.open(target, '_blank', 'noopener,noreferrer');
+        const a = document.createElement('a');
+        a.href = target;
+        a.target = '_blank';
+        a.rel = 'noopener noreferrer';
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
       }
     }
   };

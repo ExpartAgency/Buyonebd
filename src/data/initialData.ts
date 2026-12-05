@@ -1338,8 +1338,10 @@ export const INITIAL_SETTINGS: StoreSettings = {
     googleLeadIntervalHours: 6,
     googleLeadKeywords: [
       'women boutique fashion skincare lifestyle shop Bangladesh Facebook page WhatsApp',
+      'gadget electronics mobile accessories review channel Bangladesh YouTube WhatsApp',
       'gadget electronics mobile accessories wholesaler Dhaka Bangladesh WhatsApp',
       'online watch jewelry gift shop Bangladesh Facebook page WhatsApp number',
+      'fashion lifestyle unboxing haul Bangladesh YouTube creator business WhatsApp',
       'corporate gift wholesale retailer Chattogram Sylhet Bangladesh WhatsApp'
     ],
     cycleIntervalHours: 6

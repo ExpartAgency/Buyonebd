@@ -190,11 +190,11 @@ export const ProductCompareModal: React.FC<ProductCompareModalProps> = ({
                       {/* Price */}
                       <div className="h-12 flex items-center border-t border-slate-200/60 dark:border-slate-700/60">
                         <span className="text-base sm:text-lg font-black text-emerald-600 dark:text-emerald-400">
-                          ৳{product.price.toLocaleString()}
+                          ৳{(Number(product.price) || 0).toLocaleString()}
                         </span>
-                        {product.originalPrice > product.price && (
+                        {(Number(product.originalPrice) || 0) > (Number(product.price) || 0) && (
                           <span className="text-xs text-slate-400 line-through ml-2">
-                            ৳{product.originalPrice.toLocaleString()}
+                            ৳{(Number(product.originalPrice) || 0).toLocaleString()}
                           </span>
                         )}
                       </div>
@@ -203,7 +203,7 @@ export const ProductCompareModal: React.FC<ProductCompareModalProps> = ({
                       <div className="h-10 flex items-center border-t border-slate-200/60 dark:border-slate-700/60">
                         {discountPct > 0 ? (
                           <span className="px-2 py-0.5 rounded-lg bg-rose-500/10 text-rose-600 text-xs font-bold">
-                            {discountPct}% {t('ছাড়', 'OFF')} (৳{(product.originalPrice - product.price).toLocaleString()} {t('সাশ্রয়', 'Save')})
+                            {discountPct}% {t('ছাড়', 'OFF')} (৳{Math.max(0, (Number(product.originalPrice) || 0) - (Number(product.price) || 0)).toLocaleString()} {t('সাশ্রয়', 'Save')})
                           </span>
                         ) : (
                           <span className="text-xs text-slate-400">{t('নিয়মিত মূল্য', 'Regular Price')}</span>
@@ -219,7 +219,7 @@ export const ProductCompareModal: React.FC<ProductCompareModalProps> = ({
                           </span>
                         </div>
                         <span className="text-[11px] text-slate-500">
-                          ({stats.reviewsCount.toLocaleString()}) · {stats.soldCount.toLocaleString()}+ {t('বিক্রি', 'sold')}
+                          ({(Number(stats.reviewsCount) || 0).toLocaleString()}) · {(Number(stats.soldCount) || 0).toLocaleString()}+ {t('বিক্রি', 'sold')}
                         </span>
                       </div>
 

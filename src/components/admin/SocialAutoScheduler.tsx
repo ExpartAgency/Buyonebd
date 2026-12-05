@@ -222,6 +222,7 @@ export const SocialAutoScheduler: React.FC = () => {
   const [googleSearchQuery, setGoogleSearchQuery] = useState('gadget electronics mobile accessories shop Dhaka Bangladesh WhatsApp');
   const [googleCategory, setGoogleCategory] = useState('Gadgets & Electronics');
   const [googleDistrict, setGoogleDistrict] = useState('Dhaka');
+  const [googleSourceType, setGoogleSourceType] = useState<'all' | 'facebook' | 'youtube' | 'google'>('all');
   const [isCollectingGoogleLeads, setIsCollectingGoogleLeads] = useState(false);
   const [lastGroundingSources, setLastGroundingSources] = useState<{ title: string; url: string }[]>([]);
   const [manualImportText, setManualImportText] = useState('');
@@ -464,6 +465,7 @@ export const SocialAutoScheduler: React.FC = () => {
           query: googleSearchQuery.trim(),
           category: googleCategory,
           district: googleDistrict,
+          sourceType: googleSourceType,
           maxResults: 15
         })
       });
@@ -1589,7 +1591,7 @@ export const SocialAutoScheduler: React.FC = () => {
                     )}
                     <div className="min-w-0 flex-1">
                       <p className="font-bold text-white truncate">{at(prod.titleBn, prod.title)}</p>
-                      <p className="text-[10px] font-mono text-emerald-400 tabular-nums">৳{prod.price.toLocaleString()}</p>
+                      <p className="text-[10px] font-mono text-emerald-400 tabular-nums">৳{(Number(prod.price) || 0).toLocaleString()}</p>
                     </div>
                   </label>
                 );
@@ -1989,7 +1991,7 @@ export const SocialAutoScheduler: React.FC = () => {
               </button>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+            <div className="grid grid-cols-1 sm:grid-cols-4 gap-2">
               <input
                 type="text"
                 value={googleSearchQuery}
@@ -1997,6 +1999,16 @@ export const SocialAutoScheduler: React.FC = () => {
                 placeholder={at('কীওয়ার্ড লিখুন (যেমন: gadget shop Dhaka)...', 'Keyword (e.g. gadget wholesaler Dhaka)')}
                 className="sm:col-span-2 px-2.5 py-2 rounded-lg bg-slate-900 border border-slate-800 text-white text-[11px]"
               />
+              <select
+                value={googleSourceType}
+                onChange={(e) => setGoogleSourceType(e.target.value as 'all' | 'facebook' | 'youtube' | 'google')}
+                className="px-2.5 py-2 rounded-lg bg-slate-900 border border-slate-800 text-sky-300 font-bold text-[11px]"
+              >
+                <option value="all">{at('সব সোর্স (FB + YT + Google)', 'All BD (FB + YT + Google)')}</option>
+                <option value="facebook">{at('Facebook BD পেজ', 'Facebook BD Pages')}</option>
+                <option value="youtube">{at('YouTube BD চ্যানেল', 'YouTube BD Creators')}</option>
+                <option value="google">{at('Google BD ডিরেক্টরি', 'Google BD Directories')}</option>
+              </select>
               <select
                 value={googleDistrict}
                 onChange={(e) => setGoogleDistrict(e.target.value)}
@@ -2010,10 +2022,10 @@ export const SocialAutoScheduler: React.FC = () => {
 
             <div className="flex flex-wrap items-center gap-1.5 text-[10px]">
               {[
-                { label: 'Gadget Shops BD', q: 'electronics gadget watch earbuds shop Bangladesh WhatsApp contact number', cat: 'Gadgets & Electronics' },
-                { label: 'Wholesale Buyers BD', q: 'wholesale retailer electronics mobile shop Bangladesh WhatsApp phone', cat: 'Wholesale Retailers' },
-                { label: 'Corporate Gift BD', q: 'corporate gift suppliers event agency Dhaka Bangladesh WhatsApp phone', cat: 'Corporate Buyers' },
-                { label: 'Fashion Boutiques BD', q: 'online fashion lifestyle boutique Bangladesh WhatsApp number', cat: 'Fashion & Lifestyle' }
+                { label: 'FB Pages & Boutiques BD', src: 'facebook' as const, q: 'fashion lifestyle skincare electronics shop Bangladesh Facebook page WhatsApp', cat: 'Facebook BD Pages' },
+                { label: 'YouTube Creators BD', src: 'youtube' as const, q: 'gadget electronics fashion unboxing review channel Bangladesh YouTube WhatsApp', cat: 'YouTube BD Creators' },
+                { label: 'Google Gadget Shops BD', src: 'google' as const, q: 'electronics gadget watch earbuds shop Bangladesh WhatsApp contact number', cat: 'Gadgets & Electronics' },
+                { label: 'Wholesale Buyers BD', src: 'all' as const, q: 'wholesale retailer electronics mobile boutique Bangladesh WhatsApp phone', cat: 'Wholesale Retailers' }
               ].map((preset) => (
                 <button
                   key={preset.label}
@@ -2021,6 +2033,7 @@ export const SocialAutoScheduler: React.FC = () => {
                   onClick={() => {
                     setGoogleSearchQuery(preset.q);
                     setGoogleCategory(preset.cat);
+                    setGoogleSourceType(preset.src);
                   }}
                   className="px-2 py-1 rounded bg-slate-900 hover:bg-slate-800 border border-slate-800 text-slate-300 font-semibold cursor-pointer"
                 >
@@ -2038,8 +2051,8 @@ export const SocialAutoScheduler: React.FC = () => {
               <Search className={`w-3.5 h-3.5 ${isCollectingGoogleLeads ? 'animate-spin' : ''}`} />
               <span>
                 {isCollectingGoogleLeads
-                  ? at('Google সার্চ থেকে নম্বর খোঁজা হচ্ছে...', 'Searching Google for Public BD Numbers...')
-                  : at('Google থেকে বাংলাদেশের WhatsApp নম্বর সংগ্রহ করুন', 'Collect Public BD WhatsApp Numbers from Google')}
+                  ? at('Facebook, YouTube ও Google থেকে BD লিড খোঁজা হচ্ছে...', 'Searching Facebook, YouTube & Google for BD Leads...')
+                  : at('Facebook, YouTube ও Google থেকে BD কাস্টমার ও WhatsApp লিড সংগ্রহ করুন', 'Collect Public BD Customers & WhatsApp Leads (FB, YT & Google)')}
               </span>
             </button>
 
@@ -2109,8 +2122,28 @@ export const SocialAutoScheduler: React.FC = () => {
                         <div className="min-w-0">
                           <p className="font-bold text-white truncate text-[11px]">
                             {contact.name}
-                            <span className={`ml-1.5 px-1.5 py-0.5 rounded text-[9px] font-black uppercase ${contact.kind === 'google_lead' ? 'bg-sky-500/20 text-sky-300' : contact.kind === 'directory' ? 'bg-purple-500/20 text-purple-300' : 'bg-emerald-500/20 text-emerald-300'}`}>
-                              {contact.kind === 'google_lead' ? 'GOOGLE' : contact.kind === 'directory' ? 'DIRECTORY' : 'CUSTOMER'}
+                            <span
+                              className={`ml-1.5 px-1.5 py-0.5 rounded text-[9px] font-black uppercase ${
+                                contact.platformSource === 'facebook'
+                                  ? 'bg-blue-500/20 text-blue-300'
+                                  : contact.platformSource === 'youtube'
+                                  ? 'bg-rose-500/20 text-rose-300'
+                                  : contact.kind === 'google_lead'
+                                  ? 'bg-sky-500/20 text-sky-300'
+                                  : contact.kind === 'directory'
+                                  ? 'bg-purple-500/20 text-purple-300'
+                                  : 'bg-emerald-500/20 text-emerald-300'
+                              }`}
+                            >
+                              {contact.platformSource === 'facebook'
+                                ? 'FB PAGE'
+                                : contact.platformSource === 'youtube'
+                                ? 'YOUTUBE'
+                                : contact.kind === 'google_lead'
+                                ? 'GOOGLE'
+                                : contact.kind === 'directory'
+                                ? 'DIR'
+                                : 'CUSTOMER'}
                             </span>
                           </p>
                           <p className="text-[10px] font-mono text-slate-400 flex flex-wrap items-center gap-2">

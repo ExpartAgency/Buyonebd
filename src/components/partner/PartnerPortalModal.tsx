@@ -3625,9 +3625,9 @@ export const PartnerPortalModal: React.FC = () => {
                             <div key={conv.id} className="py-2.5 flex items-center justify-between gap-2">
                               <div>
                                 <p className="font-bold text-slate-900 dark:text-white">Order #{conv.orderId} · {conv.customerName}</p>
-                                <p className="text-[11px] text-slate-500">Order ৳{conv.orderTotal.toLocaleString()} ({conv.commissionPercent}%)</p>
+                                <p className="text-[11px] text-slate-500">Order ৳{(Number(conv.orderTotal) || 0).toLocaleString()} ({conv.commissionPercent || 0}%)</p>
                               </div>
-                              <span className="font-mono font-bold text-emerald-600">+৳{conv.commissionAmount.toLocaleString()}</span>
+                              <span className="font-mono font-bold text-emerald-600">+৳{(Number(conv.commissionAmount) || 0).toLocaleString()}</span>
                             </div>
                           ))}
                         </div>
@@ -3647,7 +3647,7 @@ export const PartnerPortalModal: React.FC = () => {
                         </h4>
                         <div className="p-2.5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 flex justify-between tabular-nums">
                           <span className="text-slate-500">{t('ব্যালেন্স:', 'Available:')}</span>
-                          <span className="font-mono font-bold text-emerald-600">৳{activeAffiliate.walletBalance.toLocaleString()}</span>
+                          <span className="font-mono font-bold text-emerald-600">৳{(Number(activeAffiliate.walletBalance) || 0).toLocaleString()}</span>
                         </div>
                         <div className="grid grid-cols-2 gap-2">
                           <select
@@ -3718,7 +3718,7 @@ export const PartnerPortalModal: React.FC = () => {
                                   <p className="text-[11px] text-slate-500">{new Date(pay.createdAt).toLocaleDateString()} {pay.trxId ? `· ${pay.trxId}` : ''}</p>
                                 </div>
                                 <div className="text-right">
-                                  <span className="font-mono font-bold text-slate-900 dark:text-white block">-৳{pay.amount.toLocaleString()}</span>
+                                  <span className="font-mono font-bold text-slate-900 dark:text-white block">-৳{(Number(pay.amount) || 0).toLocaleString()}</span>
                                   <span className="text-[10px] font-bold uppercase text-emerald-600">{pay.status}</span>
                                 </div>
                               </div>

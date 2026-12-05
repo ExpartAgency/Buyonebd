@@ -53,6 +53,20 @@ app.use((req, res, next) => {
 
 app.use(express.json({ limit: '15mb' }));
 
+let lastObservedPublicOrigin = '';
+app.use((req, _res, next) => {
+  try {
+    const fwdHost = String(req.headers['x-forwarded-host'] || '').split(',')[0].trim();
+    const host = fwdHost || req.get('host') || '';
+    const fwdProto = String(req.headers['x-forwarded-proto'] || '').split(',')[0].trim();
+    const proto = fwdProto || req.protocol || 'https';
+    if (host && !/^(localhost|127\.0\.0\.1)(:\d+)?$/i.test(host)) {
+      lastObservedPublicOrigin = `${proto}://${host}`.replace(/\/+$/, '');
+    }
+  } catch {}
+  next();
+});
+
 // Lightweight native gzip compression for /api JSON payloads >= 1KB
 app.use('/api', (req, res, next) => {
   const acceptEnc = String(req.headers['accept-encoding'] || '');
@@ -2261,10 +2275,15 @@ app.get('/api/store/sync', (req, res) => {
   const cleanAbandoned = Array.isArray(responseData?.abandonedCarts)
     ? responseData.abandonedCarts.filter((c: any) => c && c.id && !DEMO_FAKE_ABANDONED_CART_IDS.has(String(c.id)))
     : [];
+  const activeOrigin = resolvePublicOrigin(req, data);
+  const normalizedSocialPosts = Array.isArray(responseData?.socialPosts)
+    ? responseData.socialPosts.map((p: any) => normalizeSocialPostMediaUrls(p, activeOrigin))
+    : responseData?.socialPosts;
   return res.json({
     success: true,
     data: {
       ...(responseData || {}),
+      socialPosts: normalizedSocialPosts,
       orders: cleanOrders,
       abandonedCarts: isAdminSession ? cleanAbandoned : [],
       productViews: data?.productViews || {},
@@ -4739,27 +4758,30 @@ app.get('/api/feeds/social-queue.json', (req, res) => {
     callbackUrl: `${originUrl}/api/n8n/callback`,
     updatedAt: new Date().toISOString(),
     count: filtered.length,
-    items: filtered.slice(0, 50).map((p) => ({
-      id: p.id,
-      platform: p.platform,
-      status: p.status,
-      productId: p.productId || '',
-      productTitle: p.productTitle || p.title,
-      title: p.title,
-      viralHook: p.viralHook || '',
-      caption: p.caption,
-      hashtags: p.hashtags || [],
-      hashtagsString: Array.isArray(p.hashtags) ? p.hashtags.join(' ') : '',
-      productUrl: p.productUrl || '',
-      imageUrl: p.bannerUrl || p.imageUrl || '',
-      rawImageUrl: p.imageUrl || '',
-      bannerUrl: p.bannerUrl || p.imageUrl || '',
-      verticalBannerUrl: p.verticalBannerUrl || p.bannerUrl || p.imageUrl || '',
-      videoUrl: p.videoUrl || '',
-      mediaType: p.mediaType || (p.videoUrl ? 'video' : p.bannerUrl ? 'banner' : 'image'),
-      scheduledAt: p.scheduledAt,
-      publishedAt: p.publishedAt || null
-    }))
+    items: filtered.slice(0, 50).map((rawPost) => {
+      const p = normalizeSocialPostMediaUrls(rawPost, originUrl);
+      return {
+        id: p.id,
+        platform: p.platform,
+        status: p.status,
+        productId: p.productId || '',
+        productTitle: p.productTitle || p.title,
+        title: p.title,
+        viralHook: p.viralHook || '',
+        caption: p.caption,
+        hashtags: p.hashtags || [],
+        hashtagsString: Array.isArray(p.hashtags) ? p.hashtags.join(' ') : '',
+        productUrl: p.productUrl || '',
+        imageUrl: p.bannerUrl || p.imageUrl || '',
+        rawImageUrl: p.imageUrl || '',
+        bannerUrl: p.bannerUrl || p.imageUrl || '',
+        verticalBannerUrl: p.verticalBannerUrl || p.bannerUrl || p.imageUrl || '',
+        videoUrl: p.videoUrl || '',
+        mediaType: p.mediaType || (p.videoUrl ? 'video' : p.bannerUrl ? 'banner' : 'image'),
+        scheduledAt: p.scheduledAt,
+        publishedAt: p.publishedAt || null
+      };
+    })
   });
 });
 
@@ -5082,7 +5104,11 @@ async function generateWebsiteCatalogAutoReply(
   }
 
   try {
-    const genClient = new GoogleGenAI({ apiKey });
+    const genClient = new GoogleGenAI({
+      apiKey,
+      apiVersion: 'v1alpha',
+      httpOptions: { headers: { 'User-Agent': 'aistudio-build' } }
+    });
     const prompt = `You are the live sales assistant of "${storeName}" (${originUrl}) in Bangladesh.
 Reply politely and concisely (3-5 short lines) in natural Bangladeshi Bengali (matching English if the customer wrote strictly in English).
 Customer (${opts.customerName || 'Guest'}) via ${opts.channel || 'website'} wrote:
@@ -5551,7 +5577,11 @@ app.post('/api/whatsapp/ai-reply', requireAdminAuth, async (req, res) => {
     const geminiKey = saved?.settings?.aiSettings?.geminiApiKey || process.env.GEMINI_API_KEY;
     if (geminiKey) {
       try {
-        const genClient = new GoogleGenAI({ apiKey: geminiKey });
+        const genClient = new GoogleGenAI({
+          apiKey: geminiKey,
+          apiVersion: 'v1alpha',
+          httpOptions: { headers: { 'User-Agent': 'aistudio-build' } }
+        });
         const contextStr = JSON.stringify({
           storeName,
           hotline,
@@ -6550,9 +6580,36 @@ function resolvePublicOrigin(req?: any, saved?: any): string {
     const proto = fwdProto || req.protocol || 'https';
     if (host) return `${proto}://${host}`.replace(/\/+$/, '');
   }
+  if (lastObservedPublicOrigin) return lastObservedPublicOrigin;
   const canonical = String(saved?.settings?.seoSettings?.canonicalUrl || process.env.APP_URL || '').trim();
   if (canonical && /^https?:\/\//i.test(canonical)) return canonical.replace(/\/+$/, '');
   return `http://localhost:${port}`;
+}
+
+function normalizeGeneratedMediaUrl(rawUrl: string | undefined, originUrl: string): string {
+  const val = String(rawUrl || '').trim();
+  if (!val) return '';
+  const match = val.match(/\/generated-media\/([a-zA-Z0-9._-]+)(?:\?.*)?$/);
+  if (!match) return val;
+  const fname = path.basename(match[1]);
+  const diskPath = path.join(GENERATED_MEDIA_DIR, fname);
+  if (!diskPath.startsWith(GENERATED_MEDIA_DIR + path.sep) || !fs.existsSync(diskPath)) {
+    return val;
+  }
+  const cleanBase = String(originUrl || '').replace(/\/+$/, '');
+  return cleanBase ? `${cleanBase}/generated-media/${fname}` : `/generated-media/${fname}`;
+}
+
+function normalizeSocialPostMediaUrls(post: any, originUrl: string): any {
+  if (!post || typeof post !== 'object') return post;
+  return {
+    ...post,
+    bannerUrl: post.bannerUrl ? normalizeGeneratedMediaUrl(post.bannerUrl, originUrl) : post.bannerUrl,
+    verticalBannerUrl: post.verticalBannerUrl
+      ? normalizeGeneratedMediaUrl(post.verticalBannerUrl, originUrl)
+      : post.verticalBannerUrl,
+    videoUrl: post.videoUrl ? normalizeGeneratedMediaUrl(post.videoUrl, originUrl) : post.videoUrl
+  };
 }
 
 function sanitizeAsciiBannerText(input: string, maxLen = 42): string {
@@ -7047,28 +7104,31 @@ async function pushBatchToN8nWebhook(
         triggeredAt: new Date().toISOString(),
         channelTargets: channelsCfg || {},
         count: posts.length,
-        posts: posts.map((p) => ({
-          postId: p.id,
-          platform: p.platform,
-          productId: p.productId || '',
-          productTitle: p.productTitle || p.title,
-          title: p.title,
-          viralHook: p.viralHook || '',
-          caption: p.caption,
-          hashtags: p.hashtags || [],
-          hashtagsString: Array.isArray(p.hashtags) ? p.hashtags.join(' ') : '',
-          fullMessage: `${p.title ? `${p.title}\n\n` : ''}${p.caption || ''}${
-            Array.isArray(p.hashtags) && p.hashtags.length > 0 ? `\n\n${p.hashtags.join(' ')}` : ''
-          }${p.productUrl ? `\n\n🛒 অর্ডার লিংক / Order Now: ${p.productUrl}` : ''}`.trim(),
-          productUrl: p.productUrl || '',
-          imageUrl: p.bannerUrl || p.imageUrl || '',
-          rawImageUrl: p.imageUrl || '',
-          bannerUrl: p.bannerUrl || p.imageUrl || '',
-          verticalBannerUrl: p.verticalBannerUrl || p.bannerUrl || p.imageUrl || '',
-          videoUrl: p.videoUrl || '',
-          mediaType: p.mediaType || (p.videoUrl ? 'video' : p.bannerUrl ? 'banner' : 'image'),
-          scheduledAt: p.scheduledAt
-        }))
+        posts: posts.map((rawPost) => {
+          const p = normalizeSocialPostMediaUrls(rawPost, originUrl);
+          return {
+            postId: p.id,
+            platform: p.platform,
+            productId: p.productId || '',
+            productTitle: p.productTitle || p.title,
+            title: p.title,
+            viralHook: p.viralHook || '',
+            caption: p.caption,
+            hashtags: p.hashtags || [],
+            hashtagsString: Array.isArray(p.hashtags) ? p.hashtags.join(' ') : '',
+            fullMessage: `${p.title ? `${p.title}\n\n` : ''}${p.caption || ''}${
+              Array.isArray(p.hashtags) && p.hashtags.length > 0 ? `\n\n${p.hashtags.join(' ')}` : ''
+            }${p.productUrl ? `\n\n🛒 অর্ডার লিংক / Order Now: ${p.productUrl}` : ''}`.trim(),
+            productUrl: p.productUrl || '',
+            imageUrl: p.bannerUrl || p.imageUrl || '',
+            rawImageUrl: p.imageUrl || '',
+            bannerUrl: p.bannerUrl || p.imageUrl || '',
+            verticalBannerUrl: p.verticalBannerUrl || p.bannerUrl || p.imageUrl || '',
+            videoUrl: p.videoUrl || '',
+            mediaType: p.mediaType || (p.videoUrl ? 'video' : p.bannerUrl ? 'banner' : 'image'),
+            scheduledAt: p.scheduledAt
+          };
+        })
       })
     });
     const txt = await resp.text().catch(() => '');
@@ -8002,9 +8062,9 @@ app.post('/api/ai/viral-autopilot-post', requireAdminAuth, async (req, res) => {
       let media: any;
       if (existingMediaPost) {
         media = {
-          squareBannerUrl: existingMediaPost.bannerUrl,
-          verticalBannerUrl: existingMediaPost.verticalBannerUrl || existingMediaPost.bannerUrl,
-          videoUrl: existingMediaPost.videoUrl,
+          squareBannerUrl: normalizeGeneratedMediaUrl(existingMediaPost.bannerUrl, originUrl),
+          verticalBannerUrl: normalizeGeneratedMediaUrl(existingMediaPost.verticalBannerUrl || existingMediaPost.bannerUrl, originUrl),
+          videoUrl: normalizeGeneratedMediaUrl(existingMediaPost.videoUrl, originUrl),
           rawImageUrl: existingMediaPost.imageUrl || prod.images?.[0] || ''
         };
       } else {
@@ -8733,7 +8793,7 @@ async function runAutonomousMarketingSweep(
       ...(saved.settings.autoMarketingSuite || {})
     };
     const channels = saved.settings?.socialAutoConfig || {};
-    const baseOrigin = (saved.settings?.seoSettings?.canonicalUrl || 'https://buyonebd.com').replace(/\/+$/, '');
+    const baseOrigin = resolvePublicOrigin(undefined, saved);
     const storeName = saved.settings?.storeName || 'BuyOne BD';
     const lang = options.lang === 'en' ? 'en' : 'bn';
 
@@ -8779,9 +8839,11 @@ async function runAutonomousMarketingSweep(
       const autoGeneratedBatch: any[] = [];
       const cachedProductMedia: Record<string, { squareBannerUrl: string; verticalBannerUrl: string; videoUrl: string; rawImageUrl: string }> = {};
 
-      // When autoAllCatalogReels is on and forceAll is triggered, rotate up to 2 unposted products across all 5 channels (FB Page + Reels)
-      const roundRobinLimit = suiteCfgAll.autoAllCatalogReels && options.forceAll ? Math.min(2, catalog.length) : 1;
+      // Persistent round-robin cursor across ALL in-stock products so regular cycles promote every item + Reels
+      const roundRobinLimit = suiteCfgAll.autoAllCatalogReels && options.forceAll ? Math.min(3, catalog.length) : 1;
+      const startCursor = Math.max(0, Number((suiteCfgAll as any).catalogMarketingCursor || 0)) % Math.max(1, catalog.length);
       for (let rr = 0; rr < roundRobinLimit; rr++) {
+        const pick = catalog[(startCursor + rr) % catalog.length];
         for (const platform of ['facebook', 'instagram', 'tiktok', 'youtube', 'telegram']) {
           const ch = channels[platform] || { enabled: true };
           const chIntervalMs = Math.max(1, Number(ch.intervalHours) || 6) * 3600 * 1000;
@@ -8791,13 +8853,6 @@ async function runAutonomousMarketingSweep(
           if (rr > 0 && !options.forceAll) continue;
           if (options.forceAll && ch.enabled === false) continue;
 
-          // Prioritize products not recently posted on this platform
-          const recentProductIds = new Set(
-            posts.filter((p) => p.platform === platform).slice(0, Math.max(1, catalog.length - 1)).map((p) => p.productId)
-          );
-          const candidates = catalog.filter((p) => !recentProductIds.has(p.id));
-          const pool = candidates.length > 0 ? candidates : catalog;
-          const pick = pool[rr % pool.length] || pool[Math.floor(Math.random() * pool.length)];
           const slug = pick.seo?.slug || pick.id;
           const productUrl = `${baseOrigin}/?product=${encodeURIComponent(slug)}&utm_source=${platform}&utm_medium=auto_ai`;
 
@@ -8818,9 +8873,9 @@ async function runAutonomousMarketingSweep(
             const existingWithVideo = posts.find((p) => p.productId === pick.id && p.bannerUrl && p.videoUrl);
             if (existingWithVideo) {
               cachedProductMedia[pick.id] = {
-                squareBannerUrl: existingWithVideo.bannerUrl,
-                verticalBannerUrl: existingWithVideo.verticalBannerUrl || existingWithVideo.bannerUrl,
-                videoUrl: existingWithVideo.videoUrl,
+                squareBannerUrl: normalizeGeneratedMediaUrl(existingWithVideo.bannerUrl, baseOrigin),
+                verticalBannerUrl: normalizeGeneratedMediaUrl(existingWithVideo.verticalBannerUrl || existingWithVideo.bannerUrl, baseOrigin),
+                videoUrl: normalizeGeneratedMediaUrl(existingWithVideo.videoUrl, baseOrigin),
                 rawImageUrl: existingWithVideo.imageUrl || pick.images?.[0] || ''
               };
             } else {
@@ -8887,6 +8942,7 @@ async function runAutonomousMarketingSweep(
         }
       }
       if (createdSocialCount > 0) {
+        (suiteCfg as any).catalogMarketingCursor = (startCursor + roundRobinLimit) % Math.max(1, catalog.length);
         actionsTaken.push(`Auto-created & posted ${createdSocialCount} viral promo + Reel posts`);
       }
     }
@@ -9145,7 +9201,7 @@ Mention 64-district Cash on Delivery & 7-day replacement warranty. Return plain 
       }
     }
 
-    // 8. Automatic Background Google Search BD Lead Collector (with Quota Cooldown Guard)
+    // 8. Automatic Background Multi-Platform BD Lead Collector (Facebook Pages, YouTube BD Creators & Google Search + Quota Guard)
     let collectedLeadsCount = 0;
     if (suiteActive && suiteCfg.autoGoogleLeadCollector !== false) {
       const leadIntervalMs = Math.max(1, Number(suiteCfg.googleLeadIntervalHours) || 6) * 3600 * 1000;
@@ -9156,16 +9212,28 @@ Mention 64-district Cash on Delivery & 7-day replacement warranty. Return plain 
         const keywords = Array.isArray(suiteCfg.googleLeadKeywords) && suiteCfg.googleLeadKeywords.length > 0
           ? suiteCfg.googleLeadKeywords
           : [
-              'women boutique fashion skincare lifestyle shop Bangladesh Facebook page WhatsApp',
-              'gadget electronics mobile accessories wholesaler Dhaka Bangladesh WhatsApp',
-              'online watch jewelry gift shop Bangladesh Facebook page WhatsApp number',
+              'site:facebook.com women boutique fashion skincare lifestyle shop Bangladesh WhatsApp 01',
+              'site:youtube.com gadget tech unboxing review creator Bangladesh business WhatsApp 01',
+              'gadget electronics mobile accessories wholesaler Dhaka Bangladesh WhatsApp contact number',
+              'site:facebook.com online watch jewelry gift shop Bangladesh WhatsApp number',
               'corporate gift wholesale retailer Chattogram Sylhet Bangladesh WhatsApp'
             ];
         const idx = Number((suiteCfg as any).googleLeadRotationIdx || 0) % keywords.length;
         const rotQuery = keywords[idx];
+        const rotSource: 'facebook' | 'youtube' | 'google' = /facebook\.com/i.test(rotQuery)
+          ? 'facebook'
+          : /youtube\.com|youtuber/i.test(rotQuery)
+          ? 'youtube'
+          : 'google';
         const gRes = await runGoogleBdLeadCollection(saved, {
           query: rotQuery,
-          category: 'Auto Google Lead',
+          sourceType: rotSource,
+          category:
+            rotSource === 'facebook'
+              ? 'Auto Facebook BD Page Lead'
+              : rotSource === 'youtube'
+              ? 'Auto YouTube BD Creator Lead'
+              : 'Auto Google BD Shop Lead',
           district: 'Bangladesh',
           maxResults: 12
         });
@@ -9175,7 +9243,7 @@ Mention 64-district Cash on Delivery & 7-day replacement warranty. Return plain 
           suiteCfg.lastGoogleLeadError = '';
           collectedLeadsCount = gRes.addedCount || 0;
           if (collectedLeadsCount > 0) {
-            actionsTaken.push(`Auto-collected ${collectedLeadsCount} new BD WhatsApp leads from Google`);
+            actionsTaken.push(`Auto-collected ${collectedLeadsCount} BD leads (${rotSource.toUpperCase()})`);
           }
         } else {
           suiteCfg.lastGoogleLeadError = gRes.error || '';
@@ -9187,22 +9255,39 @@ Mention 64-district Cash on Delivery & 7-day replacement warranty. Return plain 
       }
     }
 
-    // 9. Autonomous All-Catalog Viral Marketing Dispatch (WhatsApp Cloud API / Messenger Subscribers / n8n Webhook)
+    // 9. Autonomous Recurring All-Catalog Marketing Dispatch (WhatsApp Cloud API / Messenger Subscribers / n8n / Ready WA Queue)
     let autoAllMarketingDispatched = 0;
-    if (suiteActive && suiteCfg.autoAllCatalogMarketing !== false && catalog.length > 0 && (createdSocialCount > 0 || options.forceAll)) {
+    const allMktIntervalMs = Math.max(1, Number(suiteCfg.cycleIntervalHours) || 6) * 3600 * 1000;
+    const lastAllMktMs = suiteCfg.lastAllCatalogMarketingAt ? new Date(suiteCfg.lastAllCatalogMarketingAt).getTime() : 0;
+    const isAllCatalogDue =
+      suiteActive &&
+      suiteCfg.autoAllCatalogMarketing !== false &&
+      catalog.length > 0 &&
+      (createdSocialCount > 0 || options.forceAll || nowMs - lastAllMktMs >= allMktIntervalMs);
+
+    if (isAllCatalogDue) {
       const fbCfg = saved.settings?.socialAutoConfig?.facebook || {};
       const cloudCfg = saved.settings?.marketingSettings?.whatsappCloudApi;
+      const n8nCfg = saved.settings?.n8nAutomation;
       const fbPageUrl = fbCfg.pageUrl || 'https://www.facebook.com/buyonebdscom';
-      const topLines = catalog.slice(0, 5).map((p: any, i: number) => {
+      const batchCursor = Math.max(0, Number((suiteCfg as any).allCatalogMsgCursor || 0)) % catalog.length;
+      const rotatingBatch: any[] = [];
+      for (let i = 0; i < Math.min(6, catalog.length); i++) {
+        rotatingBatch.push(catalog[(batchCursor + i) % catalog.length]);
+      }
+      const topLines = rotatingBatch.map((p: any, i: number) => {
         const slug = p.seo?.slug || p.id;
-        return `${i + 1}. ${p.titleBn || p.title} — ৳${Number(p.price || 0).toLocaleString()} 👉 ${baseOrigin}/?product=${encodeURIComponent(slug)}&utm_source=auto_marketing`;
+        return `${i + 1}. *${p.titleBn || p.title}* — ৳${Number(p.price || 0).toLocaleString()} 👉 ${baseOrigin}/?product=${encodeURIComponent(slug)}&utm_source=auto_marketing`;
       });
-      const allCatalogMsg = `🔥 *${storeName} ভাইরাল ক্যাটালগ অফার!*\n৬৪ জেলায় ক্যাশ অন ডেলিভারি:\n\n${topLines.join('\n')}\n\n📘 Facebook Page & Reels: ${fbPageUrl}`;
+      const featuredReel = (Array.isArray(saved.socialPosts) ? saved.socialPosts : []).find((sp: any) => sp.videoUrl);
+      const allCatalogMsg = `🔥 *${storeName} রেগুলার ক্যাটালগ অফার!*\n৬৪ জেলায় ক্যাশ অন ডেলিভারি:\n\n${topLines.join('\n')}${
+        featuredReel?.videoUrl ? `\n\n🎬 Reels ভিডিও: ${normalizeGeneratedMediaUrl(featuredReel.videoUrl, baseOrigin)}` : ''
+      }\n📘 Facebook Page: ${fbPageUrl}\n🛒 সব পণ্য: ${baseOrigin}`;
 
       const waRecipients = [
         ...extractStoreCustomerWaContacts(saved),
         ...(Array.isArray(saved.marketingLeads) ? saved.marketingLeads.filter((l: any) => !l.optOut) : [])
-      ].slice(0, 30);
+      ].slice(0, 40);
 
       if (cloudCfg?.enabled && cloudCfg?.phoneNumberId && cloudCfg?.accessToken && waRecipients.length > 0) {
         for (const r of waRecipients.slice(0, 15)) {
@@ -9226,7 +9311,6 @@ Mention 64-district Cash on Delivery & 7-day replacement warranty. Return plain 
         }
         if (autoAllMarketingDispatched > 0) {
           actionsTaken.push(`Auto-sent all-product offer to ${autoAllMarketingDispatched} WhatsApp contacts`);
-          changed = true;
         }
       }
 
@@ -9254,9 +9338,48 @@ Mention 64-district Cash on Delivery & 7-day replacement warranty. Return plain 
         if (mSent > 0) {
           autoAllMarketingDispatched += mSent;
           actionsTaken.push(`Auto-sent all-product offer to ${mSent} Messenger contacts`);
-          changed = true;
         }
       }
+
+      // Push recurring all-catalog campaign payload to n8n webhook if configured
+      if (n8nCfg?.enabled && n8nCfg?.masterWebhookUrl && /^https?:\/\//i.test(n8nCfg.masterWebhookUrl)) {
+        try {
+          await assertSafeExternalUrl(n8nCfg.masterWebhookUrl);
+          await fetch(n8nCfg.masterWebhookUrl, {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              ...(n8nCfg.webhookSecret ? { 'x-buyonebd-secret': String(n8nCfg.webhookSecret) } : {})
+            },
+            body: JSON.stringify({
+              event: 'buyonebd_regular_all_catalog_campaign',
+              storeName,
+              originUrl: baseOrigin,
+              facebookPageUrl: fbPageUrl,
+              message: allCatalogMsg,
+              videoUrl: featuredReel?.videoUrl ? normalizeGeneratedMediaUrl(featuredReel.videoUrl, baseOrigin) : '',
+              products: rotatingBatch.map((p) => ({
+                id: p.id,
+                title: p.titleBn || p.title,
+                price: p.price,
+                url: `${baseOrigin}/?product=${encodeURIComponent(p.seo?.slug || p.id)}`
+              })),
+              recipients: waRecipients.slice(0, 30).map((r) => ({
+                name: r.name,
+                phone: r.phone,
+                waNumber: r.waNumber,
+                waUrl: `https://wa.me/${r.waNumber}?text=${encodeURIComponent(allCatalogMsg)}`
+              })),
+              triggeredAt: nowIso
+            })
+          });
+          actionsTaken.push('Synced regular all-catalog campaign batch to n8n');
+        } catch {}
+      }
+
+      suiteCfg.lastAllCatalogMarketingAt = nowIso;
+      (suiteCfg as any).allCatalogMsgCursor = (batchCursor + 3) % catalog.length;
+      changed = true;
     }
 
     let logEntry: any = null;
@@ -9385,15 +9508,22 @@ app.get('/api/marketing/bd-leads', requireAdminAuth, (_req, res) => {
   });
 });
 
-// Reusable Google Search Grounding Bangladesh Lead Collector (used by API & Autonomous Daemon)
+// Reusable Multi-Source Google Search Grounding Bangladesh Lead Collector (Facebook Pages, YouTube Channels & Google BD Directory)
 async function runGoogleBdLeadCollection(
   saved: any,
-  params: { query?: string; category?: string; district?: string; maxResults?: number } = {}
+  params: {
+    query?: string;
+    category?: string;
+    district?: string;
+    maxResults?: number;
+    sourceType?: 'all' | 'facebook' | 'youtube' | 'google';
+  } = {}
 ): Promise<{
   ok: boolean;
   status: number;
   error?: string;
   addedCount: number;
+  addedPagesCount?: number;
   discovered: any[];
   leads: any[];
   groundingSources: { title: string; url: string }[];
@@ -9403,7 +9533,8 @@ async function runGoogleBdLeadCollection(
     query = 'gadget electronics wholesaler shop Bangladesh WhatsApp contact number',
     category = 'Gadgets & Electronics',
     district = 'Dhaka',
-    maxResults = 15
+    maxResults = 15,
+    sourceType = 'all'
   } = params;
 
   const apiKey = String(process.env.GEMINI_API_KEY || saved?.settings?.aiSettings?.geminiApiKey || '').trim();
@@ -9421,15 +9552,37 @@ async function runGoogleBdLeadCollection(
   }
 
   try {
-    const genClient = new GoogleGenAI({ apiKey });
-    const searchQuery = String(query || `${category} ${district} Bangladesh WhatsApp contact phone`).trim();
-    const prompt = `Search Google for real, publicly listed businesses, merchants, shops, wholesalers, or public Facebook/directory pages in Bangladesh matching: "${searchQuery}" (City/District focus: ${district}, Category: ${category}).
-List up to ${Math.min(25, Math.max(5, Number(maxResults) || 15))} real public listings that visibly display a Bangladesh phone or WhatsApp number (01XXXXXXXXX or +8801XXXXXXXXX).
+    const genClient = new GoogleGenAI({
+      apiKey,
+      apiVersion: 'v1alpha',
+      httpOptions: { headers: { 'User-Agent': 'aistudio-build' } }
+    });
+    const baseQ = String(query || `${category} ${district} Bangladesh WhatsApp contact phone`).trim();
+    const scopedQuery =
+      sourceType === 'facebook' && !/facebook\.com/i.test(baseQ)
+        ? `site:facebook.com ${baseQ} Bangladesh WhatsApp 01`
+        : sourceType === 'youtube' && !/youtube\.com/i.test(baseQ)
+        ? `site:youtube.com ${baseQ} Bangladesh business WhatsApp 01`
+        : sourceType === 'all' && !/facebook\.com|youtube\.com/i.test(baseQ)
+        ? `${baseQ} Bangladesh WhatsApp 01 (facebook.com OR youtube.com OR shop)`
+        : baseQ;
+
+    const targetDescription =
+      sourceType === 'facebook'
+        ? 'public Bangladesh Facebook Pages, boutiques, shops, and brand pages'
+        : sourceType === 'youtube'
+        ? 'public Bangladesh YouTube channels, tech/gadget/lifestyle creators, and product review channels'
+        : sourceType === 'google'
+        ? 'public Bangladesh businesses, wholesalers, retail shops, and Google directory listings'
+        : 'public Bangladesh businesses, Facebook Pages, YouTube channels, wholesalers, and online shops';
+
+    const prompt = `Search Google for real, publicly listed ${targetDescription} matching: "${scopedQuery}" (City/District focus: ${district}, Category: ${category}).
+List up to ${Math.min(25, Math.max(5, Number(maxResults) || 15))} real public listings that visibly display a Bangladesh mobile/WhatsApp number (01XXXXXXXXX or +8801XXXXXXXXX).
 STRICT RULES:
 - ONLY include phone numbers that genuinely appear in the Google Search results you retrieved.
 - NEVER invent, guess, or fabricate phone numbers. If a listing has no public phone number in the search results, omit it.
 - Output one entry per line in exact format:
-  Business Name | 01XXXXXXXXX | District | Source Website/Page`;
+  Business or Channel Name | 01XXXXXXXXX | District | Platform or Source URL`;
 
     const aiResp = await genClient.models.generateContent({
       model: 'gemini-4-hydrogen',
@@ -9475,43 +9628,87 @@ STRICT RULES:
             srcHint && (gs.url.toLowerCase().includes(srcHint.toLowerCase()) || gs.title.toLowerCase().includes(srcHint.toLowerCase()))
           ) || groundingSources[0];
 
+        const hintUrlCombined = `${srcHint} ${matchedSource?.url || ''}`.toLowerCase();
+        const inferredPlatform: 'facebook' | 'youtube' | 'google' = /facebook\.com|fb\.com/.test(hintUrlCombined)
+          ? 'facebook'
+          : /youtube\.com|youtu\.be/.test(hintUrlCombined)
+          ? 'youtube'
+          : sourceType === 'facebook' || sourceType === 'youtube'
+          ? sourceType
+          : 'google';
+
         discovered.push({
           id: `glead-${norm.wa}-${Date.now().toString(36)}`,
-          name: rawName && !/^\+?88?01/.test(rawName) ? rawName.slice(0, 90) : `${category} Business (${norm.local})`,
+          name: rawName && !/^\+?88?01/.test(rawName) ? rawName.slice(0, 90) : `${category} Contact (${norm.local})`,
           phone: norm.local,
           waNumber: norm.wa,
           district: bizDistrict.slice(0, 60),
           category,
           kind: 'google_lead',
-          sourceLabel: matchedSource?.title || srcHint || 'Google Search Grounding',
-          sourceUrl: matchedSource?.url || undefined,
+          platformSource: inferredPlatform,
+          sourceLabel:
+            matchedSource?.title ||
+            srcHint ||
+            (inferredPlatform === 'facebook'
+              ? 'Facebook Public Page'
+              : inferredPlatform === 'youtube'
+              ? 'YouTube BD Channel'
+              : 'Google Search Grounding'),
+          sourceUrl: matchedSource?.url || (/^https?:\/\//i.test(srcHint) ? srcHint : undefined),
           optOut: false,
           createdAt: nowIso
         });
       }
     }
 
-    if (discovered.length > 0) {
-      saved.marketingLeads = [...discovered, ...existingLeads].slice(0, 1000);
-      saved.autoMarketingLogs = [
-        {
-          id: `amlog-glead-${Date.now()}`,
-          trigger: 'manual_sweep',
-          summary: `Google Search discovered ${discovered.length} public BD business WhatsApp leads for "${searchQuery}"`,
-          details: discovered.slice(0, 10).map((d) => `${d.name} (${d.phone})`),
-          actionsCount: discovered.length,
-          timestamp: nowIso
-        },
-        ...(Array.isArray(saved.autoMarketingLogs) ? saved.autoMarketingLogs : [])
-      ].slice(0, 60);
+    // Record discovered public Facebook pages into messengerContacts for outreach tracking
+    const contacts: any[] = Array.isArray(saved.messengerContacts) ? [...saved.messengerContacts] : [];
+    const existingFbUrls = new Set(contacts.map((c) => String(c.profileUrl || '')));
+    let addedPagesCount = 0;
+    for (const src of groundingSources) {
+      if (/facebook\.com/i.test(src.url) && !existingFbUrls.has(src.url)) {
+        existingFbUrls.add(src.url);
+        contacts.unshift({
+          id: `fbpage-${Date.now().toString(36)}-${addedPagesCount}`,
+          psid: '',
+          name: src.title || 'Public Bangladesh Facebook Page',
+          segment: /women|fashion|boutique|beauty|skincare|ladies|saree|jewelry/i.test(baseQ) ? 'women_fashion_buyer' : 'boutique_page',
+          profileUrl: src.url,
+          source: 'google_women_niche',
+          lastInteractionAt: nowIso,
+          canAutoReply: false
+        });
+        addedPagesCount++;
+      }
+    }
+
+    if (discovered.length > 0 || addedPagesCount > 0) {
+      if (discovered.length > 0) {
+        saved.marketingLeads = [...discovered, ...existingLeads].slice(0, 1000);
+        saved.autoMarketingLogs = [
+          {
+            id: `amlog-glead-${Date.now()}`,
+            trigger: 'manual_sweep',
+            summary: `${sourceType.toUpperCase()} BD Search discovered ${discovered.length} public WhatsApp lead(s) for "${baseQ}"`,
+            details: discovered.slice(0, 10).map((d) => `${d.name} (${d.phone}) [${d.platformSource}]`),
+            actionsCount: discovered.length,
+            timestamp: nowIso
+          },
+          ...(Array.isArray(saved.autoMarketingLogs) ? saved.autoMarketingLogs : [])
+        ].slice(0, 60);
+      }
+      if (addedPagesCount > 0) {
+        saved.messengerContacts = contacts.slice(0, 500);
+      }
       saveStoreData(saved);
-      broadcastWs({ type: 'marketingLeads:sync', marketingLeads: saved.marketingLeads });
+      if (discovered.length > 0) broadcastWs({ type: 'marketingLeads:sync', marketingLeads: saved.marketingLeads });
     }
 
     return {
       ok: true,
       status: 200,
       addedCount: discovered.length,
+      addedPagesCount,
       discovered,
       leads: saved.marketingLeads || existingLeads,
       groundingSources,
@@ -9534,7 +9731,7 @@ STRICT RULES:
   }
 }
 
-// Collect Real Public Bangladesh Business/Merchant WhatsApp & Contact Numbers via Gemini Google Search Grounding
+// Collect Real Public Bangladesh Business/Channel WhatsApp & Contact Numbers via Multi-Source Google Search Grounding (FB, YouTube & Google)
 app.post('/api/marketing/bd-leads/collect-google', requireAdminAuth, async (req, res) => {
   const saved = loadStoreData() || {};
   const result = await runGoogleBdLeadCollection(saved, req.body || {});
@@ -10856,6 +11053,112 @@ Existing BN draft: ${String(existingDescriptionBn || '').slice(0, 300)}`;
     });
     ws.on('error', () => {
       activeWsClients.delete(ws);
+    });
+  });
+
+  // AI Assistant & Answer Engine Discovery Endpoints (/llms.txt + /api/feeds/ai-catalog.json)
+  app.get('/llms.txt', (req, res) => {
+    const saved = loadStoreData() || {};
+    const storeName = saved?.settings?.storeName || 'BuyOne BD';
+    const originUrl = resolvePublicOrigin(req, saved);
+    const fbUrl = saved?.settings?.socialAutoConfig?.facebook?.pageUrl || 'https://www.facebook.com/buyonebdscom';
+    const waNum = saved?.settings?.whatsappNumber || saved?.settings?.hotline || '+8801917942662';
+    const catalog = getVisibleCatalogProducts(saved);
+
+    const lines = [
+      `# ${storeName} — Official E-Commerce Product Catalog & AI Discovery Feed`,
+      ``,
+      `> ${storeName} is a trusted Bangladesh online store offering 100% original electronics, gadgets, fashion, and lifestyle essentials with 64-district Cash on Delivery (zero advance required) and a 7-day easy replacement warranty.`,
+      ``,
+      `## Store & Ordering Channels`,
+      `- Website Storefront: ${originUrl}`,
+      `- Facebook Page & Reels: ${fbUrl}`,
+      `- WhatsApp Order Desk: https://wa.me/${String(waNum).replace(/[^0-9]/g, '')}`,
+      `- AI JSON Product Catalog: ${originUrl}/api/feeds/ai-catalog.json`,
+      `- Google Merchant XML Feed: ${originUrl}/api/feeds/google-merchant.xml`,
+      `- Meta / Instagram Catalog CSV: ${originUrl}/api/feeds/meta-catalog.csv`,
+      ``,
+      `## Delivery Policy (Bangladesh Nationwide)`,
+      `- Dhaka City: 24-48 hours, Cash on Delivery available`,
+      `- Outside Dhaka (All 64 Districts): 48-72 hours home delivery, pay after inspecting parcel`,
+      ``,
+      `## Live In-Stock Products (${catalog.length})`,
+      ...catalog.map((p: any) => {
+        const slug = p.seo?.slug || p.id;
+        const pUrl = `${originUrl}/?product=${encodeURIComponent(slug)}`;
+        const price = Number(p.price || 0);
+        const orig = Number(p.originalPrice || price);
+        const disc = orig > price ? ` (Regular ৳${orig}, Save ৳${orig - price})` : '';
+        return `- [${p.title || p.titleBn}](${pUrl}): ৳${price} BDT${disc} | Category: ${p.category || 'Shopping'} | Stock: ${Number(p.stock || 0) > 0 ? 'In Stock' : 'Out of Stock'} — ${String(p.description || '').replace(/\s+/g, ' ').slice(0, 140)}`;
+      })
+    ];
+
+    res.setHeader('Content-Type', 'text/plain; charset=utf-8');
+    res.setHeader('Cache-Control', 'public, max-age=300');
+    return res.status(200).send(lines.join('\n'));
+  });
+
+  app.get('/api/feeds/ai-catalog.json', (req, res) => {
+    const saved = loadStoreData() || {};
+    const storeName = saved?.settings?.storeName || 'BuyOne BD';
+    const originUrl = resolvePublicOrigin(req, saved);
+    const fbUrl = saved?.settings?.socialAutoConfig?.facebook?.pageUrl || 'https://www.facebook.com/buyonebdscom';
+    const catalog = getVisibleCatalogProducts(saved);
+
+    return res.json({
+      '@context': 'https://schema.org',
+      '@type': 'ItemList',
+      storeName,
+      storeUrl: originUrl,
+      facebookPageUrl: fbUrl,
+      llmsTxtUrl: `${originUrl}/llms.txt`,
+      countryServed: 'BD',
+      currency: 'BDT',
+      cashOnDeliveryAll64Districts: true,
+      warrantyPolicy: '7-day replacement warranty',
+      updatedAt: new Date().toISOString(),
+      totalProducts: catalog.length,
+      itemListElement: catalog.map((p: any, idx: number) => {
+        const slug = p.seo?.slug || p.id;
+        const url = `${originUrl}/?product=${encodeURIComponent(slug)}`;
+        return {
+          '@type': 'ListItem',
+          position: idx + 1,
+          item: {
+            '@type': 'Product',
+            sku: p.sku || p.id,
+            name: p.title || p.titleBn,
+            nameBn: p.titleBn || p.title,
+            category: p.category || 'General',
+            description: p.description || p.descriptionBn || p.title,
+            image: Array.isArray(p.images) ? p.images[0] : '',
+            url,
+            offers: {
+              '@type': 'Offer',
+              priceCurrency: 'BDT',
+              price: Number(p.price || 0),
+              availability: Number(p.stock || 0) > 0 ? 'https://schema.org/InStock' : 'https://schema.org/OutOfStock',
+              url
+            }
+          }
+        };
+      })
+    });
+  });
+
+  app.get('/api/health', (_req, res) => {
+    return res.json({
+      ok: true,
+      status: 'healthy',
+      uptimeSeconds: Math.round(process.uptime()),
+      timestamp: new Date().toISOString()
+    });
+  });
+
+  app.all('/api/*', (_req, res) => {
+    return res.status(404).json({
+      success: false,
+      error: 'API endpoint not found'
     });
   });
 

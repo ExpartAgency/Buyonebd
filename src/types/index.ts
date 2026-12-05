@@ -667,6 +667,9 @@ export interface AutoMarketingSuiteSettings {
   lastAutoSweepAt?: string;
   lastBlogAutoAt?: string;
   lastAutoNotifAt?: string;
+  catalogMarketingCursor?: number;
+  allCatalogMsgCursor?: number;
+  lastAllCatalogMarketingAt?: string;
 }
 
 export interface AutoMarketingLogEntry {
@@ -1502,6 +1505,7 @@ export interface MarketingLeadContact {
   district?: string;
   category?: string;
   kind: 'customer' | 'reseller' | 'wholesaler' | 'inquiry' | 'google_lead' | 'directory';
+  platformSource?: 'facebook' | 'youtube' | 'google' | 'directory';
   sourceLabel?: string;
   sourceUrl?: string;
   optOut?: boolean;

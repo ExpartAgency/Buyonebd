@@ -1292,7 +1292,13 @@ export const AdminDashboard: React.FC = () => {
     const msg = encodeURIComponent(
       `আসসালামু আলাইকুম ${cart.customerName || 'গ্রাহক'}! BuyOne BD-তে আপনার ব্যাগে পণ্যগুলো রয়ে গেছে। আজই অর্ডার কনফার্ম করলে পাচ্ছেন স্পেশাল ৳১০০ ডিসকাউন্ট! কুপন: WIN100। অর্ডার করতে ভিজিট করুন অথবা এই নাম্বারে রিপ্লাই দিন।`
     );
-    window.open(`https://wa.me/${phone.startsWith('88') ? phone : '88' + phone}?text=${msg}`, '_blank');
+    const a = document.createElement('a');
+    a.href = `https://wa.me/${phone.startsWith('88') ? phone : '88' + phone}?text=${msg}`;
+    a.target = '_blank';
+    a.rel = 'noopener noreferrer';
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
     markAbandonedCartWhatsAppSent(cart.id);
   };
 
@@ -9274,7 +9280,13 @@ export const AdminDashboard: React.FC = () => {
                                         const text = encodeURIComponent(
                                           `আসসালামু আলাইকুম! আপনি ${alt.productTitleBn || alt.productTitle} এর জন্য প্রাইস অ্যালার্ট সেট করেছিলেন। পণ্যের দাম এখন ৳${alt.targetPrice} টাকায় অফার করা হচ্ছে! এখনই কিনুন BuyOne BD থেকে।`
                                         );
-                                        window.open(`https://wa.me/${alt.contact.replace(/[^0-9]/g, '')}?text=${text}`, '_blank');
+                                        const a = document.createElement('a');
+                                        a.href = `https://wa.me/${alt.contact.replace(/[^0-9]/g, '')}?text=${text}`;
+                                        a.target = '_blank';
+                                        a.rel = 'noopener noreferrer';
+                                        document.body.appendChild(a);
+                                        a.click();
+                                        a.remove();
                                         updatePriceAlert(alt.id, { status: 'notified' });
                                         addToast('success', t('হোয়াটসঅ্যাপ ওপেন হয়েছে', 'WhatsApp Opened'), alt.contact);
                                       }}
