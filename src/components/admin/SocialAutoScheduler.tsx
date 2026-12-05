@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect, useCallback } from 'react';
 import {
   Share2,
   Facebook,
@@ -29,10 +29,22 @@ import {
   Film,
   Image as ImageIcon,
   Zap,
-  ExternalLink
+  ExternalLink,
+  MessageCircle,
+  Search,
+  Users,
+  Phone,
+  Upload
 } from 'lucide-react';
 import { useStore } from '../../context/StoreContext';
-import { SocialPlatform, SocialScheduledPost, SocialChannelConfig } from '../../types';
+import {
+  SocialPlatform,
+  SocialScheduledPost,
+  SocialChannelConfig,
+  MarketingLeadContact,
+  MessengerContact,
+  MessengerMessageEntry
+} from '../../types';
 import { BulkSectionShell, BulkCommandBar } from './BulkSectionShell';
 import { SocialSetupVideoPlayer } from './SocialSetupVideoPlayer';
 import { getAdminAuthHeaders } from '../../utils/adminAuth';
@@ -81,17 +93,42 @@ export const SocialAutoScheduler: React.FC = () => {
   const at = (bn: string, en: string) => (adminLang === 'en' ? en : bn);
 
   const defaultSocialCfg: Record<SocialPlatform, SocialChannelConfig> = {
-    facebook: { enabled: true, accountName: 'BuyOne BD Page', pageOrChannelId: '', accessToken: '', webhookUrl: '', autoPostEnabled: true, intervalHours: 6, defaultHashtags: '#BuyOneBD #BangladeshShopping' },
-    instagram: { enabled: true, accountName: '@buyonebd.official', pageOrChannelId: '', accessToken: '', webhookUrl: '', autoPostEnabled: true, intervalHours: 8, defaultHashtags: '#BuyOneBD #BDStyle' },
+    facebook: {
+      enabled: true,
+      accountName: 'BuyOne BD (buyonebdscom)',
+      pageOrChannelId: 'https://www.facebook.com/buyonebdscom',
+      pageUrl: 'https://www.facebook.com/buyonebdscom',
+      accessToken: '',
+      verifyToken: 'buyonebd_messenger_verify_2026',
+      webhookUrl: '',
+      autoPostEnabled: true,
+      intervalHours: 4,
+      defaultHashtags: '#BuyOneBD #buyonebdscom #BangladeshShopping #CashOnDelivery'
+    },
+    instagram: { enabled: true, accountName: '@buyonebd.official', pageOrChannelId: '', accessToken: '', webhookUrl: '', autoPostEnabled: true, intervalHours: 6, defaultHashtags: '#BuyOneBD #BDStyle' },
     tiktok: { enabled: true, accountName: '@buyonebd', pageOrChannelId: '', accessToken: '', webhookUrl: '', autoPostEnabled: true, intervalHours: 8, defaultHashtags: '#BuyOneBD #TikTokBD' },
-    youtube: { enabled: true, accountName: 'BuyOne BD Shorts', pageOrChannelId: '', accessToken: '', webhookUrl: '', autoPostEnabled: false, intervalHours: 12, defaultHashtags: '#BuyOneBD #ShortsBD' },
+    youtube: { enabled: true, accountName: 'BuyOne BD Shorts', pageOrChannelId: '', accessToken: '', webhookUrl: '', autoPostEnabled: true, intervalHours: 12, defaultHashtags: '#BuyOneBD #ShortsBD' },
     telegram: { enabled: true, accountName: '@BuyOneBDDeals', pageOrChannelId: '', accessToken: '', webhookUrl: '', autoPostEnabled: true, intervalHours: 6, defaultHashtags: '#BuyOneBD #DealsBD #CashOnDelivery' }
   };
 
   const socialCfg: Record<SocialPlatform, SocialChannelConfig> = {
-    ...defaultSocialCfg,
-    ...(settings.socialAutoConfig || {})
+    facebook: {
+      ...defaultSocialCfg.facebook,
+      ...(settings.socialAutoConfig?.facebook || {}),
+      pageUrl: settings.socialAutoConfig?.facebook?.pageUrl || 'https://www.facebook.com/buyonebdscom',
+      pageOrChannelId: settings.socialAutoConfig?.facebook?.pageOrChannelId?.trim() || 'https://www.facebook.com/buyonebdscom'
+    },
+    instagram: { ...defaultSocialCfg.instagram, ...(settings.socialAutoConfig?.instagram || {}) },
+    tiktok: { ...defaultSocialCfg.tiktok, ...(settings.socialAutoConfig?.tiktok || {}) },
+    youtube: { ...defaultSocialCfg.youtube, ...(settings.socialAutoConfig?.youtube || {}) },
+    telegram: { ...defaultSocialCfg.telegram, ...(settings.socialAutoConfig?.telegram || {}) }
   };
+
+  const facebookPageUrl =
+    socialCfg.facebook?.pageUrl ||
+    (socialCfg.facebook?.pageOrChannelId?.includes('facebook.com')
+      ? socialCfg.facebook.pageOrChannelId
+      : 'https://www.facebook.com/buyonebdscom');
 
   const updateChannelCfg = (platform: SocialPlatform, patch: Partial<SocialChannelConfig>) => {
     updateSettings({
@@ -177,6 +214,89 @@ export const SocialAutoScheduler: React.FC = () => {
   const [isTriggeringN8n, setIsTriggeringN8n] = useState(false);
   const [n8nTestStatus, setN8nTestStatus] = useState<{ ok: boolean; msg: string } | null>(null);
   const [showN8nGuide, setShowN8nGuide] = useState(true);
+
+  // BD Google WhatsApp Lead Collector & Viral Customer/Messenger Broadcaster State
+  const [bdCustomers, setBdCustomers] = useState<MarketingLeadContact[]>([]);
+  const [bdGoogleLeads, setBdGoogleLeads] = useState<MarketingLeadContact[]>([]);
+  const [isLoadingLeads, setIsLoadingLeads] = useState(false);
+  const [googleSearchQuery, setGoogleSearchQuery] = useState('gadget electronics mobile accessories shop Dhaka Bangladesh WhatsApp');
+  const [googleCategory, setGoogleCategory] = useState('Gadgets & Electronics');
+  const [googleDistrict, setGoogleDistrict] = useState('Dhaka');
+  const [isCollectingGoogleLeads, setIsCollectingGoogleLeads] = useState(false);
+  const [lastGroundingSources, setLastGroundingSources] = useState<{ title: string; url: string }[]>([]);
+  const [manualImportText, setManualImportText] = useState('');
+  const [showImportBox, setShowImportBox] = useState(false);
+  const [isImportingLeads, setIsImportingLeads] = useState(false);
+  const [broadcastTargetGroup, setBroadcastTargetGroup] = useState<'all' | 'customers' | 'google_leads' | 'selected'>('all');
+  const [selectedLeadPhones, setSelectedLeadPhones] = useState<string[]>([]);
+  const [viralShareProductId, setViralShareProductId] = useState<string>('ALL_CATALOG');
+  const [viralCustomMsg, setViralCustomMsg] = useState<string>('');
+  const [isBroadcastingWa, setIsBroadcastingWa] = useState(false);
+  const [waDispatchQueue, setWaDispatchQueue] = useState<{
+    mode: string;
+    recipientCount: number;
+    cloudSentCount: number;
+    messageText: string;
+    fbPageUrl: string;
+    messengerShareUrl: string;
+    dispatchLinks: { name: string; phone: string; waNumber: string; kind: string; status: string; waUrl: string }[];
+  } | null>(null);
+
+  // Facebook Messenger Auto-Reply & Women's Niche Discovery State
+  const [messengerContacts, setMessengerContacts] = useState<MessengerContact[]>([]);
+  const [messengerMessages, setMessengerMessages] = useState<MessengerMessageEntry[]>([]);
+  const [messengerWebhookUrl, setMessengerWebhookUrl] = useState<string>('');
+  const [messengerPageTokenConfigured, setMessengerPageTokenConfigured] = useState(false);
+  const [isLoadingMessenger, setIsLoadingMessenger] = useState(false);
+  const [womenNicheQuery, setWomenNicheQuery] = useState('women fashion boutique skincare jewelry gift shop Bangladesh Facebook page WhatsApp');
+  const [womenNicheDistrict, setWomenNicheDistrict] = useState('Dhaka');
+  const [isDiscoveringWomenNiche, setIsDiscoveringWomenNiche] = useState(false);
+  const [womenNicheSources, setWomenNicheSources] = useState<{ title: string; url: string }[]>([]);
+  const [messengerCustomMsg, setMessengerCustomMsg] = useState('');
+  const [isBroadcastingMessenger, setIsBroadcastingMessenger] = useState(false);
+  const [messengerBroadcastResult, setMessengerBroadcastResult] = useState<{
+    subscriberCount: number;
+    sentCount: number;
+    failedCount: number;
+    pageTokenConfigured: boolean;
+    messageText: string;
+    messengerInboxUrl: string;
+  } | null>(null);
+
+  const loadBdAudience = useCallback(async () => {
+    setIsLoadingLeads(true);
+    try {
+      const res = await fetch('/api/marketing/bd-leads', { headers: getAdminAuthHeaders() });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok && data?.success) {
+        setBdCustomers(Array.isArray(data.customers) ? data.customers : []);
+        setBdGoogleLeads(Array.isArray(data.leads) ? data.leads : []);
+      }
+    } catch {} finally {
+      setIsLoadingLeads(false);
+    }
+  }, []);
+
+  const loadMessengerAudience = useCallback(async () => {
+    setIsLoadingMessenger(true);
+    try {
+      const res = await fetch('/api/facebook/messenger-audience', { headers: getAdminAuthHeaders() });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok && data?.success) {
+        setMessengerContacts(Array.isArray(data.contacts) ? data.contacts : []);
+        setMessengerMessages(Array.isArray(data.messages) ? data.messages : []);
+        if (data.webhookUrl) setMessengerWebhookUrl(data.webhookUrl);
+        setMessengerPageTokenConfigured(Boolean(data.pageTokenConfigured));
+      }
+    } catch {} finally {
+      setIsLoadingMessenger(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    loadBdAudience();
+    loadMessengerAudience();
+  }, [loadBdAudience, loadMessengerAudience]);
 
   const defaultN8nCfg = {
     enabled: true,
@@ -277,8 +397,14 @@ export const SocialAutoScheduler: React.FC = () => {
     }
   };
 
-  const handleRunViralAutopilotPost = async () => {
-    const targetIds = selectedProductIds.length > 0 ? selectedProductIds.slice(0, 3) : catalogPickerProducts[0] ? [catalogPickerProducts[0].id] : [];
+  const handleRunViralAutopilotPost = async (postAllCatalog = false) => {
+    const targetIds = postAllCatalog
+      ? catalogPickerProducts.map((p) => p.id)
+      : selectedProductIds.length > 0
+      ? selectedProductIds
+      : catalogPickerProducts[0]
+      ? [catalogPickerProducts[0].id]
+      : [];
     if (targetIds.length === 0) {
       addToast('warning', at('পণ্য নির্বাচন করুন', 'Select Product'), at('কমপক্ষে ১টি পণ্য সিলেক্ট করুন।', 'Select at least one product.'));
       return;
@@ -293,6 +419,7 @@ export const SocialAutoScheduler: React.FC = () => {
         headers: getAdminAuthHeaders(),
         body: JSON.stringify({
           productIds: targetIds,
+          allProducts: postAllCatalog,
           platforms: targetPlatforms,
           generateBanner: viralGenBanner,
           generateVideo: viralGenVideo,
@@ -314,8 +441,8 @@ export const SocialAutoScheduler: React.FC = () => {
       addToast(
         'success',
         at(
-          `AI ব্যানার + ভিডিও + হ্যাশট্যাগসহ ${data.createdCount || 0}টি ভাইরাল পোস্ট সম্পন্ন!`,
-          `Created ${data.createdCount || 0} Viral AI Posts (Banners + Videos + Hashtags)!`
+          `${data.productsProcessed || targetIds.length}টি পণ্যের Reels ভিডিও + ব্যানারসহ ${data.createdCount || 0}টি পোস্ট সম্পন্ন!`,
+          `Created ${data.createdCount || 0} Viral AI Posts & Reels across ${data.productsProcessed || targetIds.length} product(s)!`
         ),
         data?.n8nPushResult?.ok ? 'Synced & Pushed to n8n Workflow!' : targetPlatforms.map((p) => p.toUpperCase()).join(', ')
       );
@@ -323,6 +450,216 @@ export const SocialAutoScheduler: React.FC = () => {
       addToast('error', at('নেটওয়ার্ক ত্রুটি', 'Network Error'), '');
     } finally {
       setIsRunningViralStudio(false);
+    }
+  };
+
+  const handleCollectGoogleBdLeads = async () => {
+    if (!googleSearchQuery.trim()) return;
+    setIsCollectingGoogleLeads(true);
+    try {
+      const res = await fetch('/api/marketing/bd-leads/collect-google', {
+        method: 'POST',
+        headers: getAdminAuthHeaders(),
+        body: JSON.stringify({
+          query: googleSearchQuery.trim(),
+          category: googleCategory,
+          district: googleDistrict,
+          maxResults: 15
+        })
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data?.success) {
+        addToast('warning', at('Google লিড সার্চ', 'Google Lead Search'), data?.error || 'Could not collect leads');
+        return;
+      }
+      if (Array.isArray(data.leads)) setBdGoogleLeads(data.leads);
+      if (Array.isArray(data.groundingSources)) setLastGroundingSources(data.groundingSources);
+      addToast(
+        data.addedCount > 0 ? 'success' : 'info',
+        at(`Google থেকে ${data.addedCount || 0}টি নতুন নম্বর পাওয়া গেছে`, `Found ${data.addedCount || 0} new BD WhatsApp number(s) from Google`),
+        data.addedCount > 0
+          ? at('নিচের তালিকা থেকে ১-ক্লিকে WhatsApp পাঠান।', 'Ready for instant WhatsApp viral outreach below.')
+          : at('পাবলিক ফলাফলে নতুন কোনো বৈধ ০১... নম্বর পাওয়া যায়নি; অন্য কীওয়ার্ড বা জেলা চেষ্টা করুন।', 'No new public 01XXXXXXXXX numbers found in this query — try a different keyword or city.')
+      );
+    } catch {
+      addToast('error', at('নেটওয়ার্ক ত্রুটি', 'Network Error'), '');
+    } finally {
+      setIsCollectingGoogleLeads(false);
+    }
+  };
+
+  const handleImportManualBdLeads = async () => {
+    if (!manualImportText.trim()) return;
+    setIsImportingLeads(true);
+    try {
+      const res = await fetch('/api/marketing/bd-leads/import', {
+        method: 'POST',
+        headers: getAdminAuthHeaders(),
+        body: JSON.stringify({
+          rawText: manualImportText,
+          category: googleCategory,
+          district: googleDistrict,
+          sourceLabel: 'Public BD Directory Import'
+        })
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok && data?.success) {
+        if (Array.isArray(data.leads)) setBdGoogleLeads(data.leads);
+        setManualImportText('');
+        setShowImportBox(false);
+        addToast('success', at(`${data.addedCount || 0}টি বৈধ BD নম্বর যুক্ত হয়েছে`, `Imported ${data.addedCount || 0} valid BD numbers`), '');
+      } else {
+        addToast('error', at('ইমপোর্ট ব্যর্থ', 'Import Failed'), data?.error || '');
+      }
+    } catch {
+      addToast('error', at('নেটওয়ার্ক ত্রুটি', 'Network Error'), '');
+    } finally {
+      setIsImportingLeads(false);
+    }
+  };
+
+  const handleDeleteBdLead = async (id: string) => {
+    try {
+      const res = await fetch(`/api/marketing/bd-leads/${encodeURIComponent(id)}`, {
+        method: 'DELETE',
+        headers: getAdminAuthHeaders()
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok && Array.isArray(data.leads)) setBdGoogleLeads(data.leads);
+    } catch {}
+  };
+
+  const handleToggleLeadOptOut = async (id: string, optOut: boolean) => {
+    try {
+      const res = await fetch('/api/marketing/bd-leads/toggle-optout', {
+        method: 'POST',
+        headers: getAdminAuthHeaders(),
+        body: JSON.stringify({ id, optOut })
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok && Array.isArray(data.leads)) setBdGoogleLeads(data.leads);
+    } catch {}
+  };
+
+  const handleBroadcastViralWhatsApp = async () => {
+    setIsBroadcastingWa(true);
+    try {
+      const isAllCat = viralShareProductId === 'ALL_CATALOG';
+      const res = await fetch('/api/marketing/whatsapp/broadcast-viral', {
+        method: 'POST',
+        headers: getAdminAuthHeaders(),
+        body: JSON.stringify({
+          targetGroup: broadcastTargetGroup,
+          selectedPhones: selectedLeadPhones,
+          productId: isAllCat ? undefined : viralShareProductId,
+          allProducts: isAllCat,
+          customMessage: viralCustomMsg.trim() || undefined,
+          includeFacebookPage: true,
+          dispatchViaCloudApi: true
+        })
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data?.success) {
+        addToast('error', at('ব্রডকাস্ট ব্যর্থ', 'Broadcast Failed'), data?.error || '');
+        return;
+      }
+      setWaDispatchQueue({
+        mode: data.mode,
+        recipientCount: data.recipientCount || 0,
+        cloudSentCount: data.cloudSentCount || 0,
+        messageText: data.messageText || '',
+        fbPageUrl: data.fbPageUrl || facebookPageUrl,
+        messengerShareUrl: data.messengerShareUrl || 'https://m.me/buyonebdscom',
+        dispatchLinks: Array.isArray(data.dispatchLinks) ? data.dispatchLinks : []
+      });
+      addToast(
+        'success',
+        at(`${data.recipientCount || 0} জন গ্রাহক/লিডের জন্য ভাইরাল WhatsApp প্রস্তুত!`, `Prepared viral broadcast for ${data.recipientCount || 0} recipient(s)!`),
+        data.cloudSentCount > 0 ? `Cloud API Sent: ${data.cloudSentCount}` : at('নিচে ১-ক্লিক Send Queue থেকে পাঠান অথবা n8n ব্যবহার করুন।', 'Use the 1-Click Send Queue below or Cloud API/n8n.')
+      );
+      loadBdAudience();
+    } catch {
+      addToast('error', at('নেটওয়ার্ক ত্রুটি', 'Network Error'), '');
+    } finally {
+      setIsBroadcastingWa(false);
+    }
+  };
+
+  const handleDiscoverWomenNiche = async () => {
+    if (!womenNicheQuery.trim()) return;
+    setIsDiscoveringWomenNiche(true);
+    try {
+      const res = await fetch('/api/facebook/women-niche/discover', {
+        method: 'POST',
+        headers: getAdminAuthHeaders(),
+        body: JSON.stringify({
+          niche: womenNicheQuery.trim(),
+          district: womenNicheDistrict
+        })
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data?.success) {
+        addToast('warning', at('মহিলা বুটিক ও পেজ সার্চ', 'Women’s Niche Discovery'), data?.error || 'Could not run Google discovery');
+        return;
+      }
+      if (Array.isArray(data.leads)) setBdGoogleLeads(data.leads);
+      if (Array.isArray(data.contacts)) setMessengerContacts(data.contacts);
+      if (Array.isArray(data.groundingSources)) setWomenNicheSources(data.groundingSources);
+      addToast(
+        data.addedLeadsCount > 0 || data.addedPagesCount > 0 ? 'success' : 'info',
+        at(
+          `${data.addedPagesCount || 0}টি FB পেজ ও ${data.addedLeadsCount || 0}টি BD WhatsApp পাওয়া গেছে`,
+          `Found ${data.addedPagesCount || 0} public FB page(s) & ${data.addedLeadsCount || 0} BD number(s)`
+        ),
+        at('নিচের Messenger ও WhatsApp তালিকা আপডেট হয়েছে।', 'Updated Messenger Audience & BD Leads.')
+      );
+    } catch {
+      addToast('error', at('নেটওয়ার্ক ত্রুটি', 'Network Error'), '');
+    } finally {
+      setIsDiscoveringWomenNiche(false);
+    }
+  };
+
+  const handleBroadcastMessenger = async () => {
+    setIsBroadcastingMessenger(true);
+    try {
+      const isAllCat = viralShareProductId === 'ALL_CATALOG';
+      const res = await fetch('/api/facebook/messenger-broadcast', {
+        method: 'POST',
+        headers: getAdminAuthHeaders(),
+        body: JSON.stringify({
+          customMessage: messengerCustomMsg.trim() || undefined,
+          allProducts: isAllCat,
+          productId: isAllCat ? undefined : viralShareProductId
+        })
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data?.success) {
+        addToast('error', at('Messenger ব্রডকাস্ট ব্যর্থ', 'Messenger Broadcast Failed'), data?.error || '');
+        return;
+      }
+      setMessengerBroadcastResult({
+        subscriberCount: data.subscriberCount || 0,
+        sentCount: data.sentCount || 0,
+        failedCount: data.failedCount || 0,
+        pageTokenConfigured: Boolean(data.pageTokenConfigured),
+        messageText: data.messageText || '',
+        messengerInboxUrl: data.messengerInboxUrl || 'https://business.facebook.com/latest/inbox/messenger'
+      });
+      await loadMessengerAudience();
+      addToast(
+        'success',
+        data.sentCount > 0
+          ? at(`Messenger-এ ${data.sentCount} জনকে সব পণ্য পাঠানো হয়েছে!`, `Sent all catalog offers to ${data.sentCount} Messenger subscribers!`)
+          : at('Messenger অফার বার্তা প্রস্তুত!', 'Messenger Product Offer Prepared!'),
+        data.pageTokenConfigured
+          ? `Sent: ${data.sentCount}, Failed: ${data.failedCount}`
+          : at('Meta Page Token দিলে অটো Send হবে অথবা Inbox থেকে পাঠান।', 'Add Facebook Page Token for automated API delivery.')
+      );
+    } catch {
+      addToast('error', at('নেটওয়ার্ক ত্রুটি', 'Network Error'), '');
+    } finally {
+      setIsBroadcastingMessenger(false);
     }
   };
 
@@ -571,12 +908,24 @@ export const SocialAutoScheduler: React.FC = () => {
             <Share2 className="w-5 h-5 text-emerald-400" />
             <span>{at('অটো সোশ্যাল মিডিয়া শিডিউলার (FB, IG, TikTok, YouTube)', 'Social Auto-Scheduler (Facebook, IG, TikTok & YouTube)')}</span>
           </h3>
-          <p className="text-xs text-slate-400">
-            {at(
-              'ক্যাটালগের পণ্য থেকে স্বয়ংক্রিয়ভাবে টাইটেল, ক্যাপশন, হ্যাশট্যাগ ও লিংকসহ পোস্ট তৈরি করে FB, Instagram, TikTok ও YouTube-এ অটো-পাবলিশ করুন।',
-              'Automatically generate titles, captions, hashtags & direct product URLs from your catalog and schedule auto-posts across Facebook, Instagram, TikTok & YouTube.'
-            )}
-          </p>
+          <div className="flex flex-wrap items-center gap-2 mt-1">
+            <p className="text-xs text-slate-400">
+              {at(
+                'ক্যাটালগের সব পণ্য থেকে অটো Reels ভিডিও তৈরি করে FB পেজ, Instagram, TikTok, YouTube, Messenger ও WhatsApp-এ ভাইরাল মার্কেটিং করুন।',
+                'Auto-create Reels & banners for all catalog products, post to Facebook Page, IG, TikTok & YouTube, and share across Messenger & BD WhatsApp leads.'
+              )}
+            </p>
+            <a
+              href={safeHref(facebookPageUrl)}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-sky-500/15 border border-sky-500/40 text-sky-300 text-[11px] font-bold hover:bg-sky-500/25"
+            >
+              <Facebook className="w-3 h-3" />
+              <span>{facebookPageUrl.replace(/^https?:\/\/(www\.)?/, '')}</span>
+              <ExternalLink className="w-3 h-3" />
+            </a>
+          </div>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
@@ -790,14 +1139,45 @@ export const SocialAutoScheduler: React.FC = () => {
 
               <div className="space-y-2">
                 <div>
-                  <label className="block text-[10px] text-slate-400 mb-1">
-                    {pl.id === 'youtube' ? 'Channel ID' : pl.id === 'telegram' ? '@Channel Username or ID' : 'Page / Account ID'}
+                  <label className="block text-[10px] text-slate-400 mb-1 flex items-center justify-between gap-1">
+                    <span>
+                      {pl.id === 'facebook'
+                        ? 'Facebook Page URL / ID'
+                        : pl.id === 'youtube'
+                        ? 'Channel ID'
+                        : pl.id === 'telegram'
+                        ? '@Channel Username or ID'
+                        : 'Page / Account ID'}
+                    </span>
+                    {pl.id === 'facebook' && facebookPageUrl && (
+                      <a
+                        href={safeHref(facebookPageUrl)}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="text-sky-400 hover:underline inline-flex items-center gap-0.5 font-bold"
+                      >
+                        <span>Visit Page</span>
+                        <ExternalLink className="w-2.5 h-2.5" />
+                      </a>
+                    )}
                   </label>
                   <input
                     type="text"
                     value={cfg.pageOrChannelId}
-                    onChange={(e) => updateChannelCfg(pl.id, { pageOrChannelId: e.target.value })}
-                    placeholder={pl.id === 'telegram' ? '@BuyOneBDDeals' : `@buyonebd_${pl.id}`}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      updateChannelCfg(pl.id, {
+                        pageOrChannelId: val,
+                        ...(pl.id === 'facebook' && val.includes('facebook.com') ? { pageUrl: val } : {})
+                      });
+                    }}
+                    placeholder={
+                      pl.id === 'facebook'
+                        ? 'https://www.facebook.com/buyonebdscom'
+                        : pl.id === 'telegram'
+                        ? '@BuyOneBDDeals'
+                        : `@buyonebd_${pl.id}`
+                    }
                     className="w-full px-2.5 py-1.5 rounded-lg bg-slate-950 border border-slate-800 text-white font-mono text-[11px]"
                   />
                 </div>
@@ -823,6 +1203,18 @@ export const SocialAutoScheduler: React.FC = () => {
                     className="w-full px-2.5 py-1.5 rounded-lg bg-slate-950 border border-slate-800 text-slate-300 font-mono text-[11px]"
                   />
                 </div>
+                {pl.id === 'facebook' && (
+                  <div>
+                    <label className="block text-[10px] text-slate-400 mb-1">Messenger Webhook Verify Token</label>
+                    <input
+                      type="text"
+                      value={cfg.verifyToken || ''}
+                      onChange={(e) => updateChannelCfg('facebook', { verifyToken: e.target.value })}
+                      placeholder="buyonebd_messenger_verify_2026"
+                      className="w-full px-2.5 py-1.5 rounded-lg bg-slate-950 border border-slate-800 text-sky-300 font-mono text-[11px]"
+                    />
+                  </div>
+                )}
               </div>
 
               <div className="pt-2 border-t border-slate-800 space-y-2">
@@ -1305,22 +1697,38 @@ export const SocialAutoScheduler: React.FC = () => {
                 <span>{at('এখনই পাবলিশ/ডিসপ্যাচ', 'Dispatch Immediately')}</span>
               </label>
             </div>
-            <button
-              type="button"
-              disabled={isRunningViralStudio}
-              onClick={handleRunViralAutopilotPost}
-              className="w-full py-2.5 px-4 rounded-xl bg-gradient-to-r from-purple-600 via-pink-600 to-orange-500 hover:opacity-95 disabled:opacity-50 text-white font-black flex items-center justify-center gap-2 cursor-pointer shadow-lg"
-            >
-              <Sparkles className={`w-4 h-4 ${isRunningViralStudio ? 'animate-spin' : ''}`} />
-              <span>
-                {isRunningViralStudio
-                  ? at('AI ব্যানার, Reels ভিডিও ও ভাইরাল হ্যাশট্যাগ তৈরি হচ্ছে...', 'Generating Viral Banners, MP4 Reel Video & Auto-Posting...')
-                  : at(
-                      `১-ক্লিক ভাইরাল AI অটো-পোস্ট (ব্যানার + ভিডিও + হ্যাশট্যাগ — সব চ্যানেল)`,
-                      `1-Click Viral AI Autopilot (Generate Banners + MP4 Video + Hashtags & Post All)`
-                    )}
-              </span>
-            </button>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+              <button
+                type="button"
+                disabled={isRunningViralStudio}
+                onClick={() => handleRunViralAutopilotPost(false)}
+                className="w-full py-2.5 px-3 rounded-xl bg-gradient-to-r from-purple-600 via-pink-600 to-orange-500 hover:opacity-95 disabled:opacity-50 text-white font-black flex items-center justify-center gap-2 cursor-pointer shadow-lg text-[11px]"
+              >
+                <Sparkles className={`w-4 h-4 shrink-0 ${isRunningViralStudio ? 'animate-spin' : ''}`} />
+                <span>
+                  {isRunningViralStudio
+                    ? at('Reels ও ব্যানার তৈরি হচ্ছে...', 'Generating Reels & Posting...')
+                    : at(
+                        `সিলেক্টেড পণ্য (${selectedProductIds.length || 1}) ভাইরাল পোস্ট`,
+                        `Viral AI Post (${selectedProductIds.length || 1} Selected)`
+                      )}
+                </span>
+              </button>
+              <button
+                type="button"
+                disabled={isRunningViralStudio}
+                onClick={() => handleRunViralAutopilotPost(true)}
+                className="w-full py-2.5 px-3 rounded-xl bg-gradient-to-r from-emerald-600 to-sky-600 hover:opacity-95 disabled:opacity-50 text-white font-black flex items-center justify-center gap-2 cursor-pointer shadow-lg text-[11px]"
+              >
+                <Film className={`w-4 h-4 shrink-0 ${isRunningViralStudio ? 'animate-spin' : ''}`} />
+                <span>
+                  {at(
+                    `সব পণ্যের (${catalogPickerProducts.length}) অটো Reels + FB পেজ পোস্ট`,
+                    `Auto-Make Reels & Post ALL (${catalogPickerProducts.length}) Products`
+                  )}
+                </span>
+              </button>
+            </div>
           </div>
 
           {latestMediaKits.length > 0 && (
@@ -1520,6 +1928,711 @@ export const SocialAutoScheduler: React.FC = () => {
             <span>{editingPostId ? at('পরিবর্তন সেভ করুন', 'Save Post Changes') : at('শিডিউলে যোগ করুন', 'Add to Auto-Schedule Queue')}</span>
           </button>
         </form>
+      </div>
+
+      {/* 2B. Viral WhatsApp Customers, Messenger & Bangladesh Google Lead Marketing Hub */}
+      <div className="p-5 rounded-2xl bg-slate-900 border border-emerald-500/40 space-y-4 text-xs">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h4 className="font-black text-sm text-emerald-300 flex items-center gap-2">
+              <MessageCircle className="w-4 h-4 text-emerald-400" />
+              <span>
+                {at(
+                  'ভাইরাল WhatsApp কাস্টমার, Messenger ও বাংলাদেশ Google নম্বর মার্কেটিং সিস্টেম',
+                  'Viral WhatsApp Customers, Messenger & Bangladesh Google Lead Blaster'
+                )}
+              </span>
+            </h4>
+            <p className="text-[11px] text-slate-400 mt-0.5">
+              {at(
+                'Google সার্চ থেকে বাংলাদেশের পাবলিক বিজনেস WhatsApp নম্বর সংগ্রহ করুন এবং স্টোর কাস্টমার ও সব সোশ্যাল/মেসেঞ্জারে একসাথে ভাইরাল অফার ও Reels শেয়ার করুন।',
+                'Discover real public Bangladesh WhatsApp leads via Google Search grounding, manage existing store customers, and blast viral product + Reel offers across WhatsApp, Messenger & Facebook Page.'
+              )}
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2 text-[11px] font-bold">
+            <span className="px-2.5 py-1 rounded-lg bg-slate-950 border border-slate-800 text-sky-300">
+              <Users className="w-3.5 h-3.5 inline mr-1" />
+              {at(`স্টোর কাস্টমার: ${bdCustomers.length}`, `Store Customers: ${bdCustomers.length}`)}
+            </span>
+            <span className="px-2.5 py-1 rounded-lg bg-slate-950 border border-slate-800 text-emerald-300">
+              <Search className="w-3.5 h-3.5 inline mr-1" />
+              {at(`BD Google লিড: ${bdGoogleLeads.length}`, `BD Google Leads: ${bdGoogleLeads.length}`)}
+            </span>
+            <button
+              type="button"
+              onClick={loadBdAudience}
+              disabled={isLoadingLeads}
+              className="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 cursor-pointer flex items-center gap-1"
+            >
+              <RefreshCw className={`w-3 h-3 ${isLoadingLeads ? 'animate-spin' : ''}`} />
+              <span>{at('রিফ্রেশ', 'Refresh')}</span>
+            </button>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
+          {/* Left 6: BD Google WhatsApp Lead Collector & Audience List */}
+          <div className="lg:col-span-6 p-4 rounded-xl bg-slate-950 border border-slate-800 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <p className="font-black text-sky-300 text-xs flex items-center gap-1.5">
+                <Search className="w-3.5 h-3.5" />
+                <span>{at('Google সার্চ BD WhatsApp নম্বর কালেক্টর', 'Bangladesh Google Search WhatsApp Lead Collector')}</span>
+              </p>
+              <button
+                type="button"
+                onClick={() => setShowImportBox((v) => !v)}
+                className="text-[10px] font-bold text-amber-300 hover:underline flex items-center gap-1 cursor-pointer"
+              >
+                <Upload className="w-3 h-3" />
+                <span>{showImportBox ? at('লুকান', 'Hide Import') : at('বাল্ক নম্বর পেস্ট/ইমপোর্ট', 'Paste / Import Numbers')}</span>
+              </button>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+              <input
+                type="text"
+                value={googleSearchQuery}
+                onChange={(e) => setGoogleSearchQuery(e.target.value)}
+                placeholder={at('কীওয়ার্ড লিখুন (যেমন: gadget shop Dhaka)...', 'Keyword (e.g. gadget wholesaler Dhaka)')}
+                className="sm:col-span-2 px-2.5 py-2 rounded-lg bg-slate-900 border border-slate-800 text-white text-[11px]"
+              />
+              <select
+                value={googleDistrict}
+                onChange={(e) => setGoogleDistrict(e.target.value)}
+                className="px-2.5 py-2 rounded-lg bg-slate-900 border border-slate-800 text-emerald-300 font-bold text-[11px]"
+              >
+                {['Dhaka', 'Chattogram', 'Sylhet', 'Rajshahi', 'Khulna', 'Gazipur', 'Narayanganj', 'Cumilla', 'All Bangladesh'].map((d) => (
+                  <option key={d} value={d}>{d}</option>
+                ))}
+              </select>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-1.5 text-[10px]">
+              {[
+                { label: 'Gadget Shops BD', q: 'electronics gadget watch earbuds shop Bangladesh WhatsApp contact number', cat: 'Gadgets & Electronics' },
+                { label: 'Wholesale Buyers BD', q: 'wholesale retailer electronics mobile shop Bangladesh WhatsApp phone', cat: 'Wholesale Retailers' },
+                { label: 'Corporate Gift BD', q: 'corporate gift suppliers event agency Dhaka Bangladesh WhatsApp phone', cat: 'Corporate Buyers' },
+                { label: 'Fashion Boutiques BD', q: 'online fashion lifestyle boutique Bangladesh WhatsApp number', cat: 'Fashion & Lifestyle' }
+              ].map((preset) => (
+                <button
+                  key={preset.label}
+                  type="button"
+                  onClick={() => {
+                    setGoogleSearchQuery(preset.q);
+                    setGoogleCategory(preset.cat);
+                  }}
+                  className="px-2 py-1 rounded bg-slate-900 hover:bg-slate-800 border border-slate-800 text-slate-300 font-semibold cursor-pointer"
+                >
+                  {preset.label}
+                </button>
+              ))}
+            </div>
+
+            <button
+              type="button"
+              disabled={isCollectingGoogleLeads}
+              onClick={handleCollectGoogleBdLeads}
+              className="w-full py-2 px-3 rounded-xl bg-sky-600 hover:bg-sky-500 disabled:opacity-50 text-white font-black flex items-center justify-center gap-2 cursor-pointer"
+            >
+              <Search className={`w-3.5 h-3.5 ${isCollectingGoogleLeads ? 'animate-spin' : ''}`} />
+              <span>
+                {isCollectingGoogleLeads
+                  ? at('Google সার্চ থেকে নম্বর খোঁজা হচ্ছে...', 'Searching Google for Public BD Numbers...')
+                  : at('Google থেকে বাংলাদেশের WhatsApp নম্বর সংগ্রহ করুন', 'Collect Public BD WhatsApp Numbers from Google')}
+              </span>
+            </button>
+
+            {showImportBox && (
+              <div className="p-2.5 rounded-lg bg-slate-900 border border-slate-800 space-y-2">
+                <textarea
+                  rows={3}
+                  value={manualImportText}
+                  onChange={(e) => setManualImportText(e.target.value)}
+                  placeholder={at('প্রতি লাইনে নাম ও 01XXXXXXXXX নম্বর পেস্ট করুন (CSV/টেক্সট)...', 'Paste lines with Business Name and 01XXXXXXXXX phone numbers...')}
+                  className="w-full px-2.5 py-1.5 rounded-lg bg-slate-950 border border-slate-800 text-white font-mono text-[11px]"
+                />
+                <button
+                  type="button"
+                  disabled={isImportingLeads}
+                  onClick={handleImportManualBdLeads}
+                  className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-[11px] cursor-pointer"
+                >
+                  {isImportingLeads ? 'Importing...' : at('বৈধ 01... নম্বর যুক্ত করুন', 'Validate & Import BD Numbers')}
+                </button>
+              </div>
+            )}
+
+            {lastGroundingSources.length > 0 && (
+              <div className="p-2 rounded-lg bg-slate-900/70 border border-slate-800 space-y-1">
+                <p className="text-[10px] font-bold text-slate-400">{at('Google যাচাইকৃত সোর্স লিংক:', 'Verified Google Grounding Sources:')}</p>
+                <div className="flex flex-wrap gap-1.5">
+                  {lastGroundingSources.slice(0, 5).map((src, i) => (
+                    <a
+                      key={i}
+                      href={safeHref(src.url)}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-slate-950 border border-slate-800 text-sky-400 hover:underline text-[10px] max-w-[200px] truncate"
+                    >
+                      <ExternalLink className="w-2.5 h-2.5 shrink-0" />
+                      <span className="truncate">{src.title || src.url}</span>
+                    </a>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            <div className="max-h-56 overflow-y-auto rounded-lg border border-slate-800 bg-slate-900/60 divide-y divide-slate-800/70">
+              {bdCustomers.length === 0 && bdGoogleLeads.length === 0 ? (
+                <p className="p-4 text-center text-[11px] text-slate-400">
+                  {at(
+                    'এখনো কোনো কাস্টমার বা Google লিড নেই। উপরে সার্চ বাটনে ক্লিক করে বাংলাদেশের পাবলিক লিড খুঁজুন অথবা নম্বর পেস্ট করুন।',
+                    'No leads yet. Click Search Google above to collect real public BD business numbers or import numbers.'
+                  )}
+                </p>
+              ) : (
+                [...bdGoogleLeads, ...bdCustomers].map((contact) => {
+                  const checked = selectedLeadPhones.includes(contact.waNumber);
+                  return (
+                    <div key={contact.id} className={`px-3 py-2 flex items-center justify-between gap-2 ${contact.optOut ? 'opacity-45' : ''}`}>
+                      <label className="flex items-center gap-2 min-w-0 flex-1 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={checked}
+                          onChange={(e) => {
+                            if (e.target.checked) setSelectedLeadPhones((p) => [...p, contact.waNumber]);
+                            else setSelectedLeadPhones((p) => p.filter((x) => x !== contact.waNumber));
+                          }}
+                          className="w-3.5 h-3.5 accent-emerald-500 shrink-0"
+                        />
+                        <div className="min-w-0">
+                          <p className="font-bold text-white truncate text-[11px]">
+                            {contact.name}
+                            <span className={`ml-1.5 px-1.5 py-0.5 rounded text-[9px] font-black uppercase ${contact.kind === 'google_lead' ? 'bg-sky-500/20 text-sky-300' : contact.kind === 'directory' ? 'bg-purple-500/20 text-purple-300' : 'bg-emerald-500/20 text-emerald-300'}`}>
+                              {contact.kind === 'google_lead' ? 'GOOGLE' : contact.kind === 'directory' ? 'DIRECTORY' : 'CUSTOMER'}
+                            </span>
+                          </p>
+                          <p className="text-[10px] font-mono text-slate-400 flex flex-wrap items-center gap-2">
+                            <span className="text-emerald-400"><Phone className="w-2.5 h-2.5 inline mr-0.5" />{contact.phone}</span>
+                            {contact.district && <span>· {contact.district}</span>}
+                            {contact.sourceUrl && (
+                              <a href={safeHref(contact.sourceUrl)} target="_blank" rel="noopener noreferrer" className="text-sky-400 hover:underline">
+                                Source
+                              </a>
+                            )}
+                          </p>
+                        </div>
+                      </label>
+                      <div className="flex items-center gap-1 shrink-0">
+                        {!contact.optOut && (
+                          <a
+                            href={`https://wa.me/${contact.waNumber}?text=${encodeURIComponent(
+                              viralCustomMsg.trim() || `🔥 BuyOne BD সেরা অফার! অর্ডার করুন: ${window.location.origin} | আমাদের Facebook Page: ${facebookPageUrl}`
+                            )}`}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="px-2 py-1 rounded bg-emerald-600/25 hover:bg-emerald-600/40 text-emerald-300 font-bold text-[10px]"
+                            title="Message on WhatsApp"
+                          >
+                            WA
+                          </a>
+                        )}
+                        {contact.kind === 'google_lead' || contact.kind === 'directory' ? (
+                          <>
+                            <button
+                              type="button"
+                              onClick={() => handleToggleLeadOptOut(contact.id, !contact.optOut)}
+                              className="px-1.5 py-1 rounded bg-slate-800 hover:bg-slate-700 text-amber-300 text-[9px] font-bold cursor-pointer"
+                              title="Toggle Opt-Out"
+                            >
+                              {contact.optOut ? 'Resume' : 'Opt-Out'}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleDeleteBdLead(contact.id)}
+                              className="p-1 rounded bg-rose-950/60 hover:bg-rose-900 text-rose-300 cursor-pointer"
+                              title="Delete Lead"
+                            >
+                              <Trash2 className="w-3 h-3" />
+                            </button>
+                          </>
+                        ) : null}
+                      </div>
+                    </div>
+                  );
+                })
+              )}
+            </div>
+          </div>
+
+          {/* Right 6: 1-Click Viral WhatsApp, Messenger & All Social Distribution */}
+          <div className="lg:col-span-6 p-4 rounded-xl bg-slate-950 border border-slate-800 space-y-3">
+            <p className="font-black text-emerald-300 text-xs flex items-center gap-1.5">
+              <Send className="w-3.5 h-3.5" />
+              <span>{at('১-ক্লিক ভাইরাল WhatsApp, Messenger ও সব সোশ্যাল শেয়ার', '1-Click Viral Share: WhatsApp Customers, BD Leads, Messenger & Social')}</span>
+            </p>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+              <div>
+                <label className="block text-[10px] text-slate-400 mb-1">{at('পণ্য / ক্যাটালগ নির্বাচন', 'Viral Content Product')}</label>
+                <select
+                  value={viralShareProductId}
+                  onChange={(e) => setViralShareProductId(e.target.value)}
+                  className="w-full px-2.5 py-2 rounded-lg bg-slate-900 border border-slate-800 text-white font-bold text-[11px]"
+                >
+                  <option value="ALL_CATALOG">{at(`পুরো ক্যাটালগ (${catalogPickerProducts.length}টি পণ্য)`, `Entire Store Catalog (${catalogPickerProducts.length} Products)`)}</option>
+                  {catalogPickerProducts.map((p) => (
+                    <option key={p.id} value={p.id}>
+                      {at(p.titleBn, p.title)} — ৳{p.price}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className="block text-[10px] text-slate-400 mb-1">{at('অডিয়েন্স টার্গেট', 'Target Audience')}</label>
+                <select
+                  value={broadcastTargetGroup}
+                  onChange={(e) => setBroadcastTargetGroup(e.target.value as any)}
+                  className="w-full px-2.5 py-2 rounded-lg bg-slate-900 border border-slate-800 text-emerald-300 font-bold text-[11px]"
+                >
+                  <option value="all">{at(`সব কাস্টমার + BD Google লিড (${bdCustomers.length + bdGoogleLeads.filter((l) => !l.optOut).length})`, `All Customers + BD Google Leads (${bdCustomers.length + bdGoogleLeads.filter((l) => !l.optOut).length})`)}</option>
+                  <option value="customers">{at(`শুধু স্টোর কাস্টমার (${bdCustomers.length})`, `Store Customers Only (${bdCustomers.length})`)}</option>
+                  <option value="google_leads">{at(`শুধু Google BD লিড (${bdGoogleLeads.filter((l) => !l.optOut).length})`, `Google BD Leads Only (${bdGoogleLeads.filter((l) => !l.optOut).length})`)}</option>
+                  <option value="selected">{at(`সিলেক্ট করা (${selectedLeadPhones.length})`, `Checked Selection (${selectedLeadPhones.length})`)}</option>
+                </select>
+              </div>
+            </div>
+
+            <div>
+              <label className="block text-[10px] text-slate-400 mb-1">
+                {at('কাস্টম ভাইরাল মেসেজ (খালি রাখলে পণ্য, Reels ও Facebook পেজ লিংক অটো বসবে)', 'Custom Viral Message (Leave blank to auto-include Offer, Reels MP4 & Facebook Page)')}
+              </label>
+              <textarea
+                rows={3}
+                value={viralCustomMsg}
+                onChange={(e) => setViralCustomMsg(e.target.value)}
+                placeholder={at('অটো জেনারেটেড ভাইরাল মেসেজ ব্যবহার করতে ফাঁকা রাখুন...', 'Leave empty to auto-generate rich Bengali + English COD offer with Reels & FB Page link...')}
+                className="w-full px-2.5 py-2 rounded-lg bg-slate-900 border border-slate-800 text-white text-[11px]"
+              />
+            </div>
+
+            <button
+              type="button"
+              disabled={isBroadcastingWa}
+              onClick={handleBroadcastViralWhatsApp}
+              className="w-full py-2.5 px-3 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white font-black flex items-center justify-center gap-2 cursor-pointer shadow-lg"
+            >
+              <MessageCircle className={`w-4 h-4 ${isBroadcastingWa ? 'animate-pulse' : ''}`} />
+              <span>
+                {isBroadcastingWa
+                  ? at('WhatsApp ও সোশ্যাল মেসেজ প্রস্তুত হচ্ছে...', 'Preparing WhatsApp & Viral Broadcast...')
+                  : at('কাস্টমার ও BD লিডদের ভাইরাল WhatsApp মেসেজ পাঠান', 'Broadcast Viral Offer to WhatsApp Customers & BD Leads')}
+              </span>
+            </button>
+
+            {/* 1-Click Social & Messenger Viral Share Bar */}
+            <div className="p-2.5 rounded-lg bg-slate-900 border border-slate-800 space-y-2">
+              <p className="text-[10px] font-bold text-slate-300">{at('সব সোশ্যাল ও মেসেঞ্জারে ১-ক্লিক ভাইরাল শেয়ার:', '1-Click All Social & Messenger Viral Share:')}</p>
+              <div className="flex flex-wrap gap-1.5 text-[10px] font-bold">
+                <a
+                  href={`https://www.facebook.com/sharer/sharer.php?u=${encodeURIComponent(typeof window !== 'undefined' ? window.location.origin : 'https://buyonebd.com')}&quote=${encodeURIComponent(viralCustomMsg || `🔥 BuyOne BD সেরা অফার! ৬৪ জেলায় ক্যাশ অন ডেলিভারি। Page: ${facebookPageUrl}`)}`}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="px-2.5 py-1.5 rounded-lg bg-sky-600/20 border border-sky-500/40 text-sky-300 hover:bg-sky-600/30 inline-flex items-center gap-1"
+                >
+                  <Facebook className="w-3 h-3" />
+                  <span>Share Facebook</span>
+                </a>
+                <a
+                  href={safeHref(facebookPageUrl)}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="px-2.5 py-1.5 rounded-lg bg-blue-600/20 border border-blue-500/40 text-blue-300 hover:bg-blue-600/30 inline-flex items-center gap-1"
+                >
+                  <ExternalLink className="w-3 h-3" />
+                  <span>FB Page (buyonebdscom)</span>
+                </a>
+                <a
+                  href="https://m.me/buyonebdscom"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="px-2.5 py-1.5 rounded-lg bg-indigo-600/20 border border-indigo-500/40 text-indigo-300 hover:bg-indigo-600/30 inline-flex items-center gap-1"
+                >
+                  <MessageCircle className="w-3 h-3" />
+                  <span>Messenger Blast</span>
+                </a>
+                <a
+                  href={`https://t.me/share/url?url=${encodeURIComponent(typeof window !== 'undefined' ? window.location.origin : 'https://buyonebd.com')}&text=${encodeURIComponent(viralCustomMsg || `🔥 BuyOne BD Viral Catalog Deals! ${facebookPageUrl}`)}`}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="px-2.5 py-1.5 rounded-lg bg-cyan-600/20 border border-cyan-500/40 text-cyan-300 hover:bg-cyan-600/30 inline-flex items-center gap-1"
+                >
+                  <Send className="w-3 h-3" />
+                  <span>Telegram Share</span>
+                </a>
+                <button
+                  type="button"
+                  onClick={() =>
+                    handleCopyHelper(
+                      'viral-share-copy',
+                      waDispatchQueue?.messageText ||
+                        viralCustomMsg ||
+                        `🔥 BuyOne BD সেরা অফার! ৬৪ জেলায় ক্যাশ অন ডেলিভারি: ${typeof window !== 'undefined' ? window.location.origin : 'https://buyonebd.com'}\n📘 Facebook Page & Reels: ${facebookPageUrl}`,
+                      'Viral Copy + Links'
+                    )
+                  }
+                  className="px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-amber-300 inline-flex items-center gap-1 cursor-pointer"
+                >
+                  <Copy className="w-3 h-3" />
+                  <span>{at('ভাইরাল ক্যাপশন কপি', 'Copy Viral Message')}</span>
+                </button>
+              </div>
+            </div>
+
+            {waDispatchQueue && (
+              <div className="p-3 rounded-lg bg-slate-900 border border-emerald-500/35 space-y-2">
+                <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                  <span className="font-bold text-emerald-300">
+                    {waDispatchQueue.cloudSentCount > 0
+                      ? `Cloud API Sent: ${waDispatchQueue.cloudSentCount}/${waDispatchQueue.recipientCount}`
+                      : at(`১-ক্লিক WhatsApp কিউ প্রস্তুত (${waDispatchQueue.recipientCount} জন)`, `1-Click WhatsApp Queue Ready (${waDispatchQueue.recipientCount})`)}
+                  </span>
+                  <span className="text-[10px] font-mono text-slate-400 uppercase">{waDispatchQueue.mode}</span>
+                </div>
+                <div className="max-h-36 overflow-y-auto space-y-1">
+                  {waDispatchQueue.dispatchLinks.map((item, idx) => (
+                    <div key={`${item.waNumber}-${idx}`} className="flex items-center justify-between gap-2 px-2 py-1 rounded bg-slate-950 text-[10px]">
+                      <span className="text-slate-200 truncate">{item.name} ({item.phone})</span>
+                      <a
+                        href={item.waUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="px-2 py-0.5 rounded bg-emerald-600 hover:bg-emerald-500 text-white font-bold shrink-0"
+                      >
+                        {item.status === 'sent' ? 'Sent ✓' : at('WhatsApp পাঠান', 'Send WA')}
+                      </a>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+          </div>
+        </div>
+      </div>
+
+      {/* 2C. Facebook Page Messenger Auto-Reply & Public Women's Boutique Discovery + Broadcast */}
+      <div className="p-5 rounded-2xl bg-slate-900 border border-sky-500/40 space-y-4 text-xs">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h4 className="font-black text-sm text-sky-300 flex items-center gap-2">
+              <Facebook className="w-4 h-4 text-sky-400" />
+              <span>
+                {at(
+                  'Facebook Messenger ওয়েবসাইট অটো-রিপ্লাই ও মহিলা ফ্যাশন/বুটিক অডিয়েন্স হাব',
+                  'Facebook Page Messenger Auto-Reply & Women’s Boutique Audience Hub'
+                )}
+              </span>
+            </h4>
+            <p className="text-[11px] text-slate-400 mt-0.5">
+              {at(
+                'যেকেউ আপনার ওয়েবসাইট চ্যাট, WhatsApp বা Facebook Messenger-এ মেসেজ দিলে স্টোরের আসল দাম, COD তথ্য ও প্রোডাক্ট লিংকসহ সাথে সাথে অটো-রিপ্লাই যাবে।',
+                'Anyone messaging your Website Chat, WhatsApp, or Facebook Page Messenger receives instant live-catalog replies with prices, COD & product links.'
+              )}
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2 text-[11px] font-bold">
+            <span className="px-2.5 py-1 rounded-lg bg-slate-950 border border-slate-800 text-sky-300">
+              <Users className="w-3.5 h-3.5 inline mr-1" />
+              {at(`Messenger কন্টাক্ট: ${messengerContacts.length}`, `Messenger Audience: ${messengerContacts.length}`)}
+            </span>
+            <span className={`px-2.5 py-1 rounded-lg border ${messengerPageTokenConfigured ? 'bg-emerald-950/40 border-emerald-500/40 text-emerald-300' : 'bg-amber-950/40 border-amber-500/40 text-amber-300'}`}>
+              {messengerPageTokenConfigured ? at('Page Token সংযুক্ত', 'Page Token Active') : at('Inbox / Queue মোড', 'Inbox Queue Mode')}
+            </span>
+            <button
+              type="button"
+              onClick={loadMessengerAudience}
+              disabled={isLoadingMessenger}
+              className="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 cursor-pointer flex items-center gap-1"
+            >
+              <RefreshCw className={`w-3 h-3 ${isLoadingMessenger ? 'animate-spin' : ''}`} />
+              <span>{at('রিফ্রেশ', 'Refresh')}</span>
+            </button>
+          </div>
+        </div>
+
+        {/* Meta Compliance Clarity Note */}
+        <div className="p-3 rounded-xl bg-slate-950 border border-amber-500/30 text-[11px] text-slate-300 flex items-start gap-2">
+          <AlertCircle className="w-4 h-4 text-amber-300 shrink-0 mt-0.5" />
+          <p className="leading-relaxed">
+            {at(
+              'Meta নীতিমালা অনুযায়ী ব্যক্তিগত Facebook প্রোফাইল জেন্ডার অনুযায়ী স্ক্র্যাপ বা কোল্ড DM করা যায় না। এর পরিবর্তে সিস্টেমটি Google থেকে পাবলিক বাংলাদেশের মহিলা বুটিক/বিউটি/ফ্যাশন Facebook পেজ ও পাবলিক WhatsApp নম্বর সংগ্রহ করে এবং যারা আপনার buyonebdscom পেজে মেসেজ করে তাদের সবাইকে অটো-রিপ্লাই ও সব পণ্যের অফার পাঠায়।',
+              'Per Meta Platform Policy, private personal Facebook profiles cannot be scraped by gender or cold-DMed. Instead, this hub discovers public Bangladesh women’s boutique/beauty/fashion Facebook Pages & public WhatsApp contacts via Google, and auto-replies + broadcasts all catalog products to opted-in Messenger users who message buyonebdscom.'
+            )}
+          </p>
+        </div>
+
+        {/* Messenger Webhook Setup Row */}
+        <div className="p-3.5 rounded-xl bg-slate-950 border border-slate-800 grid grid-cols-1 md:grid-cols-12 gap-3 items-end">
+          <div className="md:col-span-6">
+            <label className="block text-[10px] text-slate-400 mb-1">
+              {at('Meta Developer Messenger Webhook URL (কপি করে Facebook App-এ বসান)', 'Meta App Messenger Webhook Callback URL')}
+            </label>
+            <div className="flex gap-1.5">
+              <input
+                type="text"
+                readOnly
+                value={messengerWebhookUrl || `${typeof window !== 'undefined' ? window.location.origin : ''}/api/facebook/messenger-webhook`}
+                className="w-full px-2.5 py-1.5 rounded-lg bg-slate-900 border border-slate-800 text-emerald-300 font-mono text-[11px]"
+              />
+              <button
+                type="button"
+                onClick={() =>
+                  handleCopyHelper(
+                    'fb-webhook',
+                    messengerWebhookUrl || `${typeof window !== 'undefined' ? window.location.origin : ''}/api/facebook/messenger-webhook`,
+                    'Messenger Webhook URL'
+                  )
+                }
+                className="px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-sky-300 font-bold shrink-0 cursor-pointer flex items-center gap-1"
+              >
+                <Copy className="w-3 h-3" />
+                <span>Copy</span>
+              </button>
+            </div>
+          </div>
+          <div className="md:col-span-4">
+            <label className="block text-[10px] text-slate-400 mb-1">Verify Token (Meta Webhook Verification)</label>
+            <input
+              type="text"
+              value={socialCfg.facebook.verifyToken || ''}
+              onChange={(e) => updateChannelCfg('facebook', { verifyToken: e.target.value })}
+              placeholder="buyonebd_messenger_verify_2026"
+              className="w-full px-2.5 py-1.5 rounded-lg bg-slate-900 border border-slate-800 text-sky-300 font-mono text-[11px]"
+            />
+          </div>
+          <div className="md:col-span-2">
+            <button
+              type="button"
+              onClick={() => saveSettingsChanges(at('সেভ হয়েছে!', 'Saved!'), at('Facebook Messenger টোকেন সেভ হয়েছে।', 'Facebook Messenger config saved.'))}
+              className="w-full py-1.5 px-3 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-bold cursor-pointer flex items-center justify-center gap-1"
+            >
+              <Save className="w-3.5 h-3.5" />
+              <span>{at('সেভ', 'Save')}</span>
+            </button>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
+          {/* Left 6: Public Women's Niche Facebook Page & BD Business Discovery */}
+          <div className="lg:col-span-6 p-4 rounded-xl bg-slate-950 border border-slate-800 space-y-3">
+            <p className="font-black text-pink-300 text-xs flex items-center gap-1.5">
+              <Search className="w-3.5 h-3.5" />
+              <span>{at('পাবলিক মহিলা ফ্যাশন/বুটিক FB পেজ ও বিডি কন্টাক্ট খুঁজুন', 'Discover Public Women’s Boutique FB Pages & BD Contacts')}</span>
+            </p>
+
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+              <input
+                type="text"
+                value={womenNicheQuery}
+                onChange={(e) => setWomenNicheQuery(e.target.value)}
+                placeholder="women fashion boutique Dhaka Facebook WhatsApp..."
+                className="sm:col-span-2 px-2.5 py-2 rounded-lg bg-slate-900 border border-slate-800 text-white text-[11px]"
+              />
+              <select
+                value={womenNicheDistrict}
+                onChange={(e) => setWomenNicheDistrict(e.target.value)}
+                className="px-2.5 py-2 rounded-lg bg-slate-900 border border-slate-800 text-pink-300 font-bold text-[11px]"
+              >
+                {['Dhaka', 'Chattogram', 'Sylhet', 'Rajshahi', 'Khulna', 'Gazipur', 'All Bangladesh'].map((d) => (
+                  <option key={d} value={d}>{d}</option>
+                ))}
+              </select>
+            </div>
+
+            <div className="flex flex-wrap gap-1.5 text-[10px]">
+              {[
+                { label: 'Women Boutique', q: 'women fashion boutique saree kurti Dhaka Bangladesh Facebook page WhatsApp' },
+                { label: 'Skincare & Beauty', q: 'skincare cosmetics beauty shop Bangladesh Facebook page WhatsApp number' },
+                { label: 'Jewelry & Bags', q: 'ladies bags jewelry accessories gift store Bangladesh Facebook page WhatsApp' },
+                { label: 'Ladies Wholesalers', q: 'ladies dress boutique wholesale Bangladesh Facebook WhatsApp' }
+              ].map((np) => (
+                <button
+                  key={np.label}
+                  type="button"
+                  onClick={() => setWomenNicheQuery(np.q)}
+                  className="px-2 py-1 rounded bg-slate-900 hover:bg-slate-800 border border-slate-800 text-slate-300 font-semibold cursor-pointer"
+                >
+                  {np.label}
+                </button>
+              ))}
+            </div>
+
+            <button
+              type="button"
+              disabled={isDiscoveringWomenNiche}
+              onClick={handleDiscoverWomenNiche}
+              className="w-full py-2 px-3 rounded-xl bg-pink-600 hover:bg-pink-500 disabled:opacity-50 text-white font-black flex items-center justify-center gap-2 cursor-pointer"
+            >
+              <Search className={`w-3.5 h-3.5 ${isDiscoveringWomenNiche ? 'animate-spin' : ''}`} />
+              <span>
+                {isDiscoveringWomenNiche
+                  ? at('Google-এ পাবলিক পেজ খোঁজা হচ্ছে...', 'Searching Public Boutiques on Google...')
+                  : at('Google থেকে মহিলা নিশ FB পেজ ও WhatsApp খুঁজুন', 'Discover Public Women’s Niche Pages & BD Leads')}
+              </span>
+            </button>
+
+            {womenNicheSources.length > 0 && (
+              <div className="p-2 rounded-lg bg-slate-900/70 border border-slate-800 space-y-1">
+                <p className="text-[10px] font-bold text-slate-400">{at('পাওয়া পাবলিক পেজ সোর্স:', 'Discovered Public Sources:')}</p>
+                <div className="flex flex-wrap gap-1.5">
+                  {womenNicheSources.slice(0, 6).map((s, idx) => (
+                    <a
+                      key={idx}
+                      href={safeHref(s.url)}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-slate-950 border border-slate-800 text-pink-300 hover:underline text-[10px] max-w-[210px] truncate"
+                    >
+                      <ExternalLink className="w-2.5 h-2.5 shrink-0" />
+                      <span className="truncate">{s.title || s.url}</span>
+                    </a>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            <div className="max-h-48 overflow-y-auto rounded-lg border border-slate-800 bg-slate-900/60 divide-y divide-slate-800/70">
+              {messengerContacts.length === 0 ? (
+                <p className="p-3 text-center text-[11px] text-slate-400">
+                  {at(
+                    'এখনো কোনো Messenger কন্টাক্ট বা ডিসকভার্ড FB পেজ নেই। কেউ পেজে মেসেজ দিলে বা উপরে সার্চ করলে এখানে দেখাবে।',
+                    'No Messenger subscribers or discovered public FB pages yet. Incoming Messenger chats & discovered pages appear here.'
+                  )}
+                </p>
+              ) : (
+                messengerContacts.slice(0, 20).map((mc) => (
+                  <div key={mc.id} className="px-3 py-2 flex items-center justify-between gap-2">
+                    <div className="min-w-0">
+                      <p className="font-bold text-white truncate text-[11px]">
+                        {mc.name}
+                        <span className="ml-1.5 px-1.5 py-0.5 rounded text-[9px] font-black uppercase bg-sky-500/20 text-sky-300">
+                          {mc.segment}
+                        </span>
+                      </p>
+                      <p className="text-[10px] text-slate-400 truncate">
+                        {mc.lastMessageText || mc.profileUrl || `PSID: ${mc.psid}`}
+                      </p>
+                    </div>
+                    {mc.profileUrl && (
+                      <a
+                        href={safeHref(mc.profileUrl)}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="px-2 py-1 rounded bg-sky-600/25 hover:bg-sky-600/40 text-sky-300 font-bold text-[10px] shrink-0"
+                      >
+                        FB Page
+                      </a>
+                    )}
+                  </div>
+                ))
+              )}
+            </div>
+          </div>
+
+          {/* Right 6: All-Catalog Messenger Broadcast & Recent Auto-Replies */}
+          <div className="lg:col-span-6 p-4 rounded-xl bg-slate-950 border border-slate-800 space-y-3">
+            <p className="font-black text-sky-300 text-xs flex items-center gap-1.5">
+              <Send className="w-3.5 h-3.5" />
+              <span>{at('Messenger সাবস্ক্রাইবারদের সব পণ্যের অফার অটো-সেন্ড ও লাইভ রিপ্লাই লগ', 'Auto-Send All Products to Messenger Subscribers & Reply History')}</span>
+            </p>
+
+            <textarea
+              rows={3}
+              value={messengerCustomMsg}
+              onChange={(e) => setMessengerCustomMsg(e.target.value)}
+              placeholder={at(
+                'খালি রাখলে স্টোরের সব অ্যাক্টিভ পণ্যের নাম, দাম (৳), ডিরেক্ট লিংক ও buyonebdscom পেজসহ মেসেজ অটো তৈরি হবে...',
+                'Leave blank to auto-build bilingual offer listing all active catalog products, ৳ prices, direct links & buyonebdscom page...'
+              )}
+              className="w-full px-2.5 py-2 rounded-lg bg-slate-900 border border-slate-800 text-white text-[11px]"
+            />
+
+            <div className="flex flex-wrap gap-2">
+              <button
+                type="button"
+                disabled={isBroadcastingMessenger}
+                onClick={handleBroadcastMessenger}
+                className="flex-1 py-2.5 px-3 rounded-xl bg-sky-600 hover:bg-sky-500 disabled:opacity-50 text-white font-black flex items-center justify-center gap-2 cursor-pointer"
+              >
+                <Send className={`w-3.5 h-3.5 ${isBroadcastingMessenger ? 'animate-pulse' : ''}`} />
+                <span>
+                  {isBroadcastingMessenger
+                    ? at('Messenger-এ পাঠানো হচ্ছে...', 'Sending to Messenger...')
+                    : at('Messenger কন্টাক্টদের সব পণ্য অটো পাঠান', 'Auto-Send All Catalog Products via Messenger')}
+                </span>
+              </button>
+              <a
+                href="https://business.facebook.com/latest/inbox/messenger"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="py-2.5 px-3 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-sky-300 font-bold inline-flex items-center gap-1.5"
+              >
+                <ExternalLink className="w-3.5 h-3.5" />
+                <span>Business Inbox</span>
+              </a>
+            </div>
+
+            {messengerBroadcastResult && (
+              <div className="p-2.5 rounded-lg bg-slate-900 border border-sky-500/35 space-y-1.5 text-[11px]">
+                <div className="flex items-center justify-between font-bold text-sky-300">
+                  <span>
+                    Subscribers: {messengerBroadcastResult.subscriberCount} · Sent: {messengerBroadcastResult.sentCount}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => handleCopyHelper('msg-bcast', messengerBroadcastResult.messageText, 'Messenger Offer Copy')}
+                    className="px-2 py-0.5 rounded bg-slate-800 text-amber-300 text-[10px] cursor-pointer"
+                  >
+                    Copy Text
+                  </button>
+                </div>
+                <pre className="whitespace-pre-wrap text-[10px] text-slate-300 font-sans max-h-24 overflow-y-auto">
+                  {messengerBroadcastResult.messageText}
+                </pre>
+              </div>
+            )}
+
+            <div className="space-y-1.5">
+              <p className="text-[10px] font-bold text-slate-400">
+                {at('সাম্প্রতিক ইনকামিং মেসেঞ্জার ও অটো-রিপ্লাই লগ:', 'Recent Messenger Conversations & Instant Website Auto-Replies:')}
+              </p>
+              <div className="max-h-40 overflow-y-auto rounded-lg border border-slate-800 bg-slate-900/60 divide-y divide-slate-800/70">
+                {messengerMessages.length === 0 ? (
+                  <p className="p-3 text-center text-[11px] text-slate-500">
+                    {at('এখনো কোনো মেসেঞ্জার চ্যাট আসেনি।', 'No Messenger webhook interactions logged yet.')}
+                  </p>
+                ) : (
+                  messengerMessages
+                    .slice()
+                    .reverse()
+                    .slice(0, 12)
+                    .map((mm) => (
+                      <div key={mm.id} className="px-3 py-1.5 text-[10px] space-y-0.5">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className={`font-bold ${mm.direction === 'inbound' ? 'text-amber-300' : 'text-emerald-300'}`}>
+                            {mm.direction === 'inbound' ? `← ${mm.senderName || mm.psid}` : `→ Website Auto-Reply (${mm.status})`}
+                          </span>
+                          <span className="font-mono text-slate-500">{new Date(mm.timestamp).toLocaleTimeString()}</span>
+                        </div>
+                        <p className="text-slate-300 line-clamp-2 whitespace-pre-line">{mm.text}</p>
+                      </div>
+                    ))
+                )}
+              </div>
+            </div>
+          </div>
+        </div>
       </div>
 
       {/* 3. Scheduled Queue & Published History with Bulk Selection */}

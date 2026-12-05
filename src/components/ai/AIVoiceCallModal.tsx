@@ -19,7 +19,12 @@ import {
 } from 'lucide-react';
 import { useStore } from '../../context/StoreContext';
 import { audioEngine } from '../../utils/soundEffects';
-import { speakClearText, stopAllVoicePlayback, unlockVoiceAudio } from '../../utils/voiceAudio';
+import {
+  preloadStudioTts,
+  speakClearText,
+  stopAllVoicePlayback,
+  unlockVoiceAudio
+} from '../../utils/voiceAudio';
 import confetti from 'canvas-confetti';
 
 export const AIVoiceCallModal: React.FC = () => {
@@ -56,12 +61,16 @@ export const AIVoiceCallModal: React.FC = () => {
 
   const timerRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const browserTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
-  const synthRef = useRef<SpeechSynthesisUtterance | null>(null);
-  const preloadedAudioRef = useRef<HTMLAudioElement | null>(null);
-  const audioRef = useRef<HTMLAudioElement | null>(null);
   const lastSpokenTranscriptIdxRef = useRef<number>(-1);
   const recognitionRef = useRef<any>(null);
   const hasSubmittedDecisionRef = useRef(false);
+
+  const preferredVoiceName =
+    settings.aiCallSettings.voiceName ||
+    (settings.aiCallSettings.agentGender === 'male' ? 'Puck' : 'Kore');
+  const preferredVoiceStyle =
+    settings.aiCallSettings.humanTone ||
+    'A warm, smiling, compassionate 25-year-old Bangladeshi woman in Dhaka on a friendly customer care call with natural gentle pauses and authentic vocal warmth.';
 
   const isBackendBrowserCall = !!activeBrowserCall && activeBrowserCall.status !== 'ended';
   const linkedBrowserOrder = activeBrowserCall?.orderId
@@ -75,14 +84,6 @@ export const AIVoiceCallModal: React.FC = () => {
     try {
       audioEngine.stopPhoneRingtone();
       stopAllVoicePlayback();
-      if (audioRef.current) {
-        audioRef.current.pause();
-        audioRef.current = null;
-      }
-      if (preloadedAudioRef.current) {
-        preloadedAudioRef.current.pause();
-        preloadedAudioRef.current = null;
-      }
     } catch {
       // ignore
     }
@@ -174,44 +175,34 @@ export const AIVoiceCallModal: React.FC = () => {
     };
   };
 
-  // Pre-fetch TTS audio during AI order call ringing
+  // Pre-fetch natural Gemini human voice WAV into client cache during call ringing
   useEffect(() => {
     if (isCallRinging && activeCallOrder) {
       const scripts = buildGreetingScripts();
-      const textToPreload = lang === 'bn' ? scripts.bn : scripts.en;
+      const targetLang: 'bn' | 'en' = lang === 'en' ? 'en' : 'bn';
+      const textToPreload = targetLang === 'bn' ? scripts.bn : scripts.en;
 
-      const controller = new AbortController();
-      fetch('/api/tts', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          text: textToPreload,
-          voice: settings.aiCallSettings.voiceName || 'Kore',
-          style: settings.aiCallSettings.humanTone
-        }),
-        signal: controller.signal
-      })
-        .then(async (res) => {
-          if (!res.ok) return null;
-          const text = await res.text();
-          try {
-            return JSON.parse(text);
-          } catch {
-            return null;
-          }
-        })
-        .then((data) => {
-          if (data?.audioUrl) {
-            const audio = new Audio(data.audioUrl);
-            audio.preload = 'auto';
-            preloadedAudioRef.current = audio;
-          }
-        })
-        .catch(() => {});
+      preloadStudioTts(textToPreload, {
+        voice: preferredVoiceName,
+        style: preferredVoiceStyle,
+        lang: targetLang
+      });
 
-      return () => controller.abort();
+      const confirmPreload =
+        targetLang === 'bn'
+          ? activeCallOrder.id?.startsWith('SUP-')
+            ? 'অসংখ্য ধন্যবাদ! আমাদের সাথে থাকার জন্য ধন্যবাদ, ভালো থাকবেন।'
+            : 'অসংখ্য ধন্যবাদ! আপনার অর্ডারটি সফলভাবে নিশ্চিত হয়েছে। খুব দ্রুত পার্সেলটি পাঠিয়ে দেওয়া হবে।'
+          : activeCallOrder.id?.startsWith('SUP-')
+          ? 'Thank you for contacting BuyOne BD support. Have a wonderful day!'
+          : 'Thank you! Your order is confirmed and will be dispatched shortly.';
+      preloadStudioTts(confirmPreload, {
+        voice: preferredVoiceName,
+        style: preferredVoiceStyle,
+        lang: targetLang
+      });
     }
-  }, [isCallRinging, activeCallOrder, lang]);
+  }, [isCallRinging, activeCallOrder?.id, lang, preferredVoiceName]);
 
   // AI order call active flow — immediately enable keypad ('confirming') on connect so [1] Confirm always responds
   useEffect(() => {
@@ -235,7 +226,7 @@ export const AIVoiceCallModal: React.FC = () => {
         }
       ]);
 
-      // Start AI voice immediately upon call connection
+      // Start warm human AI voice immediately upon call connection
       speakText(lang === 'bn' ? scripts.bn : scripts.en);
 
       return () => {
@@ -246,91 +237,49 @@ export const AIVoiceCallModal: React.FC = () => {
     hasSubmittedDecisionRef.current = false;
   }, [isCallActive, activeCallOrder?.id, isBackendBrowserCall]);
 
-  const speakText = async (text: string) => {
+  const speakText = async (text: string): Promise<void> => {
     if (!isSpeakerOn || !text.trim()) return;
     setAiSpeaking(true);
-
-    if (audioRef.current) {
-      audioRef.current.pause();
-      audioRef.current = null;
-    }
-    if ('speechSynthesis' in window) {
-      window.speechSynthesis.cancel();
-    }
-
-    if (preloadedAudioRef.current) {
-      const pAudio = preloadedAudioRef.current;
-      preloadedAudioRef.current = null;
-      audioRef.current = pAudio;
-      pAudio.currentTime = 0;
-      pAudio.onplay = () => setAiSpeaking(true);
-      pAudio.onended = () => setAiSpeaking(false);
-      pAudio.onerror = () => fallbackSpeechSynthesis(text);
-      try {
-        await pAudio.play();
-        return;
-      } catch {
-        // Fallback below immediately
-      }
-    }
-
     try {
       await speakClearText(text, {
-        voice: settings.aiCallSettings.voiceName || 'Kore',
-        style:
-          settings.aiCallSettings.humanTone ||
-          'A warm, natural, sweet native Bangladeshi Bengali female customer care officer in Dhaka.',
-        speed: settings.aiCallSettings.voiceSpeed || 1,
+        voice: preferredVoiceName,
+        style: preferredVoiceStyle,
+        speed: settings.aiCallSettings.voiceSpeed || 0.98,
         lang: lang === 'en' ? 'en' : 'bn',
         preferStudioTts: true,
-        fastStartMs: 750,
+        fastStartMs: 12000,
         onStart: () => setAiSpeaking(true),
         onEnd: () => setAiSpeaking(false)
       });
-      return;
     } catch {
-      // Fallback below
+      setAiSpeaking(false);
     }
-
-    fallbackSpeechSynthesis(text);
   };
 
-  const fallbackSpeechSynthesis = (text: string) => {
-    if (!('speechSynthesis' in window)) {
-      setAiSpeaking(false);
-      return;
-    }
+  const askAndSpeakAiBrowserReply = async (customerText: string) => {
+    if (!activeBrowserCall || webrtcAudioStatus === 'live_audio') return;
     try {
-      window.speechSynthesis.cancel();
-      const naturalPacedText = text.replace(/(\d+)/g, ' $1 ').replace(/([,।!?])/g, '$1 ');
-      const utterance = new SpeechSynthesisUtterance(naturalPacedText);
-      utterance.rate = settings.aiCallSettings.voiceSpeed ? Math.min(0.95, settings.aiCallSettings.voiceSpeed) : 0.92;
-      utterance.pitch = settings.aiCallSettings.agentGender === 'female' ? 1.05 : 0.95;
-
-      const voices = window.speechSynthesis.getVoices();
-      const humanVoice =
-        voices.find(
-          (v) =>
-            v.name.includes('Bangla') ||
-            v.name.includes('Bengali') ||
-            v.lang.includes('bn') ||
-            v.name.includes('Natural') ||
-            v.name.includes('Google')
-        ) || voices[0];
-
-      if (humanVoice) utterance.voice = humanVoice;
-      utterance.onstart = () => setAiSpeaking(true);
-      utterance.onend = () => setAiSpeaking(false);
-      utterance.onerror = () => setAiSpeaking(false);
-
-      synthRef.current = utterance;
-      window.speechSynthesis.speak(utterance);
+      const resp = await fetch('/api/chat', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          message: customerText,
+          lang: lang === 'en' ? 'en' : 'bn',
+          keywordRules: settings.aiKeywordRules || []
+        })
+      });
+      const data = await resp.json().catch(() => null);
+      const reply = String(data?.reply || '').trim();
+      if (reply && activeBrowserCall) {
+        appendBrowserCallMessage(activeBrowserCall.id, 'ai', reply, reply);
+      }
     } catch {
-      setAiSpeaking(false);
+      // ignore conversational error gracefully
     }
   };
 
   const handleToggleVoiceMic = () => {
+    unlockVoiceAudio();
     const SpeechRec = (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
     if (!SpeechRec || !activeBrowserCall) return;
 
@@ -353,6 +302,7 @@ export const AIVoiceCallModal: React.FC = () => {
         const spoken = event.results?.[0]?.[0]?.transcript;
         if (spoken && activeBrowserCall) {
           appendBrowserCallMessage(activeBrowserCall.id, 'customer', spoken, spoken);
+          askAndSpeakAiBrowserReply(spoken);
         }
       };
 
@@ -365,15 +315,18 @@ export const AIVoiceCallModal: React.FC = () => {
 
   const handleSendBrowserTalk = (e?: React.FormEvent) => {
     if (e) e.preventDefault();
+    unlockVoiceAudio();
     const text = liveTalkInput.trim();
     if (!text || !activeBrowserCall) return;
     setLiveTalkInput('');
     appendBrowserCallMessage(activeBrowserCall.id, 'customer', text, text);
+    askAndSpeakAiBrowserReply(text);
   };
 
-  const handleKeyPress = (digit: string) => {
+  const handleKeyPress = async (digit: string) => {
     if (hasSubmittedDecisionRef.current) return;
     hasSubmittedDecisionRef.current = true;
+    unlockVoiceAudio();
     audioEngine.playDtmfTone(digit);
 
     if (digit === '1') {
@@ -385,8 +338,6 @@ export const AIVoiceCallModal: React.FC = () => {
       const confMsgEn = isSupportCall
         ? 'Thank you for contacting BuyOne BD support. Have a wonderful day!'
         : 'Thank you! Your order is confirmed and will be dispatched shortly.';
-
-      speakText(lang === 'bn' ? confMsgBn : confMsgEn);
 
       const updatedTranscript = [
         ...transcript,
@@ -408,17 +359,17 @@ export const AIVoiceCallModal: React.FC = () => {
       confetti({ particleCount: 70, spread: 60, origin: { y: 0.6 } });
       audioEngine.playSuccessChime();
 
-      setTimeout(() => {
-        stopAllAudio();
-        finishAICall(true, updatedTranscript);
-      }, 1300);
+      await Promise.race([
+        speakText(lang === 'bn' ? confMsgBn : confMsgEn),
+        new Promise((r) => setTimeout(r, 4500))
+      ]);
+      stopAllAudio();
+      finishAICall(true, updatedTranscript);
     } else if (digit === '2') {
       setCallPhase('finished_cancelled');
       const timeStr = formatDuration(callDuration);
       const cancelMsgBn = 'আপনার অনুরোধ অনুযায়ী কল/অর্ডার বাতিল করা হলো। ধন্যবাদ।';
       const cancelMsgEn = 'As requested, cancelled. Contact our hotline anytime for help.';
-
-      speakText(lang === 'bn' ? cancelMsgBn : cancelMsgEn);
 
       const updatedTranscript = [
         ...transcript,
@@ -437,10 +388,12 @@ export const AIVoiceCallModal: React.FC = () => {
       ];
       setTranscript(updatedTranscript);
 
-      setTimeout(() => {
-        stopAllAudio();
-        finishAICall(false, updatedTranscript);
-      }, 1300);
+      await Promise.race([
+        speakText(lang === 'bn' ? cancelMsgBn : cancelMsgEn),
+        new Promise((r) => setTimeout(r, 4000))
+      ]);
+      stopAllAudio();
+      finishAICall(false, updatedTranscript);
     }
   };
 
@@ -794,7 +747,12 @@ export const AIVoiceCallModal: React.FC = () => {
 
                 <button
                   type="button"
-                  onClick={() => setIsSpeakerOn(!isSpeakerOn)}
+                  onClick={() => {
+                    const next = !isSpeakerOn;
+                    setIsSpeakerOn(next);
+                    if (!next) stopAllAudio();
+                    else unlockVoiceAudio();
+                  }}
                   className={`p-3 rounded-full transition-all cursor-pointer ${
                     isSpeakerOn ? 'bg-teal-500/20 text-teal-400 border border-teal-500/40' : 'bg-slate-800 text-slate-400'
                   }`}
@@ -883,7 +841,12 @@ export const AIVoiceCallModal: React.FC = () => {
                 </button>
 
                 <button
-                  onClick={() => setIsSpeakerOn(!isSpeakerOn)}
+                  onClick={() => {
+                    const next = !isSpeakerOn;
+                    setIsSpeakerOn(next);
+                    if (!next) stopAllAudio();
+                    else unlockVoiceAudio();
+                  }}
                   className={`p-3 rounded-full transition-all cursor-pointer ${
                     isSpeakerOn ? 'bg-teal-500/20 text-teal-400 border border-teal-500/40' : 'bg-slate-800 text-slate-400'
                   }`}

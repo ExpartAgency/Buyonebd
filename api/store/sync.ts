@@ -31,6 +31,9 @@ export default async function handler(req: any, res: any) {
     customerAccounts: _customerAccounts,
     walletTopUps: _walletTopUps,
     abandonedCarts: _abandonedCarts,
+    marketingLeads: _marketingLeads,
+    messengerContacts: _messengerContacts,
+    messengerMessages: _messengerMessages,
     ...publicCore
   } = redacted || {};
 

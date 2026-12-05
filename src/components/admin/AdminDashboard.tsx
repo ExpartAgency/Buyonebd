@@ -138,6 +138,7 @@ import { AffiliateAdminView } from './AffiliateAdminView';
 import { SocialAutoScheduler } from './SocialAutoScheduler';
 import { AITeamWorkspace } from './AITeamWorkspace';
 import { getAdminAuthHeaders } from '../../utils/adminAuth';
+import { speakClearText, stopAllVoicePlayback, unlockVoiceAudio } from '../../utils/voiceAudio';
 
 const parseJsonSafe = async (res: Response): Promise<any> => {
   const txt = await res.text();
@@ -1521,14 +1522,16 @@ export const AdminDashboard: React.FC = () => {
   };
 
   const speakVoiceLine = (text: string) => {
-    if (!isVoiceSpeakerOn || typeof window === 'undefined' || !('speechSynthesis' in window)) return;
-    try {
-      window.speechSynthesis.cancel();
-      const utter = new SpeechSynthesisUtterance(text);
-      utter.lang = /[\u0980-\u09FF]/.test(text) ? 'bn-BD' : 'en-US';
-      utter.rate = 0.98;
-      window.speechSynthesis.speak(utter);
-    } catch {}
+    if (!isVoiceSpeakerOn || !text.trim()) return;
+    unlockVoiceAudio();
+    speakClearText(text, {
+      voice: settings.aiCallSettings?.voiceName || (settings.aiCallSettings?.agentGender === 'male' ? 'Puck' : 'Kore'),
+      style: settings.aiCallSettings?.humanTone,
+      speed: settings.aiCallSettings?.voiceSpeed || 0.98,
+      lang: /[\u0980-\u09FF]/.test(text) ? 'bn' : 'en',
+      preferStudioTts: true,
+      fastStartMs: 12000
+    }).catch(() => {});
   };
 
   const sendAssistantVoiceSpeech = (callId: string, text: string) => {
@@ -11025,27 +11028,111 @@ export const AdminDashboard: React.FC = () => {
                   <div className="flex items-center justify-between">
                     <h4 className="font-bold text-white text-sm flex items-center gap-2">
                       <PhoneCall className="w-4 h-4 text-teal-400" />
-                      <span>Bangladeshi Female Voice Confirmation</span>
+                      <span>Human Neural Voice Confirmation & Call Persona</span>
                     </h4>
                     <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/20 text-emerald-400">
-                      Neural / Web Speech Free
+                      Gemini 3.8 Human Voice
                     </span>
                   </div>
 
                   <p className="text-xs text-slate-400">
-                    {at('অর্ডার হওয়ার সাথে সাথে কাস্টমারকে ফোন করে অর্ডার কনফার্ম করে এমন প্রাকৃতিক বাংলা ভয়েস। নিচের বাটনে ক্লিক করে লাইভ ভয়েস টেস্ট শুনুন:', 'Live Bengali confirmation voice sample (automatically falls back to browser speech synthesis so it always works).')}
+                    {at(
+                      'অর্ডার কনফার্মেশন ও সাপোর্ট কলে রোবোটিক নয়, মানুষের মতো স্বাভাবিক হাস্যোজ্জ্বল বাংলা কণ্ঠ ব্যবহার হয়। পছন্দমতো কণ্ঠস্বর ও গতি সেট করুন:',
+                      'Uses warm human Gemini 3.8 Neural Voice Design with conversational Dhaka intonation (zero robotic pacing).'
+                    )}
                   </p>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs">
+                    <div>
+                      <label className="block text-[11px] font-bold text-slate-300 mb-1">
+                        {at('ভয়েস পার্সোনা (মানুষের কণ্ঠ)', 'Human Voice Persona')}
+                      </label>
+                      <select
+                        value={settings.aiCallSettings?.voiceName || 'Kore'}
+                        onChange={(e) => {
+                          const v = e.target.value;
+                          const isMale = v === 'Puck' || v === 'Charon' || v === 'Fenrir';
+                          updateSettings(
+                            {
+                              aiCallSettings: {
+                                ...settings.aiCallSettings,
+                                voiceName: v,
+                                agentGender: isMale ? 'male' : 'female'
+                              }
+                            },
+                            { commit: true }
+                          );
+                        }}
+                        className="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-800 text-white font-semibold"
+                      >
+                        <option value="Kore">Kore — সুমনা (Soft, Warm BD Female)</option>
+                        <option value="Aoede">Aoede — নুসরাত (Expressive Caring Female)</option>
+                        <option value="Zephyr">Zephyr — তানিশা (Bright Friendly Female)</option>
+                        <option value="Puck">Puck — তানভীর (Warm Friendly Male)</option>
+                        <option value="Charon">Charon — আরিফ (Calm Professional Male)</option>
+                      </select>
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-bold text-slate-300 mb-1 flex items-center justify-between">
+                        <span>{at('কথার গতি (Speed)', 'Voice Speed')}</span>
+                        <span className="font-mono text-emerald-400">{(settings.aiCallSettings?.voiceSpeed || 0.98).toFixed(2)}x</span>
+                      </label>
+                      <input
+                        type="range"
+                        min={0.85}
+                        max={1.15}
+                        step={0.02}
+                        value={settings.aiCallSettings?.voiceSpeed || 0.98}
+                        onChange={(e) =>
+                          updateSettings(
+                            {
+                              aiCallSettings: {
+                                ...settings.aiCallSettings,
+                                voiceSpeed: Number(e.target.value)
+                              }
+                            },
+                            { commit: true }
+                          )
+                        }
+                        className="w-full accent-emerald-500 mt-2"
+                      />
+                    </div>
+                  </div>
+
+                  <div>
+                    <label className="block text-[11px] font-bold text-slate-300 mb-1">
+                      {at('কণ্ঠস্বরের ধরন ও আচরণ (Human Tone Instruction)', 'Natural Voice Style & Emotion Prompt')}
+                    </label>
+                    <input
+                      type="text"
+                      value={settings.aiCallSettings?.humanTone || ''}
+                      onChange={(e) =>
+                        updateSettings({
+                          aiCallSettings: {
+                            ...settings.aiCallSettings,
+                            humanTone: e.target.value
+                          }
+                        })
+                      }
+                      placeholder="Warm, smiling, natural native Bangladeshi speaker on a friendly phone call..."
+                      className="w-full px-3 py-2 bg-slate-950 border border-slate-800 rounded-xl text-xs text-slate-200"
+                    />
+                  </div>
 
                   <button
                     onClick={async () => {
-                      addToast('info', t('ভয়েস প্লে হচ্ছে...', 'Playing Voice...'), t('বাংলা ভয়েস অডিও প্লে হচ্ছে।', 'Streaming natural Bengali voice audio.'));
+                      unlockVoiceAudio();
+                      if (isPlayingVoiceSample) {
+                        stopAllVoicePlayback();
+                        return;
+                      }
+                      addToast('info', t('মানবীয় ভয়েস প্লে হচ্ছে...', 'Playing Human Voice...'), t('জেনুইন বাংলা হিউম্যান ভয়েস অডিও প্লে হচ্ছে।', 'Streaming Gemini 3.8 human Bengali voice.'));
                       await playVoiceSample();
                     }}
-                    disabled={isPlayingVoiceSample}
                     className="w-full py-3 px-4 bg-gradient-to-r from-teal-600 to-emerald-600 hover:from-teal-500 hover:to-emerald-500 text-white font-bold text-xs rounded-xl flex items-center justify-center gap-2 shadow-lg shadow-teal-600/20 cursor-pointer"
                   >
                     <PhoneCall className="w-4 h-4 text-amber-300" />
-                    <span>{isPlayingVoiceSample ? t('ভয়েস অডিও প্লে হচ্ছে...', 'Streaming Bengali Voice...') : t('🎧 বাংলাদেশী নারী কণ্ঠে লাইভ অডিও শুনুন', 'Listen Live Bengali Voice Sample')}</span>
+                    <span>{isPlayingVoiceSample ? t('⏹ থামান / প্লে হচ্ছে...', '⏹ Stop / Playing Human Voice...') : t('🎧 প্রাকৃতিক বাংলাদেশী হিউম্যান ভয়েস শুনুন', 'Listen Natural Human Call Voice Sample')}</span>
                   </button>
 
                   <div className="space-y-2 pt-2">

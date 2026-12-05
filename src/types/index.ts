@@ -654,6 +654,15 @@ export interface AutoMarketingSuiteSettings {
   autoPromoNotificationBroadcaster?: boolean;
   autoGenerateViralMedia?: boolean;
   autoPushToN8n?: boolean;
+  autoAllCatalogReels?: boolean;
+  autoShareWhatsAppCustomers?: boolean;
+  autoGoogleLeadCollector?: boolean;
+  autoAllCatalogMarketing?: boolean;
+  autoMessengerReply?: boolean;
+  googleLeadIntervalHours?: number;
+  googleLeadKeywords?: string[];
+  lastGoogleLeadAt?: string;
+  lastGoogleLeadError?: string;
   cycleIntervalHours: number;
   lastAutoSweepAt?: string;
   lastBlogAutoAt?: string;
@@ -1451,12 +1460,54 @@ export interface SocialChannelConfig {
   enabled: boolean;
   accountName: string;
   pageOrChannelId: string;
+  pageUrl?: string;
+  verifyToken?: string;
   webhookUrl: string;
   accessToken?: string;
   autoPostEnabled: boolean;
   intervalHours: number;
   lastAutoPostedAt?: string;
   defaultHashtags?: string;
+}
+
+export interface MessengerContact {
+  id: string;
+  psid: string;
+  name: string;
+  segment: 'women_fashion_buyer' | 'general_buyer' | 'boutique_page' | 'subscriber';
+  profileUrl?: string;
+  source: 'messenger_webhook' | 'google_women_niche' | 'manual';
+  lastInteractionAt: string;
+  lastMessageText?: string;
+  canAutoReply: boolean;
+  optOut?: boolean;
+}
+
+export interface MessengerMessageEntry {
+  id: string;
+  psid: string;
+  senderName: string;
+  direction: 'inbound' | 'outbound';
+  sender: 'user' | 'ai' | 'admin';
+  text: string;
+  status: 'received' | 'sent' | 'queued' | 'failed';
+  timestamp: string;
+}
+
+export interface MarketingLeadContact {
+  id: string;
+  name: string;
+  phone: string;
+  waNumber: string;
+  district?: string;
+  category?: string;
+  kind: 'customer' | 'reseller' | 'wholesaler' | 'inquiry' | 'google_lead' | 'directory';
+  sourceLabel?: string;
+  sourceUrl?: string;
+  optOut?: boolean;
+  lastMessagedAt?: string;
+  lastMessagePreview?: string;
+  createdAt: string;
 }
 
 export interface SocialScheduledPost {

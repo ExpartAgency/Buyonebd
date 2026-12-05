@@ -851,7 +851,10 @@ export const WhatsAppAgentModal: React.FC = () => {
                               onClick={() =>
                                 speakClearText(displayBody, {
                                   lang: lang === 'en' ? 'en' : 'bn',
-                                  voice: settings.aiCallSettings.voiceName || 'Kore'
+                                  voice: settings.aiCallSettings.voiceName || 'Kore',
+                                  style: settings.aiCallSettings.humanTone,
+                                  speed: settings.aiCallSettings.voiceSpeed || 0.98,
+                                  fastStartMs: 12000
                                 })
                               }
                               className="inline-flex items-center gap-1 text-[10px] font-bold text-emerald-600 dark:text-emerald-400 hover:underline cursor-pointer"

@@ -1,13 +1,57 @@
-// Unified crystal-clear studio voice playback + Bangla/English SpeechSynthesis helper
+// Unified crystal-clear human studio voice playback + mobile autoplay unlock + emergency speech fallback
 
-let currentAudioElement: HTMLAudioElement | null = null;
+// 44-byte 1-sample silent RIFF WAV so mobile browsers unlock persistent <audio> inside tap gestures
+const SILENT_WAV_DATA_URI =
+  'data:audio/wav;base64,UklGRigAAABXQVZFZm10IBIAAAABAAEARKwAAIhYAQACABAAAABkYXRhAgAAAAEA';
+
+let sharedAudioEl: HTMLAudioElement | null = null;
+let sharedAudioCtx: AudioContext | null = null;
+let activeBufferSource: AudioBufferSourceNode | null = null;
+let activePlaybackToken = 0;
+let audioUnlocked = false;
+
+// In-memory LRU cache of generated WAV data URIs so preloaded & repeat lines start instantaneously
+const clientTtsCache = new Map<string, string>();
+const inflightTtsRequests = new Map<string, Promise<string | null>>();
+
+function getTtsCacheKey(text: string, voice: string, lang: 'bn' | 'en', style?: string): string {
+  return `${voice}::${lang}::${(style || '').slice(0, 40)}::${text.slice(0, 900)}`;
+}
+
+function setBoundedClientCache(key: string, audioUrl: string) {
+  if (clientTtsCache.size >= 60) {
+    const oldest = clientTtsCache.keys().next().value;
+    if (oldest) clientTtsCache.delete(oldest);
+  }
+  clientTtsCache.set(key, audioUrl);
+}
+
+function getOrCreateSharedAudioEl(): HTMLAudioElement | null {
+  if (typeof window === 'undefined' || typeof Audio === 'undefined') return null;
+  if (!sharedAudioEl) {
+    sharedAudioEl = new Audio();
+    sharedAudioEl.preload = 'auto';
+    (sharedAudioEl as any).playsInline = true;
+  }
+  return sharedAudioEl;
+}
 
 export function stopAllVoicePlayback() {
+  activePlaybackToken += 1;
   try {
-    if (currentAudioElement) {
-      currentAudioElement.pause();
-      currentAudioElement.src = '';
-      currentAudioElement = null;
+    if (sharedAudioEl) {
+      sharedAudioEl.onplay = null;
+      sharedAudioEl.onended = null;
+      sharedAudioEl.onerror = null;
+      sharedAudioEl.pause();
+    }
+  } catch {}
+  try {
+    if (activeBufferSource) {
+      activeBufferSource.onended = null;
+      activeBufferSource.stop();
+      activeBufferSource.disconnect();
+      activeBufferSource = null;
     }
   } catch {}
   try {
@@ -19,11 +63,16 @@ export function stopAllVoicePlayback() {
 
 export function cleanTextForClearSpeech(raw: string): string {
   return String(raw || '')
-    .replace(/https?:\/\/\S+/g, ' link ')
-    .replace(/[#*_`~]/g, ' ')
-    .replace(/৳\s*([0-9,]+)/g, '$1 taka ')
+    .replace(/https?:\/\/\S+/g, ' ')
+    .replace(/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]/gu, ' ')
+    .replace(/[#*_`~•👉📘🛒🚚💬✅❌🔊🎧]/g, ' ')
+    .replace(/[()[\]{}|]/g, ', ')
+    .replace(/৳\s*([\d,]+(?:\.\d+)?)/g, (_m, amt) => `${String(amt).replace(/,/g, '')} টাকা`)
     .replace(/BuyOne\s*BD/gi, 'বাইওয়ান বিডি')
-    .replace(/COD/gi, 'Cash on Delivery')
+    .replace(/BuyOne/gi, 'বাইওয়ান')
+    .replace(/Cash on Delivery/gi, 'ক্যাশ অন ডেলিভারি')
+    .replace(/\bCOD\b/gi, 'ক্যাশ অন ডেলিভারি')
+    .replace(/\bSteadfast\b/gi, 'স্টিডফাস্ট')
     .replace(/\s+/g, ' ')
     .trim();
 }
@@ -35,43 +84,213 @@ export function pickBestBrowserVoice(isBangla: boolean): SpeechSynthesisVoice | 
 
   if (isBangla) {
     return (
-      voices.find((v) => /bn-BD/i.test(v.lang) && /natural|google|microsoft|nabanita|pradeep|female/i.test(v.name)) ||
+      voices.find((v) => /bn-BD/i.test(v.lang) && /natural|google|microsoft|nabanita|tanisha/i.test(v.name)) ||
+      voices.find((v) => /^bn/i.test(v.lang) && /natural|google|microsoft/i.test(v.name)) ||
       voices.find((v) => /^bn/i.test(v.lang)) ||
       voices.find((v) => /en-IN|en-GB/i.test(v.lang)) ||
       voices[0]
     );
   }
   return (
-    voices.find((v) => /en-(US|GB)/i.test(v.lang) && /natural|google|aria|jenny|samantha/i.test(v.name)) ||
+    voices.find((v) => /en-(US|GB)/i.test(v.lang) && /natural|google|aria|jenny|ava|emma|samantha/i.test(v.name)) ||
     voices.find((v) => /^en/i.test(v.lang)) ||
     voices[0]
   );
 }
 
-let audioUnlocked = false;
-let sharedAudioCtx: AudioContext | null = null;
-
 export function unlockVoiceAudio() {
   try {
-    if (typeof window !== 'undefined') {
-      const Ctx = (window as any).AudioContext || (window as any).webkitAudioContext;
-      if (Ctx) {
-        if (!sharedAudioCtx) sharedAudioCtx = new Ctx();
-        if (sharedAudioCtx && sharedAudioCtx.state === 'suspended') {
-          sharedAudioCtx.resume().catch(() => {});
-        }
+    if (typeof window === 'undefined') return;
+
+    const Ctx = (window as any).AudioContext || (window as any).webkitAudioContext;
+    if (Ctx) {
+      if (!sharedAudioCtx) sharedAudioCtx = new Ctx();
+      if (sharedAudioCtx && sharedAudioCtx.state === 'suspended') {
+        sharedAudioCtx.resume().catch(() => {});
       }
-      if ('speechSynthesis' in window && !audioUnlocked) {
-        window.speechSynthesis.getVoices();
-        const silentUtter = new SpeechSynthesisUtterance(' ');
-        silentUtter.volume = 0;
-        window.speechSynthesis.speak(silentUtter);
-      }
-      audioUnlocked = true;
     }
+
+    const audioEl = getOrCreateSharedAudioEl();
+    if (audioEl && !audioUnlocked) {
+      audioEl.muted = true;
+      audioEl.src = SILENT_WAV_DATA_URI;
+      audioEl
+        .play()
+        .then(() => {
+          audioEl.pause();
+          audioEl.currentTime = 0;
+          audioEl.muted = false;
+        })
+        .catch(() => {
+          audioEl.muted = false;
+        });
+    }
+
+    if ('speechSynthesis' in window && !audioUnlocked) {
+      window.speechSynthesis.getVoices();
+    }
+    audioUnlocked = true;
   } catch {
     // ignore unlock errors
   }
+}
+
+export async function fetchStudioTtsAudioUrl(
+  text: string,
+  options?: {
+    voice?: string;
+    style?: string;
+    lang?: 'bn' | 'en';
+    timeoutMs?: number;
+  }
+): Promise<string | null> {
+  const clean = cleanTextForClearSpeech(text);
+  if (!clean) return null;
+
+  const isBangla =
+    options?.lang === 'bn' || (options?.lang !== 'en' && /[\u0980-\u09FF]/.test(clean));
+  const voice = options?.voice || 'Kore';
+  const langCode: 'bn' | 'en' = isBangla ? 'bn' : 'en';
+  const cacheKey = getTtsCacheKey(clean, voice, langCode, options?.style);
+
+  if (clientTtsCache.has(cacheKey)) {
+    return clientTtsCache.get(cacheKey) || null;
+  }
+  if (inflightTtsRequests.has(cacheKey)) {
+    return inflightTtsRequests.get(cacheKey) || null;
+  }
+
+  const reqPromise = (async () => {
+    const controller = new AbortController();
+    const timeoutMs = options?.timeoutMs ?? 12000;
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    try {
+      const resp = await fetch('/api/tts', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          text: clean.slice(0, 1200),
+          voice,
+          style: options?.style,
+          lang: langCode
+        }),
+        signal: controller.signal
+      });
+      if (!resp.ok) return null;
+      const data = await resp.json().catch(() => null);
+      if (data?.audioUrl) {
+        setBoundedClientCache(cacheKey, data.audioUrl);
+        return String(data.audioUrl);
+      }
+      return null;
+    } catch {
+      return null;
+    } finally {
+      clearTimeout(timer);
+      inflightTtsRequests.delete(cacheKey);
+    }
+  })();
+
+  inflightTtsRequests.set(cacheKey, reqPromise);
+  return reqPromise;
+}
+
+export function preloadStudioTts(
+  text: string,
+  options?: {
+    voice?: string;
+    style?: string;
+    lang?: 'bn' | 'en';
+  }
+) {
+  fetchStudioTtsAudioUrl(text, { ...options, timeoutMs: 12000 }).catch(() => {});
+}
+
+async function playWavDataUriViaWebAudio(
+  dataUri: string,
+  speed: number,
+  token: number,
+  onStart?: () => void,
+  onEnd?: () => void
+): Promise<boolean> {
+  try {
+    const Ctx = (window as any).AudioContext || (window as any).webkitAudioContext;
+    if (!Ctx) return false;
+    if (!sharedAudioCtx) sharedAudioCtx = new Ctx();
+    if (!sharedAudioCtx) return false;
+    if (sharedAudioCtx.state === 'suspended') {
+      await sharedAudioCtx.resume();
+    }
+
+    const base64Part = dataUri.split(',')[1];
+    if (!base64Part) return false;
+    const binStr = atob(base64Part);
+    const bytes = new Uint8Array(binStr.length);
+    for (let i = 0; i < binStr.length; i++) {
+      bytes[i] = binStr.charCodeAt(i);
+    }
+
+    const audioBuffer = await sharedAudioCtx.decodeAudioData(bytes.buffer.slice(0));
+    if (token !== activePlaybackToken) return true;
+
+    const source = sharedAudioCtx.createBufferSource();
+    source.buffer = audioBuffer;
+    source.playbackRate.value = Math.min(1.25, Math.max(0.8, speed || 1));
+    source.connect(sharedAudioCtx.destination);
+    activeBufferSource = source;
+
+    await new Promise<void>((resolve) => {
+      source.onended = () => {
+        if (activeBufferSource === source) activeBufferSource = null;
+        if (token === activePlaybackToken) onEnd?.();
+        resolve();
+      };
+      onStart?.();
+      source.start(0);
+    });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+async function playAudioDataUri(
+  dataUri: string,
+  speed: number,
+  token: number,
+  onStart?: () => void,
+  onEnd?: () => void
+): Promise<boolean> {
+  if (token !== activePlaybackToken) return true;
+  const audioEl = getOrCreateSharedAudioEl();
+
+  if (audioEl) {
+    try {
+      await new Promise<void>((resolve, reject) => {
+        audioEl.pause();
+        audioEl.muted = false;
+        audioEl.src = dataUri;
+        audioEl.playbackRate = Math.min(1.25, Math.max(0.8, speed || 1));
+        audioEl.onplay = () => {
+          if (token === activePlaybackToken) onStart?.();
+        };
+        audioEl.onended = () => {
+          if (token === activePlaybackToken) onEnd?.();
+          resolve();
+        };
+        audioEl.onerror = () => reject(new Error('Audio element playback error'));
+        const playProm = audioEl.play();
+        if (playProm && typeof playProm.catch === 'function') {
+          playProm.catch(reject);
+        }
+      });
+      return true;
+    } catch {
+      // Fallback to decoded Web Audio buffer playback if HTMLAudioElement autoplay was blocked
+    }
+  }
+
+  return playWavDataUriViaWebAudio(dataUri, speed, token, onStart, onEnd);
 }
 
 export async function speakClearText(
@@ -94,69 +313,60 @@ export async function speakClearText(
   }
 
   stopAllVoicePlayback();
+  const token = activePlaybackToken;
   const isBangla =
     options?.lang === 'bn' || (options?.lang !== 'en' && /[\u0980-\u09FF]/.test(clean));
+  const targetSpeed = Math.min(1.2, Math.max(0.82, options?.speed || 0.98));
 
   if (options?.preferStudioTts !== false) {
-    try {
-      const controller = new AbortController();
-      const timeoutMs = options?.fastStartMs ?? 1200;
-      const timer = setTimeout(() => controller.abort(), timeoutMs);
-      const resp = await fetch('/api/tts', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          text: clean.slice(0, 600),
-          voice: options?.voice || 'Kore',
-          style: options?.style
-        }),
-        signal: controller.signal
-      });
-      clearTimeout(timer);
-      if (resp.ok) {
-        const data = await resp.json();
-        if (data?.audioUrl) {
-          await new Promise<void>((resolve, reject) => {
-            const audio = new Audio(data.audioUrl);
-            currentAudioElement = audio;
-            audio.playbackRate = Math.min(1.35, Math.max(0.75, options?.speed || 1));
-            audio.onplay = () => options?.onStart?.();
-            audio.onended = () => {
-              if (currentAudioElement === audio) currentAudioElement = null;
-              options?.onEnd?.();
-              resolve();
-            };
-            audio.onerror = () => {
-              if (currentAudioElement === audio) currentAudioElement = null;
-              reject(new Error('Audio element decode error'));
-            };
-            audio.play().catch(reject);
-          });
-          return 'studio';
-        }
-      }
-    } catch {
-      // fall back immediately (<1.2s) to Web Speech API
+    const timeoutMs = Math.max(4000, options?.fastStartMs ?? 12000);
+    const audioUrl = await fetchStudioTtsAudioUrl(clean, {
+      voice: options?.voice || 'Kore',
+      style: options?.style,
+      lang: isBangla ? 'bn' : 'en',
+      timeoutMs
+    });
+
+    if (token !== activePlaybackToken) {
+      return 'none';
+    }
+
+    if (audioUrl) {
+      const played = await playAudioDataUri(
+        audioUrl,
+        targetSpeed,
+        token,
+        options?.onStart,
+        options?.onEnd
+      );
+      if (played) return 'studio';
     }
   }
 
+  if (token !== activePlaybackToken) {
+    return 'none';
+  }
+
+  // Last-resort offline browser synthesis only if neural TTS could not be reached/played
   if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
     return new Promise<'speech'>((resolve) => {
       try {
         window.speechSynthesis.cancel();
         const utter = new SpeechSynthesisUtterance(clean);
         utter.lang = isBangla ? 'bn-BD' : 'en-US';
-        utter.rate = Math.min(1.25, Math.max(0.8, options?.speed || 0.96));
-        utter.pitch = 1.04;
+        utter.rate = Math.min(1.12, Math.max(0.85, targetSpeed));
+        utter.pitch = 1.03;
         const bestVoice = pickBestBrowserVoice(isBangla);
         if (bestVoice) utter.voice = bestVoice;
-        utter.onstart = () => options?.onStart?.();
+        utter.onstart = () => {
+          if (token === activePlaybackToken) options?.onStart?.();
+        };
         utter.onend = () => {
-          options?.onEnd?.();
+          if (token === activePlaybackToken) options?.onEnd?.();
           resolve('speech');
         };
         utter.onerror = () => {
-          options?.onEnd?.();
+          if (token === activePlaybackToken) options?.onEnd?.();
           resolve('speech');
         };
         window.speechSynthesis.speak(utter);

@@ -1257,12 +1257,15 @@ export const INITIAL_SETTINGS: StoreSettings = {
   socialAutoConfig: {
     facebook: {
       enabled: true,
-      accountName: 'BuyOne BD Official Page',
-      pageOrChannelId: '',
+      accountName: 'BuyOne BD (buyonebdscom)',
+      pageOrChannelId: 'https://www.facebook.com/buyonebdscom',
+      pageUrl: 'https://www.facebook.com/buyonebdscom',
+      verifyToken: 'buyonebd_messenger_verify_2026',
       webhookUrl: '',
       accessToken: '',
-      autoPostEnabled: false,
-      intervalHours: 6
+      autoPostEnabled: true,
+      intervalHours: 4,
+      defaultHashtags: '#BuyOneBD #buyonebdscom #BangladeshShopping #CashOnDelivery'
     },
     instagram: {
       enabled: true,
@@ -1270,8 +1273,8 @@ export const INITIAL_SETTINGS: StoreSettings = {
       pageOrChannelId: '',
       webhookUrl: '',
       accessToken: '',
-      autoPostEnabled: false,
-      intervalHours: 8
+      autoPostEnabled: true,
+      intervalHours: 6
     },
     tiktok: {
       enabled: true,
@@ -1279,8 +1282,8 @@ export const INITIAL_SETTINGS: StoreSettings = {
       pageOrChannelId: '',
       webhookUrl: '',
       accessToken: '',
-      autoPostEnabled: false,
-      intervalHours: 12
+      autoPostEnabled: true,
+      intervalHours: 8
     },
     youtube: {
       enabled: true,
@@ -1288,8 +1291,8 @@ export const INITIAL_SETTINGS: StoreSettings = {
       pageOrChannelId: '',
       webhookUrl: '',
       accessToken: '',
-      autoPostEnabled: false,
-      intervalHours: 24
+      autoPostEnabled: true,
+      intervalHours: 12
     },
     telegram: {
       enabled: true,
@@ -1327,6 +1330,18 @@ export const INITIAL_SETTINGS: StoreSettings = {
     autoPromoNotificationBroadcaster: true,
     autoGenerateViralMedia: true,
     autoPushToN8n: true,
+    autoAllCatalogReels: true,
+    autoShareWhatsAppCustomers: true,
+    autoGoogleLeadCollector: true,
+    autoAllCatalogMarketing: true,
+    autoMessengerReply: true,
+    googleLeadIntervalHours: 6,
+    googleLeadKeywords: [
+      'women boutique fashion skincare lifestyle shop Bangladesh Facebook page WhatsApp',
+      'gadget electronics mobile accessories wholesaler Dhaka Bangladesh WhatsApp',
+      'online watch jewelry gift shop Bangladesh Facebook page WhatsApp number',
+      'corporate gift wholesale retailer Chattogram Sylhet Bangladesh WhatsApp'
+    ],
     cycleIntervalHours: 6
   },
   affiliateSettings: {

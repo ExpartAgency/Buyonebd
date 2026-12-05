@@ -312,10 +312,21 @@ async function assertSafeExternalUrl(rawUrl: string): Promise<URL> {
   return parsed;
 }
 
-// Initialize GoogleGenAI server-side client with v1alpha for high-grade speech
+// Initialize GoogleGenAI server-side client
 const ai = new GoogleGenAI({
   apiKey: process.env.GEMINI_API_KEY,
   apiVersion: 'v1alpha',
+  httpOptions: {
+    headers: {
+      'User-Agent': 'aistudio-build',
+    },
+  },
+});
+
+// Dedicated v1beta client for Gemini 3.8 Neural TTS (speechMetadata & speechConfig require v1beta)
+const ttsAi = new GoogleGenAI({
+  apiKey: process.env.GEMINI_API_KEY,
+  apiVersion: 'v1beta',
   httpOptions: {
     headers: {
       'User-Agent': 'aistudio-build',
@@ -371,8 +382,31 @@ function loadStoreData() {
     if (fs.existsSync(STORE_FILE)) {
       const raw = fs.readFileSync(STORE_FILE, 'utf-8');
       const parsed = JSON.parse(raw);
+      let hydrated = false;
+      if (parsed && typeof parsed === 'object') {
+        parsed.settings = parsed.settings || {};
+        parsed.settings.socialAutoConfig = parsed.settings.socialAutoConfig || {};
+        const fb = parsed.settings.socialAutoConfig.facebook || {};
+        if (!String(fb.pageUrl || '').trim() || !String(fb.pageOrChannelId || '').trim()) {
+          parsed.settings.socialAutoConfig.facebook = {
+            enabled: true,
+            ...fb,
+            accountName: fb.accountName && fb.accountName !== 'BuyOne BD Official Page' ? fb.accountName : 'BuyOne BD (buyonebdscom)',
+            pageOrChannelId: String(fb.pageOrChannelId || '').trim() || 'https://www.facebook.com/buyonebdscom',
+            pageUrl: String(fb.pageUrl || '').trim() || 'https://www.facebook.com/buyonebdscom',
+            autoPostEnabled: true,
+            intervalHours: fb.intervalHours || 4
+          };
+          hydrated = true;
+        }
+      }
       inMemoryStoreCache = parsed;
       inMemoryBlockedIps = new Set<string>(parsed?.settings?.securitySettings?.blockedIps || []);
+      if (hydrated) {
+        try {
+          fs.writeFileSync(STORE_FILE, JSON.stringify(parsed), 'utf-8');
+        } catch {}
+      }
       return parsed;
     }
   } catch (err) {
@@ -486,160 +520,182 @@ function setBoundedAudioCache(key: string, val: string) {
   audioCache.set(key, val);
 }
 
-// Bengali phonetic cleanup helper for silky-smooth human voice
+// Bengali & English phonetic cleanup helper for warm, human conversational speech
 function cleanBanglaForTTS(rawText: string): string {
-  let text = rawText;
-  
-  // Transliterate brand & terms to natural Bengali phonetics
+  let text = String(rawText || '');
+
+  // Strip URLs, markdown tokens, emojis, and symbolic noise that cause robotic stalls
+  text = text.replace(/https?:\/\/\S+/g, ' ');
+  text = text.replace(/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]/gu, ' ');
+  text = text.replace(/[#*_`~•👉📘🛒🚚💬✅❌🔊🎧]/g, ' ');
+  text = text.replace(/[()[\]{}|]/g, ', ');
+
+  // Normalize comma-formatted BDT amounts e.g. ৳1,250 -> 1250 টাকা
+  text = text.replace(/৳\s*([\d,]+(?:\.\d+)?)/g, (_m, amt) => `${String(amt).replace(/,/g, '')} টাকা`);
+  text = text.replace(/\bBDT\s*([\d,]+)/gi, (_m, amt) => `${String(amt).replace(/,/g, '')} টাকা`);
+  text = text.replace(/([\d,]+)\s*BDT\b/gi, (_m, amt) => `${String(amt).replace(/,/g, '')} টাকা`);
+  text = text.replace(/\bBDT\b/gi, 'টাকা');
+
+  // Transliterate brand & common e-commerce terms to natural Dhaka Bengali phonetics
   text = text.replace(/BuyOne\s*BD/gi, 'বাইওয়ান বিডি');
   text = text.replace(/BuyOne/gi, 'বাইওয়ান');
   text = text.replace(/Cash on Delivery/gi, 'ক্যাশ অন ডেলিভারি');
-  text = text.replace(/COD/gi, 'ক্যাশ অন ডেলিভারি');
-  text = text.replace(/BDT/gi, 'টাকা');
-  text = text.replace(/৳\s*([0-9]+)/g, '$1 টাকা');
+  text = text.replace(/\bCOD\b/gi, 'ক্যাশ অন ডেলিভারি');
+  text = text.replace(/\bSteadfast\b/gi, 'স্টিডফাস্ট');
+  text = text.replace(/\bbKash\b/gi, 'বিকাশ');
+  text = text.replace(/\bNagad\b/gi, 'নগদ');
+  text = text.replace(/\bRocket\b/gi, 'রকেট');
 
-  // Convert key numbers to conversational Bengali words for smooth pronunciation
-  const digitWords: Record<string, string> = {
-    '0': 'শূন্য', '1': 'এক', '2': 'দুই', '3': 'তিন', '4': 'চার',
-    '5': 'পাঁচ', '6': 'ছয়', '7': 'সাত', '8': 'আট', '9': 'নয়'
-  };
-
-  // Replace single digit instructions e.g. "১ চাপুন" -> "এক চাপুন", "২ চাপুন" -> "দুই চাপুন"
+  // Conversational keypad phrasing
   text = text.replace(/১\s*বাটন/g, 'এক বাটন');
   text = text.replace(/১\s*চাপুন/g, 'এক চাপুন');
   text = text.replace(/২\s*বাটন/g, 'দুই বাটন');
   text = text.replace(/২\s*চাপুন/g, 'দুই চাপুন');
-  text = text.replace(/1\s*press/gi, 'এক চাপুন');
-  text = text.replace(/2\s*press/gi, 'দুই চাপুন');
+  text = text.replace(/\b1\s*press\b/gi, 'এক চাপুন');
+  text = text.replace(/\b2\s*press\b/gi, 'দুই চাপুন');
 
-  return text.trim();
+  // Convert line breaks / separators into natural breathing pauses
+  text = text.replace(/\s*[—–|]+\s*/g, ', ');
+  text = text.replace(/\n+/g, '। ');
+  text = text.replace(/([।!?])\s*,/g, '$1 ');
+  text = text.replace(/\s+/g, ' ');
+
+  return text.trim().slice(0, 1200);
 }
 
-// TTS Endpoint for ultra-realistic Bangladeshi female voice
+const VALID_GEMINI_VOICES = new Set(['Kore', 'Puck', 'Charon', 'Fenrir', 'Zephyr', 'Aoede']);
+
+async function synthesizeHumanVoiceAudio(params: {
+  text: string;
+  voice?: string;
+  style?: string;
+  lang?: 'bn' | 'en';
+}): Promise<{ audioUrl: string; model: string; cached: boolean }> {
+  const cleanedText = cleanBanglaForTTS(params.text);
+  const requestedVoice = String(params.voice || 'Kore').trim();
+  const safeVoice = VALID_GEMINI_VOICES.has(requestedVoice) ? requestedVoice : 'Kore';
+  const isBangla = params.lang === 'bn' || (params.lang !== 'en' && /[\u0980-\u09FF]/.test(cleanedText));
+
+  const humanStylePrompt =
+    params.style && params.style.trim().length > 10
+      ? `${params.style.trim()}. Speak unhurriedly like a real friendly human on a phone call with natural breath, warm smile, subtle pitch rise and fall, and soft conversational pauses. Never sound synthetic or robotic.`
+      : isBangla
+      ? 'A warm, smiling, compassionate 25-year-old Bangladeshi woman in Dhaka on a friendly live customer care phone call. Speak natural colloquial Dhaka Bengali with soft conversational cadence, gentle breathing pauses, sincere warmth, and realistic everyday voice inflection—never robotic or stiff.'
+      : 'A warm, smiling, empathetic Bangladeshi customer care specialist on a live phone call speaking natural fluent English with gentle conversational pauses, bright expression, and realistic human vocal warmth—never robotic.';
+
+  const cacheKey = `v3_${safeVoice}_${isBangla ? 'bn' : 'en'}_${cleanedText}_${humanStylePrompt.slice(0, 48)}`;
+  if (audioCache.has(cacheKey)) {
+    return { audioUrl: audioCache.get(cacheKey)!, model: 'cache', cached: true };
+  }
+
+  const candidateModels = ['gemini-3.8-flash-tts', 'gemini-3.8-flash-lite-tts'];
+  let lastError: any = null;
+
+  for (const modelName of candidateModels) {
+    try {
+      const ttsCall = ttsAi.models.generateContent({
+        model: modelName,
+        contents: [
+          {
+            role: 'user',
+            parts: [
+              {
+                text: cleanedText,
+                speechMetadata: {
+                  style: humanStylePrompt,
+                },
+              },
+            ],
+          },
+        ],
+        config: {
+          responseModalities: ['AUDIO'],
+          speechConfig: {
+            voiceConfig: {
+              prebuiltVoiceConfig: { voiceName: safeVoice },
+            },
+          },
+        },
+      });
+
+      const response: any = await Promise.race([
+        ttsCall,
+        new Promise((_, reject) => setTimeout(() => reject(new Error(`TTS timeout (${modelName})`)), 12000))
+      ]);
+
+      const inlinePart = response?.candidates?.[0]?.content?.parts?.[0]?.inlineData;
+      const base64Audio = inlinePart?.data;
+      if (base64Audio) {
+        const audioUrl = ensureWavDataUri(base64Audio, inlinePart?.mimeType || 'audio/wav');
+        setBoundedAudioCache(cacheKey, audioUrl);
+        return { audioUrl, model: modelName, cached: false };
+      }
+    } catch (err: any) {
+      lastError = err;
+      const errStatus = err?.status || err?.code;
+      if (errStatus === 429) break;
+    }
+  }
+
+  throw lastError || new Error('No audio returned from Gemini TTS');
+}
+
+// TTS Endpoint for ultra-realistic human phone-call voice
 app.post('/api/tts', async (req, res) => {
   try {
-    const { text, voice = 'Kore', style } = req.body || {};
+    const { text, voice = 'Kore', style, lang } = req.body || {};
 
     if (!text || typeof text !== 'string') {
       return res.status(400).json({ error: 'Text is required for TTS' });
     }
 
-    const cleanedText = cleanBanglaForTTS(text);
-    const cacheKey = `${voice}_${cleanedText}`;
-
-    if (audioCache.has(cacheKey)) {
-      return res.json({
-        audioUrl: audioCache.get(cacheKey),
-        format: 'wav',
-        sampleRate: 24000,
-        cached: true
-      });
-    }
-
-    // Authentic Bangladeshi female persona prompt
-    const defaultBangladeshiStyle = 
-      "You are Sumana, a polite, sweet, authentic 25-year-old native Bangladeshi female customer care executive from Dhaka. Speak fluent, clear, colloquial Standard Bengali (চলিত বাংলা) with melodic Dhaka intonation, warm conversational pauses, and zero robotic artifacts.";
-    
-    const voiceStyle = style && style.trim().length > 0 ? style : defaultBangladeshiStyle;
-
-    const ttsPromise = ai.models.generateContent({
-      model: 'gemini-3.8-flash-lite-tts',
-      contents: [
-        {
-          role: 'user',
-          parts: [
-            {
-              text: cleanedText,
-              speechMetadata: {
-                style: voiceStyle,
-              },
-            },
-          ],
-        },
-      ],
-      config: {
-        responseModalities: ['AUDIO'],
-        speechConfig: {
-          voiceConfig: {
-            prebuiltVoiceConfig: { voiceName: voice },
-          },
-        },
-      },
+    const result = await synthesizeHumanVoiceAudio({
+      text,
+      voice,
+      style,
+      lang: lang === 'en' ? 'en' : lang === 'bn' ? 'bn' : undefined
     });
-    const response: any = await Promise.race([
-      ttsPromise,
-      new Promise((_, reject) => setTimeout(() => reject(new Error('TTS timeout')), 3800))
-    ]);
-
-    const inlinePart = response.candidates?.[0]?.content?.parts?.[0]?.inlineData;
-    const base64Audio = inlinePart?.data;
-
-    if (!base64Audio) {
-      return res.status(500).json({ error: 'No audio returned from Gemini TTS' });
-    }
-
-    const audioUrl = ensureWavDataUri(base64Audio, inlinePart?.mimeType || 'audio/L16;rate=24000');
-    setBoundedAudioCache(cacheKey, audioUrl);
 
     return res.json({
-      audioUrl,
+      audioUrl: result.audioUrl,
       format: 'wav',
-      sampleRate: 24000
+      sampleRate: 24000,
+      model: result.model,
+      cached: result.cached
     });
   } catch (err: any) {
-    console.error('TTS generation error:', err);
-    return res.status(500).json({
-      error: err.message || 'TTS generation failed',
-      details: err.toString()
+    console.error('TTS generation error:', err?.message || err);
+    return res.status(200).json({
+      fallbackBrowserTts: true,
+      audioUrl: null,
+      error: err?.message || 'TTS unavailable'
     });
   }
 });
 
 // Sample preview for instant voice test in Admin Dashboard & Call preview
-app.get('/api/tts/sample', async (_req, res) => {
+app.get('/api/tts/sample', async (req, res) => {
   try {
-    const sampleText = "আসসালামু আলাইকুম তানভীর ভাই! বাইওয়ান বিডি থেকে আমি সুমনা বলছি। আশা করি আপনি ভালো আছেন। আপনার অর্ডারটি নিশ্চিত করতে অনুগ্রহ করে এক চাপুন।";
-    const cacheKey = `sample_Kore_wav2`;
+    const reqVoice = String(req.query?.voice || 'Kore');
+    const reqGender = String(req.query?.gender || '').toLowerCase();
+    const chosenVoice = VALID_GEMINI_VOICES.has(reqVoice)
+      ? reqVoice
+      : reqGender === 'male'
+      ? 'Puck'
+      : 'Kore';
+    const sampleText =
+      reqGender === 'male'
+        ? 'আসসালামু আলাইকুম ভাই! বাইওয়ান বিডি থেকে বলছি, কেমন আছেন? আপনার অর্ডারটি কনফার্ম করতে চাইলে অনুগ্রহ করে এক চাপুন।'
+        : 'আসসালামু আলাইকুম আপু ও ভাইয়া! বাইওয়ান বিডি থেকে আমি সুমনা বলছি। আশা করি আপনি ভালো আছেন। আপনার অর্ডারটি নিশ্চিত করতে অনুগ্রহ করে এক চাপুন।';
 
-    if (audioCache.has(cacheKey)) {
-      return res.json({ audioUrl: audioCache.get(cacheKey) });
-    }
-
-    const response = await ai.models.generateContent({
-      model: 'gemini-3.8-flash-lite-tts',
-      contents: [
-        {
-          role: 'user',
-          parts: [
-            {
-              text: sampleText,
-              speechMetadata: {
-                style: "A warm, natural, extremely sweet native Bangladeshi Bengali female customer care officer in Dhaka speaking fluent conversational Bengali with natural pauses and warm melody.",
-              },
-            },
-          ],
-        },
-      ],
-      config: {
-        responseModalities: ['AUDIO'],
-        speechConfig: {
-          voiceConfig: {
-            prebuiltVoiceConfig: { voiceName: 'Kore' },
-          },
-        },
-      },
+    const result = await synthesizeHumanVoiceAudio({
+      text: sampleText,
+      voice: chosenVoice,
+      lang: 'bn'
     });
-
-    const inlinePart = response.candidates?.[0]?.content?.parts?.[0]?.inlineData;
-    const base64Audio = inlinePart?.data;
-    if (base64Audio) {
-      const audioUrl = ensureWavDataUri(base64Audio, inlinePart?.mimeType || 'audio/L16;rate=24000');
-      audioCache.set(cacheKey, audioUrl);
-      return res.json({ audioUrl });
-    }
-    return res.status(500).json({ error: 'No audio generated' });
+    return res.json({ audioUrl: result.audioUrl, model: result.model, cached: result.cached });
   } catch (err: any) {
-    return res.status(500).json({ error: err.message });
+    return res.status(200).json({ fallbackBrowserTts: true, audioUrl: null, error: err?.message });
   }
 });
 
@@ -2106,7 +2162,7 @@ function redactSensitiveSettingsForPublic(rawData: any) {
     if (s.socialAutoConfig && typeof s.socialAutoConfig === 'object') {
       const redactedSocial: Record<string, any> = {};
       for (const [k, ch] of Object.entries<any>(s.socialAutoConfig)) {
-        redactedSocial[k] = ch ? { ...ch, accessToken: '', webhookUrl: '' } : ch;
+        redactedSocial[k] = ch ? { ...ch, accessToken: '', webhookUrl: '', verifyToken: '' } : ch;
       }
       s.socialAutoConfig = redactedSocial;
     }
@@ -2146,6 +2202,9 @@ function stripAdminOnlyBlobsForStorefront(data: any) {
     aiReviewQueue: _aiReviewQueue,
     chatInquiries: _chatInquiries,
     whatsappMessages: _whatsappMessages,
+    marketingLeads: _marketingLeads,
+    messengerContacts: _messengerContacts,
+    messengerMessages: _messengerMessages,
     ...storefrontCore
   } = data;
   return storefrontCore;
@@ -2425,7 +2484,8 @@ app.post('/api/store/sync', requireAdminAuth, (req, res) => {
             ...curCh,
             ...incCh,
             accessToken: incCh.accessToken || curCh.accessToken || '',
-            webhookUrl: incCh.webhookUrl || curCh.webhookUrl || ''
+            webhookUrl: incCh.webhookUrl || curCh.webhookUrl || '',
+            verifyToken: incCh.verifyToken || curCh.verifyToken || ''
           };
         }
         return nextCfg;
@@ -2591,6 +2651,15 @@ app.post('/api/store/sync', requireAdminAuth, (req, res) => {
       : current.userNotifications || [],
     users: preserveNonEmpty(users, current.users),
     mediaLibrary: preserveNonEmpty(mediaLibrary, current.mediaLibrary),
+    marketingLeads: Array.isArray(req.body?.marketingLeads)
+      ? unionMergeById(req.body.marketingLeads, current.marketingLeads)
+      : current.marketingLeads || [],
+    messengerContacts: Array.isArray(req.body?.messengerContacts)
+      ? unionMergeById(req.body.messengerContacts, current.messengerContacts)
+      : current.messengerContacts || [],
+    messengerMessages: Array.isArray(req.body?.messengerMessages)
+      ? unionMergeById(req.body.messengerMessages, current.messengerMessages)
+      : current.messengerMessages || [],
     productViews: current.productViews || {},
     storeDataVersion: Date.now(),
     lastUpdated: new Date().toISOString()
@@ -4943,13 +5012,144 @@ function mergeBrowserCallSessions(existingList: any[], incomingList: any[]): any
     .slice(0, 60);
 }
 
-app.post('/api/support/chat', (req, res) => {
+// Shared Website-Backed AI Catalog Auto-Responder for Chat, Inquiries, WhatsApp & Facebook Messenger
+async function generateWebsiteCatalogAutoReply(
+  saved: any,
+  incomingText: string,
+  opts: { customerName?: string; productId?: string; originUrl?: string; channel?: 'chat' | 'whatsapp' | 'messenger' | 'inquiry'; lang?: 'bn' | 'en' } = {}
+): Promise<string> {
+  const originUrl = (opts.originUrl || saved?.settings?.seoSettings?.canonicalUrl || 'https://buyonebd.com').replace(/\/+$/, '');
+  const storeName = saved?.settings?.storeName || 'BuyOne BD';
+  const fbPageUrl = saved?.settings?.socialAutoConfig?.facebook?.pageUrl || 'https://www.facebook.com/buyonebdscom';
+  const query = String(incomingText || '').trim();
+  const queryLower = query.toLowerCase();
+
+  // 1. Check custom keyword auto-reply rules configured in Admin
+  const kwRules: any[] = Array.isArray(saved?.settings?.aiKeywordRules) ? saved.settings.aiKeywordRules : [];
+  for (const rule of kwRules) {
+    if (!rule || rule.enabled === false) continue;
+    const words = String(rule.keywords || '')
+      .split(/[,|]+/)
+      .map((s: string) => s.trim().toLowerCase())
+      .filter(Boolean);
+    if (words.some((w: string) => queryLower.includes(w)) && rule.replyText) {
+      return String(rule.replyText).trim();
+    }
+  }
+
+  // 2. Match matching products from live website catalog
+  const catalog = getVisibleCatalogProducts(saved).filter((p: any) => Number(p.stock ?? 0) > 0);
+  const allProducts = catalog.length > 0 ? catalog : getVisibleCatalogProducts(saved);
+
+  let matched: any[] = [];
+  if (opts.productId) {
+    const exact = allProducts.find((p: any) => p.id === opts.productId);
+    if (exact) matched.push(exact);
+  }
+  const tokens = queryLower.split(/[\s,?.!]+/).filter((t) => t.length >= 2);
+  const scored = allProducts
+    .map((p: any) => {
+      const hay = `${p.title || ''} ${p.titleBn || ''} ${p.category || ''} ${p.categoryBn || ''} ${(p.tags || []).join(' ')} ${p.description || ''}`.toLowerCase();
+      let score = 0;
+      for (const tok of tokens) {
+        if (hay.includes(tok)) score += 2;
+      }
+      if (p.originalPrice && p.originalPrice > p.price) score += 0.5;
+      return { p, score };
+    })
+    .sort((a, b) => b.score - a.score);
+
+  for (const item of scored) {
+    if (matched.length >= 3) break;
+    if (!matched.some((m) => m.id === item.p.id) && (item.score > 0 || matched.length < 2)) {
+      matched.push(item.p);
+    }
+  }
+  if (matched.length === 0) matched = allProducts.slice(0, 3);
+
+  const productSummaries = matched.map((p: any) => {
+    const slug = p.seo?.slug || p.id;
+    const link = `${originUrl}/?product=${encodeURIComponent(slug)}&utm_source=${opts.channel || 'auto_reply'}&utm_medium=auto`;
+    return `• ${p.titleBn || p.title} — ৳${Number(p.price || 0).toLocaleString()} 👉 ${link}`;
+  });
+
+  const fallbackReply = `আসসালামু আলাইকুম${opts.customerName ? ` ${opts.customerName}` : ''}! ${storeName}-এ মেসেজ করার জন্য ধন্যবাদ।\n\nআমাদের ওয়েবসাইটের সেরা পণ্য ও অফার মূল্য:\n${productSummaries.join('\n')}\n\n🚚 সারা বাংলাদেশের ৬৪ জেলায় ক্যাশ অন ডেলিভারি (প্রোডাক্ট হাতে পেয়ে চেক করে পেমেন্ট)।\n🛒 সব পণ্য দেখুন: ${originUrl}\n📘 আমাদের Facebook Page: ${fbPageUrl}`;
+
+  const apiKey = String(process.env.GEMINI_API_KEY || saved?.settings?.aiSettings?.geminiApiKey || '').trim();
+  const inCooldown = Number(saved?.settings?.autoMarketingSuite?.lastGoogleLeadCooldownUntil || 0) > Date.now();
+  if (!apiKey || inCooldown) {
+    return fallbackReply;
+  }
+
+  try {
+    const genClient = new GoogleGenAI({ apiKey });
+    const prompt = `You are the live sales assistant of "${storeName}" (${originUrl}) in Bangladesh.
+Reply politely and concisely (3-5 short lines) in natural Bangladeshi Bengali (matching English if the customer wrote strictly in English).
+Customer (${opts.customerName || 'Guest'}) via ${opts.channel || 'website'} wrote:
+"${query.slice(0, 400)}"
+
+Live matching products from our website (MUST include exact prices & links):
+${matched
+  .map((p: any) => {
+    const slug = p.seo?.slug || p.id;
+    return `- ${p.titleBn || p.title} | Price: ৳${p.price} | Stock: ${p.stock} | Link: ${originUrl}/?product=${encodeURIComponent(slug)}`;
+  })
+  .join('\n')}
+
+Mention 64-district Cash on Delivery (0 advance) and full store URL ${originUrl}. Return plain text only.`;
+    const aiResp = await genClient.models.generateContent({
+      model: 'gemini-4-hydrogen',
+      contents: prompt
+    });
+    const text = String(aiResp.text || '').trim();
+    return text || fallbackReply;
+  } catch {
+    return fallbackReply;
+  }
+}
+
+app.post('/api/support/chat', async (req, res) => {
   const { sessions } = req.body || {};
   if (!Array.isArray(sessions)) {
     return res.status(400).json({ success: false, error: 'sessions array required' });
   }
   const saved = loadStoreData() || {};
-  saved.supportChats = mergeSupportChatSessions(saved.supportChats || [], sessions);
+  let merged = mergeSupportChatSessions(saved.supportChats || [], sessions);
+
+  // Instant Website Auto-Reply when a customer sends a new message in live chat
+  if (saved?.settings?.autoMarketingSuite?.autoInquiryResponder !== false) {
+    const originUrl = resolvePublicOrigin(req, saved);
+    for (let i = 0; i < merged.length; i++) {
+      const sess = merged[i];
+      if (!sess || sess.aiPaused || !Array.isArray(sess.messages) || sess.messages.length === 0) continue;
+      const lastMsg = sess.messages[sess.messages.length - 1];
+      const alreadyReplied = sess.messages.some((m: any) => m.id === `ai-reply-${lastMsg?.id}`);
+      if ((lastMsg?.sender === 'customer' || lastMsg?.sender === 'user') && !alreadyReplied && String(lastMsg.text || '').trim()) {
+        const replyText = await generateWebsiteCatalogAutoReply(saved, lastMsg.text, {
+          customerName: sess.customerName,
+          originUrl,
+          channel: 'chat'
+        });
+        const nowTime = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+        merged[i] = {
+          ...sess,
+          lastUpdated: new Date().toISOString(),
+          messages: [
+            ...sess.messages,
+            {
+              id: `ai-reply-${lastMsg.id}`,
+              sender: 'ai',
+              text: replyText,
+              textBn: replyText,
+              time: nowTime
+            }
+          ]
+        };
+      }
+    }
+  }
+
+  saved.supportChats = merged;
   saveStoreData(saved);
   broadcastWs({ type: 'chat:sync', supportChats: saved.supportChats });
   return res.json({ success: true, supportChats: saved.supportChats });
@@ -4984,8 +5184,8 @@ app.get('/api/whatsapp/webhook', (req, res) => {
   return res.sendStatus(403);
 });
 
-// Incoming Meta WhatsApp Cloud API Messages Webhook
-app.post('/api/whatsapp/webhook', (req, res) => {
+// Incoming Meta WhatsApp Cloud API Messages Webhook (with Instant Website-Catalog Auto-Reply)
+app.post('/api/whatsapp/webhook', async (req, res) => {
   try {
     const entry = req.body?.entry?.[0];
     const change = entry?.changes?.[0]?.value;
@@ -4995,6 +5195,8 @@ app.post('/api/whatsapp/webhook', (req, res) => {
       const saved = loadStoreData() || {};
       const existing: any[] = Array.isArray(saved.whatsappMessages) ? saved.whatsappMessages : [];
       const resellersList: any[] = Array.isArray(saved.resellers) ? saved.resellers : [];
+      const cloudCfg = saved?.settings?.marketingSettings?.whatsappCloudApi;
+      const originUrl = resolvePublicOrigin(req, saved);
 
       for (const m of incomingMsgs) {
         const fromDigits = String(m.from || '').replace(/[^0-9]/g, '');
@@ -5019,9 +5221,59 @@ app.post('/api/whatsapp/webhook', (req, res) => {
         };
         if (!existing.some((x) => x.id === nextMsg.id)) {
           existing.push(nextMsg);
+          // Send automatic website-catalog reply on WhatsApp
+          if (saved?.settings?.autoMarketingSuite?.autoInquiryResponder !== false) {
+            const replyText = await generateWebsiteCatalogAutoReply(saved, String(textBody), {
+              customerName: profileName,
+              originUrl,
+              channel: 'whatsapp'
+            });
+            let replyStatus: 'sent' | 'simulated' | 'failed' = 'simulated';
+            let outMsgId = `auto_wa_${Date.now()}`;
+            if (cloudCfg?.enabled && cloudCfg?.phoneNumberId && cloudCfg?.accessToken && fromDigits) {
+              try {
+                const waResp = await fetch(`https://graph.facebook.com/v21.0/${cloudCfg.phoneNumberId}/messages`, {
+                  method: 'POST',
+                  headers: {
+                    Authorization: `Bearer ${cloudCfg.accessToken}`,
+                    'Content-Type': 'application/json'
+                  },
+                  body: JSON.stringify({
+                    messaging_product: 'whatsapp',
+                    recipient_type: 'individual',
+                    to: fromDigits,
+                    type: 'text',
+                    text: { preview_url: true, body: replyText }
+                  })
+                });
+                const waJson: any = await waResp.json().catch(() => ({}));
+                if (waResp.ok) {
+                  replyStatus = 'sent';
+                  outMsgId = waJson?.messages?.[0]?.id || outMsgId;
+                } else {
+                  replyStatus = 'failed';
+                }
+              } catch {
+                replyStatus = 'failed';
+              }
+            }
+            existing.push({
+              id: `wa-autoreply-${nextMsg.id}`,
+              phone: last11 || fromDigits,
+              contactName: profileName,
+              contactType: matchedReseller ? 'reseller' : 'customer',
+              direction: 'outbound',
+              sender: 'ai',
+              text: replyText,
+              mode: replyStatus === 'sent' ? 'live' : 'simulated',
+              status: replyStatus,
+              messageId: outMsgId,
+              timestamp: new Date().toISOString()
+            });
+          }
         }
       }
-      saved.whatsappMessages = existing.slice(-300);
+      saved.whatsappMessages = existing.slice(-400);
       saveStoreData(saved);
       broadcastWs({ type: 'whatsapp:sync', whatsappMessages: saved.whatsappMessages });
     }
@@ -5041,8 +5293,8 @@ app.get('/api/whatsapp/messages', requireAdminAuth, (_req, res) => {
   });
 });
 
-// Storefront Customer Inquiry -> Direct Admin WhatsApp Support Thread + Live WebSocket Push
-app.post('/api/whatsapp/customer-inquiry', (req, res) => {
+// Storefront Customer Inquiry -> Direct Admin WhatsApp Support Thread + Instant Auto-Reply
+app.post('/api/whatsapp/customer-inquiry', async (req, res) => {
   try {
     const {
       phone,
@@ -5083,11 +5335,36 @@ app.post('/api/whatsapp/customer-inquiry', (req, res) => {
       timestamp: new Date().toISOString()
     };
 
-    saved.whatsappMessages = [...existing, threadMsg].slice(-300);
+    const nextThread = [...existing, threadMsg];
+    let autoReplyMsg: any = null;
+    if (saved?.settings?.autoMarketingSuite?.autoInquiryResponder !== false) {
+      const originUrl = resolvePublicOrigin(req, saved);
+      const replyText = await generateWebsiteCatalogAutoReply(saved, String(message).trim(), {
+        customerName: senderName,
+        productId,
+        originUrl,
+        channel: 'whatsapp'
+      });
+      autoReplyMsg = {
+        id: `wa-autoreply-${threadMsg.id}`,
+        phone: shortPhone,
+        contactName: matchedRes?.name || senderName,
+        contactType: matchedRes ? 'reseller' : 'customer',
+        direction: 'outbound',
+        sender: 'ai',
+        text: replyText,
+        mode: 'live',
+        status: 'sent',
+        timestamp: new Date().toISOString()
+      };
+      nextThread.push(autoReplyMsg);
+    }
+
+    saved.whatsappMessages = nextThread.slice(-400);
     saveStoreData(saved);
     broadcastWs({ type: 'whatsapp:sync', whatsappMessages: saved.whatsappMessages });
 
-    return res.json({ success: true, threadMsg });
+    return res.json({ success: true, threadMsg, autoReplyMsg });
   } catch (err: any) {
     return res.status(500).json({ success: false, error: err?.message || 'Failed to submit WhatsApp inquiry' });
   }
@@ -6134,7 +6411,7 @@ app.get('/api/inquiries', requireAdminAuth, (_req, res) => {
   return res.json({ success: true, inquiries: saved.chatInquiries || [] });
 });
 
-app.post('/api/inquiries', (req, res) => {
+app.post('/api/inquiries', async (req, res) => {
   const clean = sanitizeInput(req.body || {});
   const name = String(clean.name || '').trim();
   const countryCode = String(clean.countryCode || '+880').trim() || '+880';
@@ -6148,6 +6425,18 @@ app.post('/api/inquiries', (req, res) => {
   const saved = loadStoreData() || {};
   const list: any[] = Array.isArray(saved.chatInquiries) ? saved.chatInquiries : [];
   const fullPhone = phone.startsWith('+') ? phone : `${countryCode}${phone.replace(/^0+/, '')}`;
+  const originUrl = resolvePublicOrigin(req, saved);
+  const autoReplyEnabled = saved?.settings?.autoMarketingSuite?.autoInquiryResponder !== false;
+  const instantAutoReply = autoReplyEnabled
+    ? await generateWebsiteCatalogAutoReply(saved, queryText, {
+        customerName: name,
+        productId: clean.productId ? String(clean.productId) : undefined,
+        originUrl,
+        channel: 'inquiry'
+      })
+    : '';
+
+  const nowIso = new Date().toISOString();
   const item = {
     id: clean.id || `inq-${Date.now()}-${Math.floor(100 + Math.random() * 899)}`,
     visitorSessionId: clean.visitorSessionId ? String(clean.visitorSessionId) : undefined,
@@ -6158,9 +6447,12 @@ app.post('/api/inquiries', (req, res) => {
     productId: clean.productId ? String(clean.productId) : undefined,
     productTitle: clean.productTitle ? String(clean.productTitle) : undefined,
     productUrl: clean.productUrl ? String(clean.productUrl) : undefined,
-    status: 'new',
-    createdAt: new Date().toISOString(),
-    updatedAt: new Date().toISOString()
+    status: instantAutoReply ? 'replied' : 'new',
+    adminReply: instantAutoReply || undefined,
+    repliedAt: instantAutoReply ? nowIso : undefined,
+    aiAutoReplied: Boolean(instantAutoReply),
+    createdAt: nowIso,
+    updatedAt: nowIso
   };
 
   saved.chatInquiries = [item, ...list].slice(0, 500);
@@ -6170,13 +6462,24 @@ app.post('/api/inquiries', (req, res) => {
     (clean.visitorSessionId ? `chat-${clean.visitorSessionId}` : '') ||
     `chat-phone-${String(fullPhone).replace(/[^0-9]/g, '').slice(-11)}`;
   const nowTime = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-  const mirroredMsg = {
-    id: `inq-msg-${item.id}`,
-    sender: 'customer',
-    text: item.productTitle ? `[Inquiry · ${item.productTitle}]\n${queryText}` : `[Inquiry Form] ${queryText}`,
-    textBn: item.productTitle ? `[ইনকোয়ারি · ${item.productTitle}]\n${queryText}` : `[ইনকোয়ারি] ${queryText}`,
-    time: nowTime
-  };
+  const mirroredMsgs: any[] = [
+    {
+      id: `inq-msg-${item.id}`,
+      sender: 'customer',
+      text: item.productTitle ? `[Inquiry · ${item.productTitle}]\n${queryText}` : `[Inquiry Form] ${queryText}`,
+      textBn: item.productTitle ? `[ইনকোয়ারি · ${item.productTitle}]\n${queryText}` : `[ইনকোয়ারি] ${queryText}`,
+      time: nowTime
+    }
+  ];
+  if (instantAutoReply) {
+    mirroredMsgs.push({
+      id: `ai-reply-${item.id}`,
+      sender: 'ai',
+      text: instantAutoReply,
+      textBn: instantAutoReply,
+      time: nowTime
+    });
+  }
   const existingChats: any[] = Array.isArray(saved.supportChats) ? saved.supportChats : [];
   const prevSess = existingChats.find((s) => s.id === targetSessionId);
   const nextSess = prevSess
@@ -6186,10 +6489,10 @@ app.post('/api/inquiries', (req, res) => {
         customerName: name || prevSess.customerName,
         customerPhone: fullPhone || prevSess.customerPhone,
         status: 'open',
-        manualMode: true,
+        manualMode: !instantAutoReply,
         unreadByAdmin: (prevSess.unreadByAdmin || 0) + 1,
-        lastUpdated: new Date().toISOString(),
-        messages: [...(prevSess.messages || []), mirroredMsg]
+        lastUpdated: nowIso,
+        messages: [...(prevSess.messages || []), ...mirroredMsgs]
       }
     : {
         id: targetSessionId,
@@ -6197,10 +6500,10 @@ app.post('/api/inquiries', (req, res) => {
         customerName: name,
         customerPhone: fullPhone,
         status: 'open',
-        manualMode: true,
-        lastUpdated: new Date().toISOString(),
+        manualMode: !instantAutoReply,
+        lastUpdated: nowIso,
         unreadByAdmin: 1,
-        messages: [mirroredMsg]
+        messages: mirroredMsgs
       };
   saved.supportChats = mergeSupportChatSessions(existingChats, [nextSess]);
 
@@ -6210,7 +6513,7 @@ app.post('/api/inquiries', (req, res) => {
     type: 'chat:sync',
     supportChats: saved.supportChats,
     latestSessionId: targetSessionId,
-    latestSender: 'customer'
+    latestSender: instantAutoReply ? 'ai' : 'customer'
   });
   return res.json({ success: true, inquiry: item, inquiries: saved.chatInquiries, supportChats: saved.supportChats });
 });
@@ -6778,6 +7081,110 @@ async function pushBatchToN8nWebhook(
   }
 }
 
+// Extract Facebook page slug/ID from URLs like https://www.facebook.com/buyonebdscom
+function extractFacebookTargetId(rawIdOrUrl?: string, fallbackPageUrl?: string): string {
+  const candidates = [String(rawIdOrUrl || '').trim(), String(fallbackPageUrl || '').trim()].filter(Boolean);
+  for (const val of candidates) {
+    if (/^\d+$/.test(val)) return val;
+    const cleaned = val.replace(/^@/, '').trim();
+    if (/^https?:\/\//i.test(cleaned) || /facebook\.com|fb\.com/i.test(cleaned)) {
+      try {
+        const u = new URL(/^https?:\/\//i.test(cleaned) ? cleaned : `https://${cleaned}`);
+        const idParam = u.searchParams.get('id');
+        if (idParam && /^\d+$/.test(idParam)) return idParam;
+        const segs = u.pathname.split('/').map((s) => s.trim()).filter(Boolean);
+        if (segs.length > 0 && !['share', 'sharer', 'pages', 'watch', 'reel'].includes(segs[0].toLowerCase())) {
+          return segs[0];
+        }
+        if (segs[0]?.toLowerCase() === 'pages' && segs[2]) return segs[2];
+      } catch {}
+    }
+    return cleaned;
+  }
+  return '';
+}
+
+async function resolveFacebookNumericPageId(target: string, token: string): Promise<string> {
+  if (!target || /^\d+$/.test(target) || !token) return target;
+  try {
+    const res = await fetch(
+      `https://graph.facebook.com/v21.0/${encodeURIComponent(target)}?fields=id,name&access_token=${encodeURIComponent(token)}`
+    );
+    const json: any = await res.json().catch(() => ({}));
+    if (res.ok && json?.id) return String(json.id);
+  } catch {}
+  return target;
+}
+
+function normalizeBdMobileNumber(raw?: string): { valid: boolean; local: string; wa: string } {
+  const digits = String(raw || '').replace(/[^0-9]/g, '');
+  let local = '';
+  if (/^8801[3-9]\d{8}$/.test(digits)) local = digits.slice(2);
+  else if (/^01[3-9]\d{8}$/.test(digits)) local = digits;
+  else if (/^1[3-9]\d{8}$/.test(digits)) local = `0${digits}`;
+  if (!/^01[3-9]\d{8}$/.test(local)) {
+    return { valid: false, local: '', wa: '' };
+  }
+  return { valid: true, local, wa: `88${local}` };
+}
+
+function extractStoreCustomerWaContacts(saved: any): any[] {
+  const byWa = new Map<string, any>();
+  const addContact = (name: string, phoneRaw: string, kind: string, district = '', sourceLabel = '') => {
+    const norm = normalizeBdMobileNumber(phoneRaw);
+    if (!norm.valid) return;
+    const prev = byWa.get(norm.wa);
+    if (prev) {
+      if (!prev.district && district) prev.district = district;
+      return;
+    }
+    byWa.set(norm.wa, {
+      id: `cust-${norm.wa}`,
+      name: String(name || 'Valued Buyer').trim() || 'Valued Buyer',
+      phone: norm.local,
+      waNumber: norm.wa,
+      district: String(district || '').trim(),
+      kind,
+      sourceLabel: sourceLabel || kind,
+      optOut: false,
+      createdAt: new Date().toISOString()
+    });
+  };
+
+  for (const o of Array.isArray(saved?.orders) ? saved.orders : []) {
+    addContact(o?.customer?.name, o?.customer?.phone, 'customer', o?.customer?.district, 'Store Order');
+  }
+  for (const c of Array.isArray(saved?.customerAccounts) ? saved.customerAccounts : []) {
+    addContact(c?.name, c?.phone, 'customer', c?.district, 'Customer Account');
+  }
+  for (const r of Array.isArray(saved?.resellers) ? saved.resellers : []) {
+    addContact(r?.name, r?.phone, 'reseller', r?.district, 'Reseller Partner');
+  }
+  for (const w of Array.isArray(saved?.wholesalers) ? saved.wholesalers : []) {
+    addContact(w?.companyName || w?.name, w?.phone, 'wholesaler', w?.district, 'Wholesale Partner');
+  }
+  for (const a of Array.isArray(saved?.affiliates) ? saved.affiliates : []) {
+    addContact(a?.name, a?.phone, 'customer', a?.district, 'Affiliate Partner');
+  }
+  for (const q of Array.isArray(saved?.chatInquiries) ? saved.chatInquiries : []) {
+    addContact(q?.name, q?.phone, 'inquiry', '', 'Chat Inquiry');
+  }
+  for (const cart of Array.isArray(saved?.abandonedCarts) ? saved.abandonedCarts : []) {
+    addContact(cart?.customerName, cart?.customerPhone, 'customer', cart?.district, 'Checkout Cart');
+  }
+  for (const pa of Array.isArray(saved?.priceAlerts) ? saved.priceAlerts : []) {
+    addContact('Price Alert Buyer', pa?.phone, 'customer', '', 'Price Drop Alert');
+  }
+  for (const wl of Array.isArray(saved?.waitlist) ? saved.waitlist : []) {
+    addContact('Waitlist Buyer', wl?.phone, 'customer', '', 'Restock Waitlist');
+  }
+  for (const wm of Array.isArray(saved?.whatsappMessages) ? saved.whatsappMessages : []) {
+    addContact(wm?.contactName, wm?.phone, wm?.contactType || 'customer', '', 'WhatsApp Thread');
+  }
+
+  return Array.from(byWa.values());
+}
+
 // Dispatch a single social post to Webhook, n8n, Facebook Graph API, Instagram Graph API, or Telegram Bot API
 async function dispatchSocialPostItem(
   post: any,
@@ -6787,9 +7194,12 @@ async function dispatchSocialPostItem(
   storeName = 'BuyOne BD'
 ): Promise<{ ok: boolean; error?: string; externalPostId?: string; dispatchLog?: string }> {
   const preferredImage = post.bannerUrl || post.imageUrl || '';
+  const fbPageUrl = channelCfg?.pageUrl || (String(channelCfg?.pageOrChannelId || '').includes('facebook.com') ? channelCfg.pageOrChannelId : 'https://www.facebook.com/buyonebdscom');
   const fullMessage = `${post.title ? `${post.title}\n\n` : ''}${post.caption || ''}${
     Array.isArray(post.hashtags) && post.hashtags.length > 0 ? `\n\n${post.hashtags.join(' ')}` : ''
-  }${post.productUrl ? `\n\n🛒 অর্ডার লিংক / Order Now: ${post.productUrl}` : ''}`.trim();
+  }${post.productUrl ? `\n\n🛒 অর্ডার লিংক / Order Now: ${post.productUrl}` : ''}${
+    post.platform === 'facebook' && fbPageUrl ? `\n📘 Page: ${fbPageUrl}` : ''
+  }`.trim();
 
   // 1. Channel-specific Webhook (Make / Zapier / n8n / Custom Server)
   if (channelCfg?.webhookUrl && /^https?:\/\//i.test(channelCfg.webhookUrl)) {
@@ -6805,6 +7215,7 @@ async function dispatchSocialPostItem(
           postId: post.id,
           platform: post.platform,
           pageOrChannelId: channelCfg.pageOrChannelId || '',
+          pageUrl: channelCfg.pageUrl || fbPageUrl,
           title: post.title,
           viralHook: post.viralHook || '',
           caption: fullMessage,
@@ -6847,11 +7258,13 @@ async function dispatchSocialPostItem(
     }
   }
 
-  // 2. Direct Facebook Page Graph API v21.0 (Supports AI Video Reel OR Promo Banner PNG/Photo)
-  if (post.platform === 'facebook' && channelCfg?.pageOrChannelId && channelCfg?.accessToken) {
+  // 2. Direct Facebook Page Graph API v21.0 (Supports URL/Slug Resolution + AI Video Reel OR Promo Banner PNG/Photo)
+  if (post.platform === 'facebook' && (channelCfg?.pageOrChannelId || channelCfg?.pageUrl) && channelCfg?.accessToken) {
     try {
-      const pageId = encodeURIComponent(String(channelCfg.pageOrChannelId).trim());
       const token = String(channelCfg.accessToken).trim();
+      const rawTarget = extractFacebookTargetId(channelCfg.pageOrChannelId, channelCfg.pageUrl || 'https://www.facebook.com/buyonebdscom');
+      const resolvedPageId = await resolveFacebookNumericPageId(rawTarget, token);
+      const pageId = encodeURIComponent(resolvedPageId);
       const hasVideo = Boolean(post.videoUrl && /^https?:\/\//i.test(post.videoUrl) && !post.videoUrl.includes('localhost'));
       const hasImage = Boolean(preferredImage && /^https?:\/\//i.test(preferredImage) && !preferredImage.includes('localhost'));
       const endpoint = hasVideo
@@ -6877,7 +7290,7 @@ async function dispatchSocialPostItem(
       return {
         ok: true,
         externalPostId: String(json?.post_id || json?.id || ''),
-        dispatchLog: `Published directly to Facebook Page (${json?.post_id || json?.id || 'OK'})`
+        dispatchLog: `Published ${hasVideo ? 'Reel Video' : hasImage ? 'Banner' : 'Post'} to Facebook Page (${rawTarget}: ${json?.post_id || json?.id || 'OK'})`
       };
     } catch (err: any) {
       return { ok: false, error: err?.message || 'FB Graph error', dispatchLog: err?.message || 'FB Graph error' };
@@ -7020,10 +7433,14 @@ app.post('/api/social/test-channel', requireAdminAuth, async (req, res) => {
           : `Webhook endpoint returned HTTP ${resp.status}`
       });
     }
-    if ((platform === 'facebook' || platform === 'instagram') && config.pageOrChannelId && config.accessToken) {
+    if ((platform === 'facebook' || platform === 'instagram') && (config.pageOrChannelId || config.pageUrl) && config.accessToken) {
       const fields = platform === 'facebook' ? 'id,name' : 'id,username';
+      const targetId =
+        platform === 'facebook'
+          ? extractFacebookTargetId(config.pageOrChannelId, config.pageUrl || 'https://www.facebook.com/buyonebdscom')
+          : String(config.pageOrChannelId).trim();
       const resp = await fetch(
-        `https://graph.facebook.com/v21.0/${encodeURIComponent(String(config.pageOrChannelId).trim())}?fields=${fields}&access_token=${encodeURIComponent(String(config.accessToken).trim())}`
+        `https://graph.facebook.com/v21.0/${encodeURIComponent(targetId)}?fields=${fields}&access_token=${encodeURIComponent(String(config.accessToken).trim())}`
       );
       const json: any = await resp.json().catch(() => ({}));
       if (!resp.ok || json?.error) {
@@ -7034,7 +7451,7 @@ app.post('/api/social/test-channel', requireAdminAuth, async (req, res) => {
       }
       return res.json({
         success: true,
-        message: `Connected to ${json.name || json.username || json.id}`
+        message: `Connected to ${json.name || json.username || json.id} (ID: ${json.id})`
       });
     }
     if (platform === 'telegram' && config.pageOrChannelId && config.accessToken) {
@@ -7507,10 +7924,14 @@ app.post('/api/ai/viral-autopilot-post', requireAdminAuth, async (req, res) => {
     const saved = loadStoreData() || {};
     const originUrl = resolvePublicOrigin(req, saved);
     const storeName = saved?.settings?.storeName || 'BuyOne BD';
-    const catalog = getVisibleCatalogProducts(saved).filter((p: any) => Number(p.stock ?? 0) > 0);
+    const visibleCatalog = getVisibleCatalogProducts(saved);
+    const inStockCatalog = visibleCatalog.filter((p: any) => Number(p.stock ?? 0) > 0);
+    const catalog = inStockCatalog.length > 0 ? inStockCatalog : visibleCatalog;
     const {
       productIds,
       productId,
+      allProducts = false,
+      forceRegenerate = false,
       platforms = ['facebook', 'instagram', 'tiktok', 'youtube', 'telegram'],
       generateBanner = true,
       generateVideo = true,
@@ -7522,10 +7943,11 @@ app.post('/api/ai/viral-autopilot-post', requireAdminAuth, async (req, res) => {
 
     const n8nCfg = { ...(saved?.settings?.n8nAutomation || {}), ...(n8nOverride || {}) };
     const requestedIds: string[] = Array.isArray(productIds) && productIds.length > 0 ? productIds : productId ? [productId] : [];
-    const targets =
-      requestedIds.length > 0
-        ? catalog.filter((p: any) => requestedIds.includes(p.id))
-        : catalog.slice(0, 1);
+    const targets = allProducts
+      ? catalog.slice(0, 50)
+      : requestedIds.length > 0
+      ? catalog.filter((p: any) => requestedIds.includes(p.id))
+      : catalog.slice(0, 1);
 
     if (targets.length === 0) {
       const anyProd = Array.isArray(saved.products) && saved.products.length > 0 ? [saved.products[0]] : [];
@@ -7545,10 +7967,9 @@ app.post('/api/ai/viral-autopilot-post', requireAdminAuth, async (req, res) => {
     const nowMs = Date.now();
     const nowIso = new Date(nowMs).toISOString();
 
-    for (let tIdx = 0; tIdx < targets.slice(0, 3).length; tIdx++) {
+    for (let tIdx = 0; tIdx < targets.length; tIdx++) {
       const prod = targets[tIdx];
       let firstViralHook = '';
-      const perProductPosts: any[] = [];
 
       // Pre-generate platform captions + viral hashtags first so hook feeds banner
       const genPerPlatform: Record<string, any> = {};
@@ -7561,10 +7982,11 @@ app.post('/api/ai/viral-autopilot-post', requireAdminAuth, async (req, res) => {
             : `VIRAL TRENDING BD DEAL`,
           title: `🔥 ${prod.titleBn || prod.title}`,
           caption: `🔥 ${prod.titleBn || prod.title}\n💰 অফার মূল্য: মাত্র ৳${Number(prod.price || 0).toLocaleString()}\n🚚 সারাদেশের ৬৪ জেলায় ১ টাকাও অগ্রিম ছাড়া ক্যাশ অন ডেলিভারি।\n👉 অর্ডার লিংক: ${utmUrl}`,
-          hashtags: ['#BuyOneBD', '#ViralBD', '#TikTokMadeMeBuyItBD', '#CashOnDeliveryBD', '#BangladeshShopping', `#${pl}BD`, '#DhakaDeals', '#FlashSaleBD'],
+          hashtags: ['#BuyOneBD', '#buyonebdscom', '#ViralBD', '#CashOnDeliveryBD', '#BangladeshShopping', `#${pl}BD`, '#DhakaDeals', '#FlashSaleBD'],
           productUrl: utmUrl
         };
-        if (process.env.GEMINI_API_KEY) {
+        // For bulk full-catalog runs > 5 items, call Gemini on first 5 products or when key exists cleanly without blocking timeout
+        if (process.env.GEMINI_API_KEY && (targets.length <= 5 || tIdx < 5)) {
           try {
             gen = await generateSocialCaptionWithGemini(prod, pl, lang === 'en' ? 'en' : 'bn', storeName, originUrl);
           } catch {}
@@ -7573,12 +7995,25 @@ app.post('/api/ai/viral-autopilot-post', requireAdminAuth, async (req, res) => {
         genPerPlatform[pl] = gen;
       }
 
-      // Render real PNG Square Promo Banner, PNG Vertical Reels Cover & 6s H.264 MP4 Promo Video
-      const media = await generateViralMediaAssetsForProduct(prod, storeName, originUrl, {
-        generateBanner: Boolean(generateBanner),
-        generateVideo: Boolean(generateVideo),
-        hookHeadline: firstViralHook
-      });
+      // Reuse already-rendered Reel/Banner files on disk for bulk speed unless forceRegenerate is set
+      const existingMediaPost = !forceRegenerate
+        ? posts.find((p) => p.productId === prod.id && p.bannerUrl && p.videoUrl)
+        : null;
+      let media: any;
+      if (existingMediaPost) {
+        media = {
+          squareBannerUrl: existingMediaPost.bannerUrl,
+          verticalBannerUrl: existingMediaPost.verticalBannerUrl || existingMediaPost.bannerUrl,
+          videoUrl: existingMediaPost.videoUrl,
+          rawImageUrl: existingMediaPost.imageUrl || prod.images?.[0] || ''
+        };
+      } else {
+        media = await generateViralMediaAssetsForProduct(prod, storeName, originUrl, {
+          generateBanner: Boolean(generateBanner),
+          generateVideo: Boolean(generateVideo),
+          hookHeadline: firstViralHook
+        });
+      }
       generatedMediaSummaries.push({
         productId: prod.id,
         productTitle: prod.title,
@@ -7621,7 +8056,6 @@ app.post('/api/ai/viral-autopilot-post', requireAdminAuth, async (req, res) => {
 
         posts.unshift(newPost);
         createdBatch.push(newPost);
-        perProductPosts.push(newPost);
       }
     }
 
@@ -7646,13 +8080,13 @@ app.post('/api/ai/viral-autopilot-post', requireAdminAuth, async (req, res) => {
       }
     }
 
-    saved.socialPosts = posts.slice(0, 300);
+    saved.socialPosts = posts.slice(0, 400);
     saved.autoMarketingLogs = [
       {
         id: `amlog-viral-${nowMs}`,
         trigger: 'manual_sweep',
-        summary: `AI Viral Studio generated ${generatedMediaSummaries.length} media kit(s) (Banner + Video) & scheduled ${createdBatch.length} posts${n8nPushResult?.ok ? ' + Pushed to n8n' : ''}`,
-        details: createdBatch.map((p) => `${p.platform.toUpperCase()}: ${p.title}`),
+        summary: `AI Viral Studio generated ${generatedMediaSummaries.length} media kit(s) (Banner + Reel MP4) & scheduled ${createdBatch.length} posts${n8nPushResult?.ok ? ' + Pushed to n8n' : ''}`,
+        details: createdBatch.slice(0, 20).map((p) => `${p.platform.toUpperCase()}: ${p.title}`),
         actionsCount: createdBatch.length + (n8nPushResult?.ok ? 1 : 0),
         timestamp: nowIso
       },
@@ -7671,6 +8105,7 @@ app.post('/api/ai/viral-autopilot-post', requireAdminAuth, async (req, res) => {
 
     return res.json({
       success: true,
+      productsProcessed: targets.length,
       createdCount: createdBatch.length,
       createdPosts: createdBatch,
       mediaKits: generatedMediaSummaries,
@@ -8249,6 +8684,8 @@ async function runAutonomousMarketingSweep(
   createdBlogCount: number;
   repliedInquiriesCount: number;
   promoNotifCount: number;
+  collectedLeadsCount?: number;
+  autoAllMarketingDispatched?: number;
   logEntry?: any;
 }> {
   if (isAutoMarketingSweepRunning) {
@@ -8261,7 +8698,9 @@ async function runAutonomousMarketingSweep(
       preparedCartsCount: 0,
       createdBlogCount: 0,
       repliedInquiriesCount: 0,
-      promoNotifCount: 0
+      promoNotifCount: 0,
+      collectedLeadsCount: 0,
+      autoAllMarketingDispatched: 0
     };
   }
   isAutoMarketingSweepRunning = true;
@@ -8323,7 +8762,7 @@ async function runAutonomousMarketingSweep(
     const suiteActive = Boolean(suiteCfg.enabled) || Boolean(options.forceAll);
     const catalog: any[] = getVisibleCatalogProducts(saved).filter((p: any) => Number(p.stock ?? 0) > 0);
 
-    // 2. Recurring or Master Auto Daily 5-Platform Social Poster (FB, IG, TikTok, YT, Telegram)
+    // 2. Recurring or Master Auto Daily 5-Platform Social Poster (FB, IG, TikTok, YT, Telegram) + Full Catalog Reels Rotation
     if (catalog.length > 0 && (suiteActive || saved.settings?.socialAutoConfig)) {
       const sweepIntervalMs = Math.max(1, Number(suiteCfg.cycleIntervalHours) || 6) * 3600 * 1000;
       const lastSuiteSocialMs = suiteCfg.lastAutoSweepAt ? new Date(suiteCfg.lastAutoSweepAt).getTime() : 0;
@@ -8333,87 +8772,103 @@ async function runAutonomousMarketingSweep(
       const suiteCfgAll = {
         autoGenerateViralMedia: true,
         autoPushToN8n: true,
+        autoAllCatalogReels: true,
         ...suiteCfg
       };
       const n8nCfg = saved.settings?.n8nAutomation;
       const autoGeneratedBatch: any[] = [];
       const cachedProductMedia: Record<string, { squareBannerUrl: string; verticalBannerUrl: string; videoUrl: string; rawImageUrl: string }> = {};
 
-      for (const platform of ['facebook', 'instagram', 'tiktok', 'youtube', 'telegram']) {
-        const ch = channels[platform] || { enabled: true };
-        const chIntervalMs = Math.max(1, Number(ch.intervalHours) || 6) * 3600 * 1000;
-        const chLastMs = ch.lastAutoPostedAt ? new Date(ch.lastAutoPostedAt).getTime() : 0;
-        const perChannelDue = Boolean(ch.enabled && ch.autoPostEnabled && nowMs - chLastMs >= chIntervalMs);
-        if (!isSuiteSocialDue && !perChannelDue) continue;
-        if (options.forceAll && ch.enabled === false) continue;
+      // When autoAllCatalogReels is on and forceAll is triggered, rotate up to 2 unposted products across all 5 channels (FB Page + Reels)
+      const roundRobinLimit = suiteCfgAll.autoAllCatalogReels && options.forceAll ? Math.min(2, catalog.length) : 1;
+      for (let rr = 0; rr < roundRobinLimit; rr++) {
+        for (const platform of ['facebook', 'instagram', 'tiktok', 'youtube', 'telegram']) {
+          const ch = channels[platform] || { enabled: true };
+          const chIntervalMs = Math.max(1, Number(ch.intervalHours) || 6) * 3600 * 1000;
+          const chLastMs = ch.lastAutoPostedAt ? new Date(ch.lastAutoPostedAt).getTime() : 0;
+          const perChannelDue = Boolean(ch.enabled && ch.autoPostEnabled && nowMs - chLastMs >= chIntervalMs);
+          if (rr === 0 && !isSuiteSocialDue && !perChannelDue) continue;
+          if (rr > 0 && !options.forceAll) continue;
+          if (options.forceAll && ch.enabled === false) continue;
 
-        // Prioritize products not recently posted on this platform
-        const recentProductIds = new Set(
-          posts.filter((p) => p.platform === platform).slice(0, Math.min(4, Math.max(0, catalog.length - 1))).map((p) => p.productId)
-        );
-        const candidates = catalog.filter((p) => !recentProductIds.has(p.id));
-        const pool = candidates.length > 0 ? candidates : catalog;
-        const pick = pool[Math.floor(Math.random() * pool.length)];
-        const slug = pick.seo?.slug || pick.id;
-        const productUrl = `${baseOrigin}/?product=${encodeURIComponent(slug)}&utm_source=${platform}&utm_medium=auto_ai`;
+          // Prioritize products not recently posted on this platform
+          const recentProductIds = new Set(
+            posts.filter((p) => p.platform === platform).slice(0, Math.max(1, catalog.length - 1)).map((p) => p.productId)
+          );
+          const candidates = catalog.filter((p) => !recentProductIds.has(p.id));
+          const pool = candidates.length > 0 ? candidates : catalog;
+          const pick = pool[rr % pool.length] || pool[Math.floor(Math.random() * pool.length)];
+          const slug = pick.seo?.slug || pick.id;
+          const productUrl = `${baseOrigin}/?product=${encodeURIComponent(slug)}&utm_source=${platform}&utm_medium=auto_ai`;
 
-        let gen = {
-          viralHook: pick.originalPrice && pick.originalPrice > pick.price ? `FLASH DEAL • SAVE ৳${pick.originalPrice - pick.price}` : 'VIRAL BEST SELLER',
-          title: pick.titleBn || pick.title,
-          caption: `🔥 ${pick.titleBn || pick.title}\n💰 স্পেশাল দাম: মাত্র ৳${pick.price}!\n🚚 সারা বাংলাদেশের ৬৪ জেলায় ক্যাশ অন ডেলিভারি।\n👉 অর্ডার লিংক: ${productUrl}`,
-          hashtags: ['#BuyOneBD', '#ViralBD', '#BangladeshShopping', '#CashOnDelivery', `#${platform}`],
-          productUrl
-        };
-        if (process.env.GEMINI_API_KEY) {
-          try {
-            gen = await generateSocialCaptionWithGemini(pick, platform, lang, storeName, baseOrigin);
-          } catch {}
+          let gen = {
+            viralHook: pick.originalPrice && pick.originalPrice > pick.price ? `FLASH DEAL • SAVE ৳${pick.originalPrice - pick.price}` : 'VIRAL BEST SELLER',
+            title: pick.titleBn || pick.title,
+            caption: `🔥 ${pick.titleBn || pick.title}\n💰 স্পেশাল দাম: মাত্র ৳${pick.price}!\n🚚 সারা বাংলাদেশের ৬৪ জেলায় ক্যাশ অন ডেলিভারি।\n👉 অর্ডার লিংক: ${productUrl}`,
+            hashtags: ['#BuyOneBD', '#buyonebdscom', '#ViralBD', '#BangladeshShopping', '#CashOnDelivery', `#${platform}`],
+            productUrl
+          };
+          if (process.env.GEMINI_API_KEY && rr === 0) {
+            try {
+              gen = await generateSocialCaptionWithGemini(pick, platform, lang, storeName, baseOrigin);
+            } catch {}
+          }
+
+          if (suiteCfgAll.autoGenerateViralMedia !== false && !cachedProductMedia[pick.id]) {
+            const existingWithVideo = posts.find((p) => p.productId === pick.id && p.bannerUrl && p.videoUrl);
+            if (existingWithVideo) {
+              cachedProductMedia[pick.id] = {
+                squareBannerUrl: existingWithVideo.bannerUrl,
+                verticalBannerUrl: existingWithVideo.verticalBannerUrl || existingWithVideo.bannerUrl,
+                videoUrl: existingWithVideo.videoUrl,
+                rawImageUrl: existingWithVideo.imageUrl || pick.images?.[0] || ''
+              };
+            } else {
+              cachedProductMedia[pick.id] = await generateViralMediaAssetsForProduct(pick, storeName, baseOrigin, {
+                generateBanner: true,
+                generateVideo: true,
+                hookHeadline: gen.viralHook
+              });
+            }
+          }
+          const renderedMedia = cachedProductMedia[pick.id];
+
+          const newPost: any = {
+            id: `soc-${Date.now()}-${rr}-${Math.floor(100 + Math.random() * 899)}`,
+            platform,
+            productId: pick.id,
+            productTitle: pick.title,
+            viralHook: gen.viralHook,
+            title: gen.title,
+            caption: gen.caption,
+            hashtags: gen.hashtags,
+            productUrl: gen.productUrl,
+            imageUrl: pick.images?.[0] || '',
+            bannerUrl: renderedMedia?.squareBannerUrl || pick.images?.[0] || '',
+            verticalBannerUrl: renderedMedia?.verticalBannerUrl || pick.images?.[0] || '',
+            videoUrl: renderedMedia?.videoUrl || undefined,
+            mediaType: renderedMedia?.videoUrl ? 'video' : renderedMedia?.squareBannerUrl ? 'banner' : 'image',
+            scheduledAt: nowIso,
+            status: 'scheduled',
+            autoGenerated: true,
+            createdAt: nowIso
+          };
+          const disp = await dispatchSocialPostItem(newPost, ch, n8nCfg, baseOrigin, storeName);
+          newPost.status = disp.ok ? 'published' : 'failed';
+          newPost.publishedAt = disp.ok ? nowIso : undefined;
+          newPost.errorNote = disp.error || '';
+          newPost.externalPostId = disp.externalPostId || '';
+          newPost.dispatchLog = disp.dispatchLog || '';
+          posts.unshift(newPost);
+          autoGeneratedBatch.push(newPost);
+          saved.settings.socialAutoConfig = saved.settings.socialAutoConfig || {};
+          saved.settings.socialAutoConfig[platform] = {
+            ...(saved.settings.socialAutoConfig[platform] || { enabled: true }),
+            lastAutoPostedAt: nowIso
+          };
+          createdSocialCount++;
+          changed = true;
         }
-
-        if (suiteCfgAll.autoGenerateViralMedia !== false && !cachedProductMedia[pick.id]) {
-          cachedProductMedia[pick.id] = await generateViralMediaAssetsForProduct(pick, storeName, baseOrigin, {
-            generateBanner: true,
-            generateVideo: true,
-            hookHeadline: gen.viralHook
-          });
-        }
-        const renderedMedia = cachedProductMedia[pick.id];
-
-        const newPost: any = {
-          id: `soc-${Date.now()}-${Math.floor(100 + Math.random() * 899)}`,
-          platform,
-          productId: pick.id,
-          productTitle: pick.title,
-          viralHook: gen.viralHook,
-          title: gen.title,
-          caption: gen.caption,
-          hashtags: gen.hashtags,
-          productUrl: gen.productUrl,
-          imageUrl: pick.images?.[0] || '',
-          bannerUrl: renderedMedia?.squareBannerUrl || pick.images?.[0] || '',
-          verticalBannerUrl: renderedMedia?.verticalBannerUrl || pick.images?.[0] || '',
-          videoUrl: renderedMedia?.videoUrl || undefined,
-          mediaType: renderedMedia?.videoUrl ? 'video' : renderedMedia?.squareBannerUrl ? 'banner' : 'image',
-          scheduledAt: nowIso,
-          status: 'scheduled',
-          autoGenerated: true,
-          createdAt: nowIso
-        };
-        const disp = await dispatchSocialPostItem(newPost, ch, n8nCfg, baseOrigin, storeName);
-        newPost.status = disp.ok ? 'published' : 'failed';
-        newPost.publishedAt = disp.ok ? nowIso : undefined;
-        newPost.errorNote = disp.error || '';
-        newPost.externalPostId = disp.externalPostId || '';
-        newPost.dispatchLog = disp.dispatchLog || '';
-        posts.unshift(newPost);
-        autoGeneratedBatch.push(newPost);
-        saved.settings.socialAutoConfig = saved.settings.socialAutoConfig || {};
-        saved.settings.socialAutoConfig[platform] = {
-          ...(saved.settings.socialAutoConfig[platform] || { enabled: true }),
-          lastAutoPostedAt: nowIso
-        };
-        createdSocialCount++;
-        changed = true;
       }
       if (
         autoGeneratedBatch.length > 0 &&
@@ -8432,10 +8887,10 @@ async function runAutonomousMarketingSweep(
         }
       }
       if (createdSocialCount > 0) {
-        actionsTaken.push(`Auto-created & posted ${createdSocialCount} viral promo posts`);
+        actionsTaken.push(`Auto-created & posted ${createdSocialCount} viral promo + Reel posts`);
       }
     }
-    saved.socialPosts = posts.slice(0, 300);
+    saved.socialPosts = posts.slice(0, 400);
 
     // 3. Autonomous Abandoned Cart AI Recovery Message Preparation
     if (suiteActive && suiteCfg.autoAbandonedCartWinback && Array.isArray(saved.abandonedCarts)) {
@@ -8690,6 +9145,120 @@ Mention 64-district Cash on Delivery & 7-day replacement warranty. Return plain 
       }
     }
 
+    // 8. Automatic Background Google Search BD Lead Collector (with Quota Cooldown Guard)
+    let collectedLeadsCount = 0;
+    if (suiteActive && suiteCfg.autoGoogleLeadCollector !== false) {
+      const leadIntervalMs = Math.max(1, Number(suiteCfg.googleLeadIntervalHours) || 6) * 3600 * 1000;
+      const lastLeadMs = suiteCfg.lastGoogleLeadAt ? new Date(suiteCfg.lastGoogleLeadAt).getTime() : 0;
+      const cooldownUntil = Number((suiteCfg as any).lastGoogleLeadCooldownUntil || 0);
+      const isDue = (nowMs - lastLeadMs >= leadIntervalMs || (Boolean(options.forceAll) && nowMs - lastLeadMs >= 15 * 60 * 1000)) && nowMs >= cooldownUntil;
+      if (isDue) {
+        const keywords = Array.isArray(suiteCfg.googleLeadKeywords) && suiteCfg.googleLeadKeywords.length > 0
+          ? suiteCfg.googleLeadKeywords
+          : [
+              'women boutique fashion skincare lifestyle shop Bangladesh Facebook page WhatsApp',
+              'gadget electronics mobile accessories wholesaler Dhaka Bangladesh WhatsApp',
+              'online watch jewelry gift shop Bangladesh Facebook page WhatsApp number',
+              'corporate gift wholesale retailer Chattogram Sylhet Bangladesh WhatsApp'
+            ];
+        const idx = Number((suiteCfg as any).googleLeadRotationIdx || 0) % keywords.length;
+        const rotQuery = keywords[idx];
+        const gRes = await runGoogleBdLeadCollection(saved, {
+          query: rotQuery,
+          category: 'Auto Google Lead',
+          district: 'Bangladesh',
+          maxResults: 12
+        });
+        suiteCfg.lastGoogleLeadAt = nowIso;
+        (suiteCfg as any).googleLeadRotationIdx = (idx + 1) % keywords.length;
+        if (gRes.ok) {
+          suiteCfg.lastGoogleLeadError = '';
+          collectedLeadsCount = gRes.addedCount || 0;
+          if (collectedLeadsCount > 0) {
+            actionsTaken.push(`Auto-collected ${collectedLeadsCount} new BD WhatsApp leads from Google`);
+          }
+        } else {
+          suiteCfg.lastGoogleLeadError = gRes.error || '';
+          if (gRes.status === 429) {
+            (suiteCfg as any).lastGoogleLeadCooldownUntil = nowMs + 30 * 60 * 1000;
+          }
+        }
+        changed = true;
+      }
+    }
+
+    // 9. Autonomous All-Catalog Viral Marketing Dispatch (WhatsApp Cloud API / Messenger Subscribers / n8n Webhook)
+    let autoAllMarketingDispatched = 0;
+    if (suiteActive && suiteCfg.autoAllCatalogMarketing !== false && catalog.length > 0 && (createdSocialCount > 0 || options.forceAll)) {
+      const fbCfg = saved.settings?.socialAutoConfig?.facebook || {};
+      const cloudCfg = saved.settings?.marketingSettings?.whatsappCloudApi;
+      const fbPageUrl = fbCfg.pageUrl || 'https://www.facebook.com/buyonebdscom';
+      const topLines = catalog.slice(0, 5).map((p: any, i: number) => {
+        const slug = p.seo?.slug || p.id;
+        return `${i + 1}. ${p.titleBn || p.title} — ৳${Number(p.price || 0).toLocaleString()} 👉 ${baseOrigin}/?product=${encodeURIComponent(slug)}&utm_source=auto_marketing`;
+      });
+      const allCatalogMsg = `🔥 *${storeName} ভাইরাল ক্যাটালগ অফার!*\n৬৪ জেলায় ক্যাশ অন ডেলিভারি:\n\n${topLines.join('\n')}\n\n📘 Facebook Page & Reels: ${fbPageUrl}`;
+
+      const waRecipients = [
+        ...extractStoreCustomerWaContacts(saved),
+        ...(Array.isArray(saved.marketingLeads) ? saved.marketingLeads.filter((l: any) => !l.optOut) : [])
+      ].slice(0, 30);
+
+      if (cloudCfg?.enabled && cloudCfg?.phoneNumberId && cloudCfg?.accessToken && waRecipients.length > 0) {
+        for (const r of waRecipients.slice(0, 15)) {
+          try {
+            const waResp = await fetch(`https://graph.facebook.com/v21.0/${cloudCfg.phoneNumberId}/messages`, {
+              method: 'POST',
+              headers: {
+                Authorization: `Bearer ${cloudCfg.accessToken}`,
+                'Content-Type': 'application/json'
+              },
+              body: JSON.stringify({
+                messaging_product: 'whatsapp',
+                recipient_type: 'individual',
+                to: r.waNumber,
+                type: 'text',
+                text: { preview_url: true, body: allCatalogMsg }
+              })
+            });
+            if (waResp.ok) autoAllMarketingDispatched++;
+          } catch {}
+        }
+        if (autoAllMarketingDispatched > 0) {
+          actionsTaken.push(`Auto-sent all-product offer to ${autoAllMarketingDispatched} WhatsApp contacts`);
+          changed = true;
+        }
+      }
+
+      // Auto-send to opted-in Facebook Messenger 24h subscribers when Page Access Token is set
+      const messengerList: any[] = Array.isArray(saved.messengerContacts) ? saved.messengerContacts : [];
+      if (fbCfg?.accessToken && messengerList.length > 0) {
+        let mSent = 0;
+        for (const mc of messengerList.filter((m) => m.psid && !m.optOut && m.canAutoReply).slice(0, 15)) {
+          try {
+            const mResp = await fetch(
+              `https://graph.facebook.com/v21.0/me/messages?access_token=${encodeURIComponent(String(fbCfg.accessToken).trim())}`,
+              {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                  recipient: { id: mc.psid },
+                  message: { text: allCatalogMsg },
+                  messaging_type: 'RESPONSE'
+                })
+              }
+            );
+            if (mResp.ok) mSent++;
+          } catch {}
+        }
+        if (mSent > 0) {
+          autoAllMarketingDispatched += mSent;
+          actionsTaken.push(`Auto-sent all-product offer to ${mSent} Messenger contacts`);
+          changed = true;
+        }
+      }
+    }
+
     let logEntry: any = null;
     if (changed || options.forceAll) {
       suiteCfg.lastAutoSweepAt = nowIso;
@@ -8701,14 +9270,16 @@ Mention 64-district Cash on Delivery & 7-day replacement warranty. Return plain 
         preparedCartsCount +
         createdBlogCount +
         repliedInquiriesCount +
-        promoNotifCount;
+        promoNotifCount +
+        collectedLeadsCount +
+        autoAllMarketingDispatched;
       logEntry = {
         id: `amlog-${Date.now()}-${Math.floor(10 + Math.random() * 89)}`,
         trigger: options.trigger || 'background_daemon',
         summary:
           actionsTaken.length > 0
             ? actionsTaken.join(' · ')
-            : 'Checked all auto-marketing & support queues — everything up to date.',
+            : 'Checked all auto-marketing, Google leads & support queues — everything up to date.',
         details: actionsTaken,
         actionsCount: totalActions,
         timestamp: nowIso
@@ -8720,6 +9291,7 @@ Mention 64-district Cash on Delivery & 7-day replacement warranty. Return plain 
         autoMarketingLogs: saved.autoMarketingLogs,
         socialPosts: saved.socialPosts,
         blogs: saved.blogs,
+        marketingLeads: saved.marketingLeads,
         settings: saved.settings
       });
       if (dispatchedSocialCount > 0 || createdSocialCount > 0) {
@@ -8737,6 +9309,8 @@ Mention 64-district Cash on Delivery & 7-day replacement warranty. Return plain 
       createdBlogCount,
       repliedInquiriesCount,
       promoNotifCount,
+      collectedLeadsCount,
+      autoAllMarketingDispatched,
       logEntry
     };
   } finally {
@@ -8791,6 +9365,779 @@ app.post('/api/ai/auto-marketing/run-now', requireAdminAuth, async (req, res) =>
     });
   } catch (err: any) {
     return res.status(500).json({ success: false, error: err?.message || 'Autonomous marketing sweep failed' });
+  }
+});
+
+// Unified Audience: Store Customers + Bangladesh Google/Directory WhatsApp Leads
+app.get('/api/marketing/bd-leads', requireAdminAuth, (_req, res) => {
+  const saved = loadStoreData() || {};
+  const customers = extractStoreCustomerWaContacts(saved);
+  const storedLeads: any[] = Array.isArray(saved.marketingLeads) ? saved.marketingLeads : [];
+  return res.json({
+    success: true,
+    customers,
+    leads: storedLeads,
+    counts: {
+      customers: customers.length,
+      googleLeads: storedLeads.filter((l) => !l.optOut).length,
+      totalReachable: customers.length + storedLeads.filter((l) => !l.optOut).length
+    }
+  });
+});
+
+// Reusable Google Search Grounding Bangladesh Lead Collector (used by API & Autonomous Daemon)
+async function runGoogleBdLeadCollection(
+  saved: any,
+  params: { query?: string; category?: string; district?: string; maxResults?: number } = {}
+): Promise<{
+  ok: boolean;
+  status: number;
+  error?: string;
+  addedCount: number;
+  discovered: any[];
+  leads: any[];
+  groundingSources: { title: string; url: string }[];
+  rawSummary?: string;
+}> {
+  const {
+    query = 'gadget electronics wholesaler shop Bangladesh WhatsApp contact number',
+    category = 'Gadgets & Electronics',
+    district = 'Dhaka',
+    maxResults = 15
+  } = params;
+
+  const apiKey = String(process.env.GEMINI_API_KEY || saved?.settings?.aiSettings?.geminiApiKey || '').trim();
+  const existingLeads: any[] = Array.isArray(saved.marketingLeads) ? [...saved.marketingLeads] : [];
+  if (!apiKey) {
+    return {
+      ok: false,
+      status: 400,
+      error: 'GEMINI_API_KEY is required on the server to query Google Search grounding for public Bangladesh leads.',
+      addedCount: 0,
+      discovered: [],
+      leads: existingLeads,
+      groundingSources: []
+    };
+  }
+
+  try {
+    const genClient = new GoogleGenAI({ apiKey });
+    const searchQuery = String(query || `${category} ${district} Bangladesh WhatsApp contact phone`).trim();
+    const prompt = `Search Google for real, publicly listed businesses, merchants, shops, wholesalers, or public Facebook/directory pages in Bangladesh matching: "${searchQuery}" (City/District focus: ${district}, Category: ${category}).
+List up to ${Math.min(25, Math.max(5, Number(maxResults) || 15))} real public listings that visibly display a Bangladesh phone or WhatsApp number (01XXXXXXXXX or +8801XXXXXXXXX).
+STRICT RULES:
+- ONLY include phone numbers that genuinely appear in the Google Search results you retrieved.
+- NEVER invent, guess, or fabricate phone numbers. If a listing has no public phone number in the search results, omit it.
+- Output one entry per line in exact format:
+  Business Name | 01XXXXXXXXX | District | Source Website/Page`;
+
+    const aiResp = await genClient.models.generateContent({
+      model: 'gemini-4-hydrogen',
+      contents: prompt,
+      config: {
+        tools: [{ googleSearch: {} }]
+      }
+    });
+
+    const rawText = String(aiResp.text || '').trim();
+    const chunks = aiResp.candidates?.[0]?.groundingMetadata?.groundingChunks || [];
+    const groundingSources = chunks
+      .map((c: any) => ({
+        title: String(c?.web?.title || '').trim(),
+        url: String(c?.web?.uri || '').trim()
+      }))
+      .filter((s: any) => /^https?:\/\//i.test(s.url));
+
+    const existingCustomers = extractStoreCustomerWaContacts(saved);
+    const seenWa = new Set<string>([
+      ...existingLeads.map((l) => String(l.waNumber || '')),
+      ...existingCustomers.map((c) => String(c.waNumber || ''))
+    ]);
+
+    const discovered: any[] = [];
+    const nowIso = new Date().toISOString();
+    const lines = rawText.split(/\r?\n/);
+
+    for (const line of lines) {
+      const matches = line.match(/(?:\+?88[-\s]?)?(01[3-9]\d{2}[-\s]?\d{6})/g);
+      if (!matches) continue;
+      for (const m of matches) {
+        const norm = normalizeBdMobileNumber(m);
+        if (!norm.valid || seenWa.has(norm.wa)) continue;
+        seenWa.add(norm.wa);
+
+        const parts = line.split('|').map((s) => s.trim()).filter(Boolean);
+        const rawName = (parts[0] || '').replace(/^[-*\d.)\s]+/, '').trim();
+        const bizDistrict = parts[2] || district || 'Bangladesh';
+        const srcHint = parts[3] || '';
+        const matchedSource =
+          groundingSources.find((gs: any) =>
+            srcHint && (gs.url.toLowerCase().includes(srcHint.toLowerCase()) || gs.title.toLowerCase().includes(srcHint.toLowerCase()))
+          ) || groundingSources[0];
+
+        discovered.push({
+          id: `glead-${norm.wa}-${Date.now().toString(36)}`,
+          name: rawName && !/^\+?88?01/.test(rawName) ? rawName.slice(0, 90) : `${category} Business (${norm.local})`,
+          phone: norm.local,
+          waNumber: norm.wa,
+          district: bizDistrict.slice(0, 60),
+          category,
+          kind: 'google_lead',
+          sourceLabel: matchedSource?.title || srcHint || 'Google Search Grounding',
+          sourceUrl: matchedSource?.url || undefined,
+          optOut: false,
+          createdAt: nowIso
+        });
+      }
+    }
+
+    if (discovered.length > 0) {
+      saved.marketingLeads = [...discovered, ...existingLeads].slice(0, 1000);
+      saved.autoMarketingLogs = [
+        {
+          id: `amlog-glead-${Date.now()}`,
+          trigger: 'manual_sweep',
+          summary: `Google Search discovered ${discovered.length} public BD business WhatsApp leads for "${searchQuery}"`,
+          details: discovered.slice(0, 10).map((d) => `${d.name} (${d.phone})`),
+          actionsCount: discovered.length,
+          timestamp: nowIso
+        },
+        ...(Array.isArray(saved.autoMarketingLogs) ? saved.autoMarketingLogs : [])
+      ].slice(0, 60);
+      saveStoreData(saved);
+      broadcastWs({ type: 'marketingLeads:sync', marketingLeads: saved.marketingLeads });
+    }
+
+    return {
+      ok: true,
+      status: 200,
+      addedCount: discovered.length,
+      discovered,
+      leads: saved.marketingLeads || existingLeads,
+      groundingSources,
+      rawSummary: rawText
+    };
+  } catch (err: any) {
+    const rawMsg = String(err?.message || 'Google BD lead search failed');
+    const isQuota = /429|RESOURCE_EXHAUSTED|quota/i.test(rawMsg);
+    return {
+      ok: false,
+      status: isQuota ? 429 : 500,
+      error: isQuota
+        ? 'Gemini Google Search quota temporarily reached (HTTP 429). Please retry in a moment or paste/import public BD numbers below.'
+        : rawMsg.slice(0, 260),
+      addedCount: 0,
+      discovered: [],
+      leads: existingLeads,
+      groundingSources: []
+    };
+  }
+}
+
+// Collect Real Public Bangladesh Business/Merchant WhatsApp & Contact Numbers via Gemini Google Search Grounding
+app.post('/api/marketing/bd-leads/collect-google', requireAdminAuth, async (req, res) => {
+  const saved = loadStoreData() || {};
+  const result = await runGoogleBdLeadCollection(saved, req.body || {});
+  if (!result.ok) {
+    return res.status(result.status).json({ success: false, error: result.error });
+  }
+  return res.json({
+    success: true,
+    addedCount: result.addedCount,
+    discovered: result.discovered,
+    leads: result.leads,
+    groundingSources: result.groundingSources,
+    rawSummary: result.rawSummary
+  });
+});
+
+// Meta Facebook Page Messenger Webhook Verification (buyonebdscom)
+app.get('/api/facebook/messenger-webhook', (req, res) => {
+  const mode = req.query['hub.mode'];
+  const token = req.query['hub.verify_token'];
+  const challenge = req.query['hub.challenge'];
+  const savedStore = loadStoreData() || {};
+  const expectedToken =
+    savedStore?.settings?.socialAutoConfig?.facebook?.verifyToken ||
+    process.env.META_VERIFY_TOKEN ||
+    'buyonebd_messenger_verify_2026';
+
+  if (mode === 'subscribe' && token === expectedToken) {
+    return res.status(200).send(challenge);
+  }
+  return res.sendStatus(403);
+});
+
+// Meta Facebook Page Messenger Incoming Webhook -> Instant Auto-Reply from Website Catalog
+app.post('/api/facebook/messenger-webhook', async (req, res) => {
+  try {
+    const body = req.body || {};
+    if (body.object !== 'page') {
+      return res.sendStatus(200);
+    }
+    const saved = loadStoreData() || {};
+    const fbCfg = saved?.settings?.socialAutoConfig?.facebook || {};
+    const originUrl = resolvePublicOrigin(req, saved);
+    const contacts: any[] = Array.isArray(saved.messengerContacts) ? [...saved.messengerContacts] : [];
+    const messages: any[] = Array.isArray(saved.messengerMessages) ? [...saved.messengerMessages] : [];
+    const pageToken = String(fbCfg.accessToken || '').trim();
+    const autoReplyOn = saved?.settings?.autoMarketingSuite?.autoMessengerReply !== false;
+
+    for (const entry of Array.isArray(body.entry) ? body.entry : []) {
+      for (const ev of Array.isArray(entry.messaging) ? entry.messaging : []) {
+        const senderId = String(ev?.sender?.id || '').trim();
+        const textBody = String(ev?.message?.text || ev?.postback?.title || '').trim();
+        if (!senderId || ev?.message?.is_echo || !textBody) continue;
+
+        let senderName = `FB User ${senderId.slice(-6)}`;
+        if (pageToken) {
+          try {
+            const profRes = await fetch(
+              `https://graph.facebook.com/v21.0/${encodeURIComponent(senderId)}?fields=first_name,last_name,name&access_token=${encodeURIComponent(pageToken)}`
+            );
+            const profJson: any = await profRes.json().catch(() => ({}));
+            if (profRes.ok && (profJson?.name || profJson?.first_name)) {
+              senderName = String(profJson.name || `${profJson.first_name || ''} ${profJson.last_name || ''}`).trim();
+            }
+          } catch {}
+        }
+
+        const isWomenNiche = /women|female|ladies|girl|saree|kurti|hijab|bag|beauty|skincare|gift|মেয়ে|মহিলা|শাড়ি|ব্যাগ|বিউটি/i.test(textBody);
+        const nowIso = new Date().toISOString();
+        const existingIdx = contacts.findIndex((c) => c.psid === senderId);
+        const contactEntry = {
+          id: `msg-psid-${senderId}`,
+          psid: senderId,
+          name: senderName,
+          segment: isWomenNiche ? 'women_fashion_buyer' : 'general_buyer',
+          source: 'messenger_webhook',
+          lastInteractionAt: nowIso,
+          lastMessageText: textBody.slice(0, 200),
+          canAutoReply: true,
+          optOut: existingIdx >= 0 ? Boolean(contacts[existingIdx].optOut) : false
+        };
+        if (existingIdx >= 0) contacts[existingIdx] = contactEntry;
+        else contacts.unshift(contactEntry);
+
+        const inboundEntry = {
+          id: `m-in-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+          psid: senderId,
+          senderName,
+          direction: 'inbound',
+          sender: 'user',
+          text: textBody,
+          status: 'received',
+          timestamp: nowIso
+        };
+        messages.push(inboundEntry);
+
+        if (autoReplyOn && !contactEntry.optOut) {
+          const replyText = await generateWebsiteCatalogAutoReply(saved, textBody, {
+            customerName: senderName,
+            originUrl,
+            channel: 'messenger'
+          });
+          let replyStatus: 'sent' | 'queued' | 'failed' = 'queued';
+          if (pageToken) {
+            try {
+              const sendRes = await fetch(
+                `https://graph.facebook.com/v21.0/me/messages?access_token=${encodeURIComponent(pageToken)}`,
+                {
+                  method: 'POST',
+                  headers: { 'Content-Type': 'application/json' },
+                  body: JSON.stringify({
+                    recipient: { id: senderId },
+                    message: { text: replyText },
+                    messaging_type: 'RESPONSE'
+                  })
+                }
+              );
+              replyStatus = sendRes.ok ? 'sent' : 'failed';
+            } catch {
+              replyStatus = 'failed';
+            }
+          }
+          messages.push({
+            id: `m-out-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+            psid: senderId,
+            senderName,
+            direction: 'outbound',
+            sender: 'ai',
+            text: replyText,
+            status: replyStatus,
+            timestamp: new Date().toISOString()
+          });
+        }
+      }
+    }
+
+    saved.messengerContacts = contacts.slice(0, 500);
+    saved.messengerMessages = messages.slice(-500);
+    saveStoreData(saved);
+    broadcastWs({
+      type: 'messenger:sync',
+      messengerContacts: saved.messengerContacts,
+      messengerMessages: saved.messengerMessages
+    });
+    return res.sendStatus(200);
+  } catch (err) {
+    console.error('Messenger webhook error:', err);
+    return res.sendStatus(200);
+  }
+});
+
+// Admin: Get Messenger Contacts, Threads & Webhook URL
+app.get('/api/facebook/messenger-audience', requireAdminAuth, (req, res) => {
+  const saved = loadStoreData() || {};
+  const originUrl = resolvePublicOrigin(req, saved);
+  const fbCfg = saved?.settings?.socialAutoConfig?.facebook || {};
+  return res.json({
+    success: true,
+    contacts: Array.isArray(saved.messengerContacts) ? saved.messengerContacts : [],
+    messages: Array.isArray(saved.messengerMessages) ? saved.messengerMessages : [],
+    fbPageUrl: fbCfg.pageUrl || 'https://www.facebook.com/buyonebdscom',
+    webhookUrl: `${originUrl}/api/facebook/messenger-webhook`,
+    verifyTokenConfigured: Boolean(fbCfg.verifyToken),
+    pageTokenConfigured: Boolean(fbCfg.accessToken)
+  });
+});
+
+// Admin: Discover Public Bangladesh Women's Niche Facebook Pages, Boutiques & Business WhatsApp Contacts via Google Search Grounding
+app.post('/api/facebook/women-niche/discover', requireAdminAuth, async (req, res) => {
+  const {
+    niche = 'women fashion boutique skincare jewelry gift shop Bangladesh Facebook page WhatsApp',
+    district = 'Dhaka'
+  } = req.body || {};
+  const saved = loadStoreData() || {};
+  const gRes = await runGoogleBdLeadCollection(saved, {
+    query: `${niche} site:facebook.com OR WhatsApp 01`,
+    category: "Women's Fashion & Boutiques (FB/BD)",
+    district,
+    maxResults: 15
+  });
+
+  if (!gRes.ok) {
+    return res.status(gRes.status).json({
+      success: false,
+      error: gRes.error,
+      groundingSources: []
+    });
+  }
+
+  // Also record any genuine public Facebook page URLs found in groundingChunks into messengerContacts (boutique_page segment)
+  const contacts: any[] = Array.isArray(saved.messengerContacts) ? [...saved.messengerContacts] : [];
+  const existingUrls = new Set(contacts.map((c) => String(c.profileUrl || '')));
+  let pagesAdded = 0;
+  for (const src of gRes.groundingSources) {
+    if (/facebook\.com/i.test(src.url) && !existingUrls.has(src.url)) {
+      existingUrls.add(src.url);
+      contacts.unshift({
+        id: `fbpage-${Date.now().toString(36)}-${pagesAdded}`,
+        psid: '',
+        name: src.title || 'Public Bangladesh Boutique Page',
+        segment: 'boutique_page',
+        profileUrl: src.url,
+        source: 'google_women_niche',
+        lastInteractionAt: new Date().toISOString(),
+        canAutoReply: false
+      });
+      pagesAdded++;
+    }
+  }
+  if (pagesAdded > 0) {
+    saved.messengerContacts = contacts.slice(0, 500);
+    saveStoreData(saved);
+  }
+
+  return res.json({
+    success: true,
+    addedLeadsCount: gRes.addedCount,
+    addedPagesCount: pagesAdded,
+    discoveredLeads: gRes.discovered,
+    leads: gRes.leads,
+    contacts: saved.messengerContacts || contacts,
+    groundingSources: gRes.groundingSources
+  });
+});
+
+// Admin: Auto-Send All Catalog Products to Active Facebook Page Messenger Contacts (within Meta policy + n8n fallback)
+app.post('/api/facebook/messenger-broadcast', requireAdminAuth, async (req, res) => {
+  try {
+    const { customMessage = '', allProducts = true, productId } = req.body || {};
+    const saved = loadStoreData() || {};
+    const originUrl = resolvePublicOrigin(req, saved);
+    const storeName = saved?.settings?.storeName || 'BuyOne BD';
+    const fbCfg = saved?.settings?.socialAutoConfig?.facebook || {};
+    const fbPageUrl = fbCfg.pageUrl || 'https://www.facebook.com/buyonebdscom';
+    const catalog = getVisibleCatalogProducts(saved).filter((p: any) => Number(p.stock ?? 0) > 0);
+    const prod = catalog.find((p: any) => p.id === productId) || catalog[0];
+
+    let textMsg = String(customMessage || '').trim();
+    if (!textMsg) {
+      if (allProducts && catalog.length > 0) {
+        const lines = catalog.slice(0, 6).map((p: any, i: number) => {
+          const slug = p.seo?.slug || p.id;
+          return `${i + 1}. ${p.titleBn || p.title} — ৳${Number(p.price || 0).toLocaleString()} 👉 ${originUrl}/?product=${encodeURIComponent(slug)}&utm_source=messenger&utm_medium=auto`;
+        });
+        textMsg = `🔥 ${storeName} স্পেশাল অফার! ৬৪ জেলায় ক্যাশ অন ডেলিভারি:\n\n${lines.join('\n')}\n\n📘 Page: ${fbPageUrl}`;
+      } else if (prod) {
+        const slug = prod.seo?.slug || prod.id;
+        textMsg = `🔥 ${prod.titleBn || prod.title} — মাত্র ৳${Number(prod.price || 0).toLocaleString()}!\n👉 অর্ডার লিংক: ${originUrl}/?product=${encodeURIComponent(slug)}\n📘 ${fbPageUrl}`;
+      } else {
+        textMsg = `🔥 ${storeName}: ${originUrl} | Page: ${fbPageUrl}`;
+      }
+    }
+
+    const contacts: any[] = Array.isArray(saved.messengerContacts) ? saved.messengerContacts : [];
+    const activeSubscribers = contacts.filter((c) => c.psid && !c.optOut && c.canAutoReply);
+    const pageToken = String(fbCfg.accessToken || '').trim();
+    const messages: any[] = Array.isArray(saved.messengerMessages) ? [...saved.messengerMessages] : [];
+
+    let sentCount = 0;
+    let failedCount = 0;
+    const nowIso = new Date().toISOString();
+
+    for (const c of activeSubscribers.slice(0, 50)) {
+      let status: 'sent' | 'queued' | 'failed' = 'queued';
+      if (pageToken) {
+        try {
+          const resp = await fetch(
+            `https://graph.facebook.com/v21.0/me/messages?access_token=${encodeURIComponent(pageToken)}`,
+            {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                recipient: { id: c.psid },
+                message: { text: textMsg },
+                messaging_type: 'RESPONSE'
+              })
+            }
+          );
+          if (resp.ok) {
+            status = 'sent';
+            sentCount++;
+          } else {
+            status = 'failed';
+            failedCount++;
+          }
+        } catch {
+          status = 'failed';
+          failedCount++;
+        }
+      }
+      messages.push({
+        id: `m-bcast-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        psid: c.psid,
+        senderName: c.name,
+        direction: 'outbound',
+        sender: 'admin',
+        text: textMsg,
+        status,
+        timestamp: nowIso
+      });
+    }
+
+    saved.messengerMessages = messages.slice(-500);
+    saveStoreData(saved);
+    broadcastWs({ type: 'messenger:sync', messengerMessages: saved.messengerMessages });
+
+    return res.json({
+      success: true,
+      subscriberCount: activeSubscribers.length,
+      sentCount,
+      failedCount,
+      pageTokenConfigured: Boolean(pageToken),
+      messageText: textMsg,
+      fbPageUrl,
+      messengerInboxUrl: 'https://business.facebook.com/latest/inbox/messenger'
+    });
+  } catch (err: any) {
+    return res.status(500).json({ success: false, error: err?.message || 'Messenger broadcast failed' });
+  }
+});
+
+// Import / Paste Public Directory or Business Card Numbers cleanly (BD 01XXXXXXXXX validation)
+app.post('/api/marketing/bd-leads/import', requireAdminAuth, (req, res) => {
+  try {
+    const { rawText = '', category = 'Imported BD Directory', district = 'Bangladesh', sourceLabel = 'Manual BD Directory' } = req.body || {};
+    const saved = loadStoreData() || {};
+    const existingLeads: any[] = Array.isArray(saved.marketingLeads) ? [...saved.marketingLeads] : [];
+    const seenWa = new Set<string>(existingLeads.map((l) => String(l.waNumber || '')));
+    const added: any[] = [];
+    const nowIso = new Date().toISOString();
+
+    for (const line of String(rawText || '').split(/\r?\n/)) {
+      const matches = line.match(/(?:\+?88[-\s]?)?(01[3-9]\d{2}[-\s]?\d{6})/g);
+      if (!matches) continue;
+      for (const m of matches) {
+        const norm = normalizeBdMobileNumber(m);
+        if (!norm.valid || seenWa.has(norm.wa)) continue;
+        seenWa.add(norm.wa);
+        const nameGuess = line
+          .replace(m, '')
+          .replace(/[,|;\t]+/g, ' ')
+          .trim()
+          .slice(0, 80);
+        added.push({
+          id: `dlead-${norm.wa}-${Date.now().toString(36)}`,
+          name: nameGuess || `BD Contact (${norm.local})`,
+          phone: norm.local,
+          waNumber: norm.wa,
+          district,
+          category,
+          kind: 'directory',
+          sourceLabel,
+          optOut: false,
+          createdAt: nowIso
+        });
+      }
+    }
+
+    saved.marketingLeads = [...added, ...existingLeads].slice(0, 1000);
+    saveStoreData(saved);
+    broadcastWs({ type: 'marketingLeads:sync', marketingLeads: saved.marketingLeads });
+    return res.json({ success: true, addedCount: added.length, added, leads: saved.marketingLeads });
+  } catch (err: any) {
+    return res.status(500).json({ success: false, error: err?.message || 'Import failed' });
+  }
+});
+
+app.post('/api/marketing/bd-leads/toggle-optout', requireAdminAuth, (req, res) => {
+  const { id, optOut } = req.body || {};
+  const saved = loadStoreData() || {};
+  saved.marketingLeads = (Array.isArray(saved.marketingLeads) ? saved.marketingLeads : []).map((l: any) =>
+    l.id === id ? { ...l, optOut: Boolean(optOut) } : l
+  );
+  saveStoreData(saved);
+  broadcastWs({ type: 'marketingLeads:sync', marketingLeads: saved.marketingLeads });
+  return res.json({ success: true, leads: saved.marketingLeads });
+});
+
+app.delete('/api/marketing/bd-leads/:id', requireAdminAuth, (req, res) => {
+  const { id } = req.params;
+  const saved = loadStoreData() || {};
+  saved.marketingLeads = (Array.isArray(saved.marketingLeads) ? saved.marketingLeads : []).filter((l: any) => l.id !== id);
+  saveStoreData(saved);
+  broadcastWs({ type: 'marketingLeads:sync', marketingLeads: saved.marketingLeads });
+  return res.json({ success: true, leads: saved.marketingLeads });
+});
+
+// Viral Product + Reel + Facebook Page WhatsApp Customer & BD Lead Broadcast
+app.post('/api/marketing/whatsapp/broadcast-viral', requireAdminAuth, async (req, res) => {
+  try {
+    const {
+      targetGroup = 'all', // 'customers' | 'google_leads' | 'all' | 'selected'
+      selectedPhones = [],
+      productId,
+      allProducts = false,
+      customMessage = '',
+      includeFacebookPage = true,
+      dispatchViaCloudApi = true
+    } = req.body || {};
+
+    const saved = loadStoreData() || {};
+    const originUrl = resolvePublicOrigin(req, saved);
+    const storeName = saved?.settings?.storeName || 'BuyOne BD';
+    const fbCfg = saved?.settings?.socialAutoConfig?.facebook || {};
+    const fbPageUrl = fbCfg.pageUrl || (String(fbCfg.pageOrChannelId || '').includes('facebook.com') ? fbCfg.pageOrChannelId : 'https://www.facebook.com/buyonebdscom');
+    const visibleCatalog = getVisibleCatalogProducts(saved);
+    const activeCatalog = visibleCatalog.filter((p: any) => Number(p.stock ?? 0) > 0);
+    const catalog = activeCatalog.length > 0 ? activeCatalog : visibleCatalog;
+    const prod = catalog.find((p: any) => p.id === productId) || catalog[0];
+
+    const matchingReelPost = prod
+      ? (Array.isArray(saved.socialPosts) ? saved.socialPosts : []).find((p: any) => p.productId === prod.id && (p.videoUrl || p.bannerUrl))
+      : null;
+
+    let finalMessage = String(customMessage || '').trim();
+    if (!finalMessage) {
+      if (allProducts && catalog.length > 1) {
+        const topLines = catalog.slice(0, 6).map((p: any, idx: number) => {
+          const slug = p.seo?.slug || p.id;
+          return `${idx + 1}. *${p.titleBn || p.title}* — ৳${Number(p.price || 0).toLocaleString()} 👉 ${originUrl}/?product=${encodeURIComponent(slug)}&utm_source=whatsapp&utm_medium=viral_catalog`;
+        });
+        finalMessage = `🔥 *${storeName} ভাইরাল ক্যাটালগ অফার!*\nঅগ্রিম টাকা ছাড়াই ৬৪ জেলায় ক্যাশ অন ডেলিভারি:\n\n${topLines.join('\n')}${includeFacebookPage ? `\n\n📘 আমাদের Facebook Page (Reels ও অফার): ${fbPageUrl}` : ''}`;
+      } else if (prod) {
+        const slug = prod.seo?.slug || prod.id;
+        const pUrl = `${originUrl}/?product=${encodeURIComponent(slug)}&utm_source=whatsapp&utm_medium=viral_broadcast`;
+        finalMessage = `🔥 *${prod.titleBn || prod.title}* — মাত্র *৳${Number(prod.price || 0).toLocaleString()}*!\n🚚 ৬৪ জেলায় ক্যাশ অন ডেলিভারি (প্রোডাক্ট হাতে পেয়ে চেক করে পেমেন্ট)।\n👉 সরাসরি অর্ডার: ${pUrl}${matchingReelPost?.videoUrl ? `\n🎬 Reels ভিডিও দেখুন: ${matchingReelPost.videoUrl}` : ''}${includeFacebookPage ? `\n📘 Facebook Page: ${fbPageUrl}` : ''}`;
+      } else {
+        finalMessage = `🔥 *${storeName}* — সেরা দামে অরিজিনাল পণ্য কিনুন ৬৪ জেলায় ক্যাশ অন ডেলিভারিতে!\n🛒 ${originUrl}${includeFacebookPage ? `\n📘 ${fbPageUrl}` : ''}`;
+      }
+    }
+
+    const customers = extractStoreCustomerWaContacts(saved);
+    const leads: any[] = (Array.isArray(saved.marketingLeads) ? saved.marketingLeads : []).filter((l: any) => !l.optOut);
+    const selectedSet = new Set(
+      (Array.isArray(selectedPhones) ? selectedPhones : [])
+        .map((p) => normalizeBdMobileNumber(p).wa)
+        .filter(Boolean)
+    );
+
+    const recipientsMap = new Map<string, any>();
+    if (targetGroup === 'customers' || targetGroup === 'all') {
+      customers.forEach((c) => recipientsMap.set(c.waNumber, c));
+    }
+    if (targetGroup === 'google_leads' || targetGroup === 'all') {
+      leads.forEach((l: any) => {
+        if (!recipientsMap.has(l.waNumber)) recipientsMap.set(l.waNumber, l);
+      });
+    }
+    if (targetGroup === 'selected' && selectedSet.size > 0) {
+      [...customers, ...leads].forEach((r) => {
+        if (selectedSet.has(r.waNumber)) recipientsMap.set(r.waNumber, r);
+      });
+      selectedSet.forEach((wa) => {
+        if (!recipientsMap.has(wa)) {
+          recipientsMap.set(wa, { id: `sel-${wa}`, name: wa.slice(-11), phone: wa.slice(-11), waNumber: wa, kind: 'directory' });
+        }
+      });
+    }
+
+    const recipients = Array.from(recipientsMap.values()).slice(0, 100);
+    const cloudCfg = saved?.settings?.marketingSettings?.whatsappCloudApi;
+    const cloudReady = Boolean(dispatchViaCloudApi && cloudCfg?.enabled && cloudCfg?.phoneNumberId && cloudCfg?.accessToken);
+    const n8nCfg = saved?.settings?.n8nAutomation;
+    const nowIso = new Date().toISOString();
+
+    let cloudSentCount = 0;
+    let cloudFailedCount = 0;
+    const threadAdditions: any[] = [];
+    const dispatchLinks: any[] = [];
+    const messagedWa = new Set<string>();
+
+    for (const r of recipients) {
+      const waUrl = `https://wa.me/${r.waNumber}?text=${encodeURIComponent(finalMessage)}`;
+      let sendStatus: 'sent' | 'failed' | 'queued_wa_link' = 'queued_wa_link';
+      let msgId = '';
+
+      if (cloudReady) {
+        try {
+          const endpoint = `https://graph.facebook.com/v21.0/${cloudCfg.phoneNumberId}/messages`;
+          const metaRes = await fetch(endpoint, {
+            method: 'POST',
+            headers: {
+              Authorization: `Bearer ${cloudCfg.accessToken}`,
+              'Content-Type': 'application/json'
+            },
+            body: JSON.stringify({
+              messaging_product: 'whatsapp',
+              recipient_type: 'individual',
+              to: r.waNumber,
+              type: 'text',
+              text: { preview_url: true, body: finalMessage }
+            })
+          });
+          const metaJson: any = await metaRes.json().catch(() => ({}));
+          if (metaRes.ok) {
+            sendStatus = 'sent';
+            msgId = metaJson?.messages?.[0]?.id || `wamid.${Date.now()}`;
+            cloudSentCount++;
+          } else {
+            sendStatus = 'failed';
+            cloudFailedCount++;
+          }
+        } catch {
+          sendStatus = 'failed';
+          cloudFailedCount++;
+        }
+      }
+
+      messagedWa.add(r.waNumber);
+      threadAdditions.push({
+        id: `wa-bcast-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        phone: r.phone,
+        contactName: r.name,
+        contactType: r.kind === 'reseller' ? 'reseller' : 'customer',
+        direction: 'outbound',
+        sender: 'admin',
+        text: finalMessage,
+        mode: cloudReady ? 'live' : 'simulated',
+        status: sendStatus === 'sent' ? 'sent' : sendStatus === 'failed' ? 'failed' : 'simulated',
+        messageId: msgId || undefined,
+        timestamp: nowIso
+      });
+      dispatchLinks.push({
+        name: r.name,
+        phone: r.phone,
+        waNumber: r.waNumber,
+        kind: r.kind,
+        status: sendStatus,
+        waUrl
+      });
+    }
+
+    // Also push WhatsApp/Messenger campaign payload to n8n Master Webhook if configured
+    let n8nPushed = false;
+    if (n8nCfg?.enabled && n8nCfg?.masterWebhookUrl && /^https?:\/\//i.test(n8nCfg.masterWebhookUrl)) {
+      try {
+        await assertSafeExternalUrl(n8nCfg.masterWebhookUrl);
+        const n8nResp = await fetch(n8nCfg.masterWebhookUrl, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            ...(n8nCfg.webhookSecret ? { 'x-buyonebd-secret': String(n8nCfg.webhookSecret) } : {})
+          },
+          body: JSON.stringify({
+            event: 'buyonebd_whatsapp_viral_broadcast',
+            storeName,
+            facebookPageUrl: fbPageUrl,
+            messengerUrl: 'https://m.me/buyonebdscom',
+            message: finalMessage,
+            videoUrl: matchingReelPost?.videoUrl || '',
+            bannerUrl: matchingReelPost?.bannerUrl || '',
+            recipients: dispatchLinks,
+            triggeredAt: nowIso
+          })
+        });
+        n8nPushed = n8nResp.ok;
+      } catch {}
+    }
+
+    if (threadAdditions.length > 0) {
+      saved.whatsappMessages = [...(Array.isArray(saved.whatsappMessages) ? saved.whatsappMessages : []), ...threadAdditions].slice(-400);
+    }
+    if (Array.isArray(saved.marketingLeads) && messagedWa.size > 0) {
+      saved.marketingLeads = saved.marketingLeads.map((l: any) =>
+        messagedWa.has(l.waNumber) ? { ...l, lastMessagedAt: nowIso, lastMessagePreview: finalMessage.slice(0, 120) } : l
+      );
+    }
+    saved.autoMarketingLogs = [
+      {
+        id: `amlog-wa-${Date.now()}`,
+        trigger: 'manual_sweep',
+        summary: cloudReady
+          ? `WhatsApp Cloud API broadcasted to ${cloudSentCount}/${recipients.length} contacts`
+          : `Prepared ${recipients.length} viral WhatsApp & Messenger share messages${n8nPushed ? ' (+ pushed to n8n)' : ''}`,
+        details: [
+          `Target Group: ${targetGroup}`,
+          `Facebook Page: ${fbPageUrl}`,
+          `Recipients: ${recipients.length}`
+        ],
+        actionsCount: recipients.length,
+        timestamp: nowIso
+      },
+      ...(Array.isArray(saved.autoMarketingLogs) ? saved.autoMarketingLogs : [])
+    ].slice(0, 60);
+
+    saveStoreData(saved);
+    broadcastWs({ type: 'whatsapp:sync', whatsappMessages: saved.whatsappMessages });
+    broadcastWs({ type: 'marketingLeads:sync', marketingLeads: saved.marketingLeads });
+
+    return res.json({
+      success: true,
+      mode: cloudReady ? 'whatsapp_cloud_api' : n8nPushed ? 'n8n_webhook' : 'wa_direct_queue',
+      recipientCount: recipients.length,
+      cloudSentCount,
+      cloudFailedCount,
+      n8nPushed,
+      messageText: finalMessage,
+      fbPageUrl,
+      messengerShareUrl: 'https://m.me/buyonebdscom',
+      dispatchLinks
+    });
+  } catch (err: any) {
+    return res.status(500).json({ success: false, error: err?.message || 'WhatsApp viral broadcast failed' });
   }
 });
 

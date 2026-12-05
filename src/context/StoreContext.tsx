@@ -10559,7 +10559,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     setActiveCallOrder(null);
   };
 
-  // Play crystal-clear voice sample using unified RIFF WAV + Bangla/English voice engine
+  // Play crystal-clear human neural voice sample using unified RIFF WAV + mobile unlock
   const playVoiceSample = async () => {
     if (isPlayingVoiceSample) {
       stopAllVoicePlayback();
@@ -10568,18 +10568,26 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       return;
     }
 
-    const sampleScript =
+    const rawScript =
       settings.aiCallSettings.banglaScript ||
       'আসসালামু আলাইকুম! বাইওয়ান বিডি থেকে আমি সুমনা বলছি। আপনার অর্ডারটি নিশ্চিত করতে অনুগ্রহ করে এক চাপুন।';
+
+    const sampleScript = rawScript
+      .replace(/\{customer_name\}/gi, 'তানভীর')
+      .replace(/\{product_name\}/gi, 'স্মার্টওয়াচ ও ইয়ারবাডস')
+      .replace(/\{total_amount\}/gi, '১৯৫০')
+      .replace(/\{customer_address\}/gi, 'মিরপুর ১০, ঢাকা')
+      .replace(/\{store_name\}/gi, settings.storeNameBn || settings.storeName || 'বাইওয়ান বিডি');
 
     setIsPlayingVoiceSample(true);
     try {
       await speakClearText(sampleScript, {
         voice: settings.aiCallSettings.voiceName || 'Kore',
         style: settings.aiCallSettings.humanTone,
-        speed: settings.aiCallSettings.voiceSpeed || 1,
+        speed: settings.aiCallSettings.voiceSpeed || 0.98,
         lang: 'bn',
         preferStudioTts: true,
+        fastStartMs: 12000,
         onStart: () => setIsPlayingVoiceSample(true),
         onEnd: () => setIsPlayingVoiceSample(false)
       });

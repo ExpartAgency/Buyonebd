@@ -921,6 +921,20 @@ export const GlobalMarketingHub: React.FC = () => {
             subEn: 'Auto-renders 1080×1080 banners, Reels covers & H.264 MP4 videos at ৳0 cost'
           },
           {
+            key: 'autoAllCatalogReels',
+            labelBn: 'সব পণ্যের অটো Reels (.mp4) ও Facebook পেজ (buyonebdscom) পোস্ট',
+            labelEn: 'All-Catalog Auto Reels (.mp4) & FB Page (buyonebdscom) Share',
+            subBn: 'ক্যাটালগের সব পণ্য রোটেশন করে স্বয়ংক্রিয়ভাবে Reels ভিডিও ও FB পেজ পোস্ট তৈরি করে',
+            subEn: 'Rotates every active catalog product to auto-render Reels MP4 & Facebook Page posts'
+          },
+          {
+            key: 'autoShareWhatsAppCustomers',
+            labelBn: 'অটো WhatsApp কাস্টমার ও Messenger ভাইরাল শেয়ার',
+            labelEn: 'Auto WhatsApp Customers & Messenger Viral Distribution',
+            subBn: 'নতুন অফার ও Reels তৈরি হলেই WhatsApp কাস্টমার ও Messenger শেয়ার কিউ আপডেট করে',
+            subEn: 'Prepares viral offer & Reel share queues for store WhatsApp customers & Messenger'
+          },
+          {
             key: 'autoPushToN8n',
             labelBn: 'n8n ওয়ার্কফ্লো অটো-পুশ ও হ্যাশট্যাগ সিঙ্ক',
             labelEn: 'Auto-Push Viral Media + Hashtags to n8n',
@@ -975,8 +989,38 @@ export const GlobalMarketingHub: React.FC = () => {
             labelEn: 'Auto SEO Buying-Guide Blog Publisher',
             subBn: 'ফ্রি গুগল ট্রাফিক আনতে নিজস্ব পণ্যের ওপর বাংলা-ইংরেজি ব্লগ পোস্ট পাবলিশ করে',
             subEn: 'Publishes helpful bilingual buying guides linking your own products'
+          },
+          {
+            key: 'autoGoogleLeadCollector',
+            labelBn: 'অটো Google বিডি লিড ও নম্বর কালেক্টর',
+            labelEn: 'Auto Google BD Lead & Page Collector',
+            subBn: 'নির্ধারিত সময় পরপর Google সার্চ থেকে বাংলাদেশি ব্যবসা, মহিলা ফ্যাশন পেজ ও WhatsApp নম্বর অটো সংগ্রহ করে',
+            subEn: 'Scheduled Google Search Grounding discovery of BD businesses, women’s boutiques & public WhatsApp leads'
+          },
+          {
+            key: 'autoAllCatalogMarketing',
+            labelBn: 'সব পণ্যের স্বয়ংক্রিয় ভাইরাল মার্কেটিং',
+            labelEn: 'Autonomous All-Catalog Product Marketing',
+            subBn: 'ক্যাটালগের প্রতিটি পণ্য রোটেশন করে Reels, FB (buyonebdscom), WA ও Messenger-এ অটো প্রচার করে',
+            subEn: 'Rotates every active catalog item into Reels, FB buyonebdscom posts, WA Cloud API & Messenger subscribers'
+          },
+          {
+            key: 'autoMessengerReply',
+            labelBn: 'ইনস্ট্যান্ট ওয়েবসাইট ও Messenger অটো-রিপ্লাই',
+            labelEn: 'Instant Website, WhatsApp & Messenger Reply',
+            subBn: 'ওয়েবসাইট চ্যাট, WhatsApp বা Facebook Messenger-এ যেকোনো মেসেজ এলেই স্টোর ক্যাটালগ থেকে অটো উত্তর দেয়',
+            subEn: 'Auto-replies from live store catalog with prices, COD info & URLs across Web Chat, WA & FB Messenger'
           }
         ];
+
+        const googleKeywordsList = Array.isArray(suiteCfg.googleLeadKeywords) && suiteCfg.googleLeadKeywords.length > 0
+          ? suiteCfg.googleLeadKeywords
+          : [
+              'women fashion boutique Dhaka Bangladesh Facebook WhatsApp',
+              'ladies clothing saree skincare shop Bangladesh WhatsApp number',
+              'electronics gadget gift shop Dhaka Chattogram WhatsApp',
+              'online shopping wholesale retailer Bangladesh WhatsApp contact'
+            ];
 
         return (
           <div className="p-5 rounded-2xl bg-slate-900 border border-emerald-500/40 space-y-4">
@@ -1062,6 +1106,59 @@ export const GlobalMarketingHub: React.FC = () => {
                   </label>
                 );
               })}
+            </div>
+
+            <div className="p-3.5 rounded-xl bg-slate-950 border border-sky-500/25 space-y-2.5 text-xs">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                <div>
+                  <p className="font-bold text-sky-300">
+                    {at('অটো Google লিড কালেক্টর শিডিউল ও রোটেশন কীওয়ার্ড', 'Auto Google BD Lead Collector Schedule & Rotating Keywords')}
+                  </p>
+                  <p className="text-[10px] text-slate-400">
+                    {at(
+                      'ব্যাকগ্রাউন্ড ইঞ্জিন প্রতি সাইকেলে নিচের কীওয়ার্ডগুলো রোটেশন করে পাবলিক BD ব্যবসা/মহিলা ফ্যাশন পেজ ও WhatsApp নম্বর খুঁজে নেয়।',
+                      'Background engine rotates one keyword per cycle to collect public BD businesses, women’s boutiques & public WhatsApp leads.'
+                    )}
+                  </p>
+                </div>
+                <div className="flex flex-wrap items-center gap-2 shrink-0">
+                  <select
+                    value={suiteCfg.googleLeadIntervalHours || 6}
+                    onChange={(e) => patchSuite({ googleLeadIntervalHours: Number(e.target.value) })}
+                    className="px-2.5 py-1.5 rounded-lg bg-slate-900 border border-slate-800 text-[11px] font-bold text-sky-300"
+                    title="Google Lead Interval"
+                  >
+                    <option value={2}>{at('লিড: প্রতি ২ ঘণ্টায়', 'Leads: Every 2h')}</option>
+                    <option value={6}>{at('লিড: প্রতি ৬ ঘণ্টায়', 'Leads: Every 6h')}</option>
+                    <option value={12}>{at('লিড: প্রতি ১২ ঘণ্টায়', 'Leads: Every 12h')}</option>
+                    <option value={24}>{at('লিড: প্রতিদিন', 'Leads: Every 24h')}</option>
+                  </select>
+                  {suiteCfg.lastGoogleLeadAt && (
+                    <span className="text-[10px] font-mono text-emerald-400">
+                      Last Google Run: {new Date(suiteCfg.lastGoogleLeadAt).toLocaleString()}
+                    </span>
+                  )}
+                </div>
+              </div>
+              <textarea
+                rows={2}
+                value={googleKeywordsList.join('\n')}
+                onChange={(e) =>
+                  patchSuite({
+                    googleLeadKeywords: e.target.value
+                      .split(/\r?\n/)
+                      .map((line) => line.trim())
+                      .filter(Boolean)
+                  })
+                }
+                placeholder="One Google search query per line..."
+                className="w-full px-3 py-2 rounded-lg bg-slate-900 border border-slate-800 text-slate-200 font-mono text-[11px] resize-y"
+              />
+              {suiteCfg.lastGoogleLeadError && (
+                <p className="text-[10px] font-mono text-amber-300">
+                  Note: {suiteCfg.lastGoogleLeadError}
+                </p>
+              )}
             </div>
 
             {autoMarketingLogs.length > 0 && (

@@ -125,7 +125,7 @@ export function redactSensitiveSettingsForPublic(data: any) {
     if (s.socialAutoConfig && typeof s.socialAutoConfig === 'object') {
       const redactedSocial: Record<string, any> = {};
       for (const [k, ch] of Object.entries<any>(s.socialAutoConfig)) {
-        redactedSocial[k] = ch ? { ...ch, accessToken: '', webhookUrl: '' } : ch;
+        redactedSocial[k] = ch ? { ...ch, accessToken: '', webhookUrl: '', verifyToken: '' } : ch;
       }
       s.socialAutoConfig = redactedSocial;
     }
