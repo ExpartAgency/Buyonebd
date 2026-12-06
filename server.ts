@@ -2981,6 +2981,12 @@ app.post('/api/store/delete-item', requireAdminAuth, (req, res) => {
     saveStoreData(current);
     return res.json({ success: true });
   }
+  if (type === 'walletTopUp') {
+    current.walletTopUps = filterList(current.walletTopUps);
+    saveStoreData(current);
+    broadcastWs({ type: 'wallet:sync', walletTopUps: current.walletTopUps });
+    return res.json({ success: true });
+  }
   return res.status(400).json({ success: false, error: 'Unsupported delete item type.' });
 });
 
@@ -3393,23 +3399,35 @@ app.post('/api/wallet/topup', (req, res) => {
   }
 });
 
+function normalizeBdPhone(raw: unknown): string {
+  const digits = String(raw || '').replace(/[^0-9]/g, '');
+  if (!digits) return '';
+  return digits.replace(/^88(?=01)/, '');
+}
+
+function isMatchingWalletPhone(a: unknown, b: unknown): boolean {
+  const na = normalizeBdPhone(a);
+  const nb = normalizeBdPhone(b);
+  if (na.length < 10 || nb.length < 10) return false;
+  return na === nb || na.slice(-11) === nb.slice(-11) || na.slice(-10) === nb.slice(-10);
+}
+
 app.get('/api/wallet/topups', (req, res) => {
   const saved = loadStoreData() || {};
   const list: any[] = Array.isArray(saved.walletTopUps) ? saved.walletTopUps : [];
   if (isVerifiedAdminRequest(req)) {
     return res.json({ success: true, topUps: list });
   }
-  const phoneDigits = String(req.query?.phone || '').replace(/[^0-9]/g, '').slice(-11);
+  const rawPhone = String(req.query?.phone || '').trim();
+  const phoneDigits = normalizeBdPhone(rawPhone);
   if (phoneDigits.length < 10) {
     return res.status(400).json({ success: false, error: 'Valid phone parameter is required.' });
   }
   const matchedTopUps = list.filter(
-    (w) => w && String(w.customerPhone || '').replace(/[^0-9]/g, '').slice(-11) === phoneDigits
+    (w) => w && (isMatchingWalletPhone(w.customerPhone, rawPhone) || isMatchingWalletPhone(w.senderNumber, rawPhone))
   );
   const accounts: any[] = Array.isArray(saved.customerAccounts) ? saved.customerAccounts : [];
-  const acc = accounts.find(
-    (a) => a && String(a.phone || '').replace(/[^0-9]/g, '').slice(-11) === phoneDigits
-  );
+  const acc = accounts.find((a) => a && isMatchingWalletPhone(a.phone, rawPhone));
   const lifetimeBal = acc ? Math.max(0, Number(acc.lifetimeWalletBalance ?? acc.walletBalance ?? 0)) : 0;
   const promoBal = acc ? Math.max(0, Number(acc.promoBalance ?? 0)) : 0;
   return res.json({
@@ -3443,13 +3461,42 @@ app.get('/api/wallet/topups', (req, res) => {
 app.post('/api/wallet/topup/:id/decision', requireAdminAuth, (req, res) => {
   try {
     const { id } = req.params;
-    const { decision, reason = '' } = req.body || {};
+    const { decision, reason = '', topUp: rawFallbackTopUp } = req.body || {};
     if (decision !== 'approved' && decision !== 'rejected') {
       return res.status(400).json({ success: false, error: "decision must be 'approved' or 'rejected'." });
     }
     const current = loadStoreData() || {};
     const list: any[] = Array.isArray(current.walletTopUps) ? [...current.walletTopUps] : [];
-    const idx = list.findIndex((w) => w && w.id === id);
+    let idx = list.findIndex((w) => w && w.id === id);
+
+    // If the top-up request was synced from Firestore or client fallback and isn't in store.json yet,
+    // accept a validated topUp payload so Admin Approve / Reject never returns 404.
+    if (idx === -1 && rawFallbackTopUp && typeof rawFallbackTopUp === 'object') {
+      const cleanFb = sanitizeInput(rawFallbackTopUp);
+      const fbAmount = Math.round(Number(cleanFb.amount) || 0);
+      const fbPhone = String(cleanFb.customerPhone || cleanFb.senderNumber || '').trim().slice(0, 32);
+      const fbSender = String(cleanFb.senderNumber || fbPhone).trim().slice(0, 32);
+      const fbTrxId = String(cleanFb.trxId || '').trim().toUpperCase().slice(0, 64);
+      const fbMethod = ['bkash', 'nagad', 'rocket', 'upay'].includes(String(cleanFb.method || '').toLowerCase())
+        ? String(cleanFb.method).toLowerCase()
+        : 'bkash';
+      if (fbAmount >= 1 && fbAmount <= 500000 && (fbPhone || fbTrxId)) {
+        const syncedEntry = {
+          id,
+          customerPhone: fbPhone || fbSender,
+          customerName: String(cleanFb.customerName || 'Customer').trim().slice(0, 120),
+          method: fbMethod,
+          amount: fbAmount,
+          senderNumber: fbSender,
+          trxId: fbTrxId || `SYNC-${Date.now()}`,
+          status: 'pending' as const,
+          createdAt: String(cleanFb.createdAt || new Date().toISOString())
+        };
+        list.unshift(syncedEntry);
+        idx = 0;
+      }
+    }
+
     if (idx === -1) {
       return res.status(404).json({ success: false, error: 'Wallet top-up request not found.' });
     }
@@ -3461,23 +3508,53 @@ app.post('/api/wallet/topup/:id/decision', requireAdminAuth, (req, res) => {
       });
     }
     const nowIso = new Date().toISOString();
+    const prevLog: any[] = Array.isArray(existing.activityLog) ? existing.activityLog : [];
     const updatedTopUp = {
       ...existing,
       status: decision,
       decidedAt: nowIso,
-      rejectionReason: decision === 'rejected' ? String(reason || '').slice(0, 240) : undefined
+      processedAt: nowIso,
+      rejectionReason: decision === 'rejected' ? String(reason || '').slice(0, 240) : undefined,
+      activityLog: [
+        {
+          time: nowIso,
+          actor: 'Admin',
+          action: decision === 'approved' ? 'Approved' : 'Rejected',
+          note:
+            decision === 'approved'
+              ? `Credited ৳${Number(existing.amount || 0)} via ${String(existing.method || 'mfs').toUpperCase()}`
+              : String(reason || 'Rejected by Admin').slice(0, 200)
+        },
+        ...prevLog
+      ].slice(0, 30)
     };
     list[idx] = updatedTopUp;
-    current.walletTopUps = list;
+    current.walletTopUps = list.slice(0, 300);
 
     let updatedWalletBalance: number | undefined;
     let updatedCustomerAccount: any = null;
     if (decision === 'approved') {
-      const targetPhoneDigits = String(existing.customerPhone || '').replace(/[^0-9]/g, '').slice(-11);
+      const targetPhoneRaw = String(existing.customerPhone || existing.senderNumber || '').trim();
+      const targetNormDigits = normalizeBdPhone(targetPhoneRaw);
       const accounts: any[] = Array.isArray(current.customerAccounts) ? [...current.customerAccounts] : [];
-      const accIdx = accounts.findIndex(
-        (a) => a && String(a.phone || '').replace(/[^0-9]/g, '').slice(-11) === targetPhoneDigits
+      let accIdx = accounts.findIndex(
+        (a) =>
+          a &&
+          (isMatchingWalletPhone(a.phone, existing.customerPhone) ||
+            isMatchingWalletPhone(a.phone, existing.senderNumber))
       );
+      if (accIdx === -1 && existing.customerName) {
+        const cleanCustName = String(existing.customerName || '').trim().toLowerCase();
+        if (cleanCustName && cleanCustName !== 'customer' && cleanCustName !== 'গ্রাহক') {
+          const nameMatches = accounts.filter(
+            (a) => a && String(a.name || '').trim().toLowerCase() === cleanCustName
+          );
+          if (nameMatches.length === 1) {
+            accIdx = accounts.indexOf(nameMatches[0]);
+          }
+        }
+      }
+
       const creditAmount = Math.max(0, Number(existing.amount) || 0);
       if (accIdx !== -1) {
         const acc = accounts[accIdx];
@@ -3492,14 +3569,21 @@ app.post('/api/wallet/topup/:id/decision', requireAdminAuth, (req, res) => {
         accounts[accIdx] = updatedCustomerAccount;
         updatedWalletBalance = nextLifetime;
       } else {
+        const ordersList: any[] = Array.isArray(current.orders) ? current.orders : [];
+        const matchedOrder = ordersList.find(
+          (o) =>
+            o?.customer?.phone &&
+            (isMatchingWalletPhone(o.customer.phone, existing.customerPhone) ||
+              isMatchingWalletPhone(o.customer.phone, existing.senderNumber))
+        );
         updatedWalletBalance = creditAmount;
         updatedCustomerAccount = {
-          phone: existing.customerPhone,
-          name: existing.customerName || 'Customer',
-          username: targetPhoneDigits || `cust${Date.now()}`,
-          email: `${targetPhoneDigits || 'customer'}@buyonebd.com`,
-          address: '',
-          district: 'Dhaka - Inside City',
+          phone: targetPhoneRaw || existing.senderNumber,
+          name: matchedOrder?.customer?.name || existing.customerName || 'Customer',
+          username: targetNormDigits || `cust${Date.now()}`,
+          email: matchedOrder?.customer?.email || `${targetNormDigits || 'customer'}@buyonebd.com`,
+          address: matchedOrder?.customer?.address || '',
+          district: matchedOrder?.customer?.district || 'Dhaka - Inside City',
           lifetimeWalletBalance: creditAmount,
           walletBalance: creditAmount,
           promoBalance: 0,
@@ -3513,6 +3597,7 @@ app.post('/api/wallet/topup/:id/decision', requireAdminAuth, (req, res) => {
       current.customerAccounts = accounts;
     }
 
+    const methodUpper = String(existing.method || 'MFS').toUpperCase();
     const notif = {
       id: `notif-wallet-${id}-${decision}-${Date.now()}`,
       category: 'promo',
@@ -3526,15 +3611,15 @@ app.post('/api/wallet/topup/:id/decision', requireAdminAuth, (req, res) => {
           : `ওয়ালেট টপ-আপ বাতিল হয়েছে (৳${Number(existing.amount || 0).toLocaleString()})`,
       message:
         decision === 'approved'
-          ? `৳${Number(existing.amount || 0).toLocaleString()} added to your Lifetime Wallet (${existing.method.toUpperCase()} TrxID: ${existing.trxId}).`
-          : `Your ${existing.method.toUpperCase()} request (TrxID: ${existing.trxId}) was rejected.${reason ? ` Reason: ${reason}` : ''}`,
+          ? `৳${Number(existing.amount || 0).toLocaleString()} added to your Lifetime Wallet (${methodUpper} TrxID: ${existing.trxId}).`
+          : `Your ${methodUpper} request (TrxID: ${existing.trxId}) was rejected.${reason ? ` Reason: ${reason}` : ''}`,
       messageBn:
         decision === 'approved'
-          ? `আপনার লাইফটাইম ওয়ালেটে ৳${Number(existing.amount || 0).toLocaleString()} যোগ করা হয়েছে (${existing.method.toUpperCase()} TrxID: ${existing.trxId})।`
-          : `আপনার ${existing.method.toUpperCase()} টপ-আপ অনুরোধটি (TrxID: ${existing.trxId}) বাতিল করা হয়েছে।${reason ? ` কারণ: ${reason}` : ''}`,
+          ? `আপনার লাইফটাইম ওয়ালেটে ৳${Number(existing.amount || 0).toLocaleString()} যোগ করা হয়েছে (${methodUpper} TrxID: ${existing.trxId})।`
+          : `আপনার ${methodUpper} টপ-আপ অনুরোধটি (TrxID: ${existing.trxId}) বাতিল করা হয়েছে।${reason ? ` কারণ: ${reason}` : ''}`,
       createdAt: nowIso,
       actionType: 'open_wallet',
-      targetPhone: existing.customerPhone
+      targetPhone: existing.customerPhone || existing.senderNumber
     };
     current.userNotifications = [notif, ...(Array.isArray(current.userNotifications) ? current.userNotifications : [])].slice(0, 120);
     current.lastUpdated = nowIso;
@@ -3548,7 +3633,7 @@ app.post('/api/wallet/topup/:id/decision', requireAdminAuth, (req, res) => {
     broadcastWs({
       type: 'wallet:sync',
       topUp: updatedTopUp,
-      customerPhone: existing.customerPhone,
+      customerPhone: updatedCustomerAccount?.phone || existing.customerPhone || existing.senderNumber,
       walletBalance: updatedWalletBalance,
       customerAccount: safeAccOut,
       userNotifications: current.userNotifications
@@ -3565,22 +3650,59 @@ app.post('/api/wallet/topup/:id/decision', requireAdminAuth, (req, res) => {
   }
 });
 
-// Admin Direct Single-User Wallet Balance Adjustment
+// Edit an existing or synced wallet top-up request
+app.post('/api/wallet/topup/:id/edit', requireAdminAuth, (req, res) => {
+  try {
+    const { id } = req.params;
+    const clean = sanitizeInput(req.body || {});
+    const current = loadStoreData() || {};
+    const list: any[] = Array.isArray(current.walletTopUps) ? [...current.walletTopUps] : [];
+    const idx = list.findIndex((w) => w && w.id === id);
+    const updates = clean.updates && typeof clean.updates === 'object' ? clean.updates : clean;
+    const base = idx !== -1 ? list[idx] : clean.topUp && typeof clean.topUp === 'object' ? { ...clean.topUp, id } : null;
+    if (!base) {
+      return res.status(404).json({ success: false, error: 'Wallet top-up request not found.' });
+    }
+    const nowIso = new Date().toISOString();
+    const nextItem = {
+      ...base,
+      ...(updates.amount !== undefined ? { amount: Math.max(1, Math.round(Number(updates.amount) || base.amount)) } : {}),
+      ...(updates.trxId !== undefined ? { trxId: String(updates.trxId).trim().toUpperCase().slice(0, 64) } : {}),
+      ...(updates.senderNumber !== undefined ? { senderNumber: String(updates.senderNumber).trim().slice(0, 32) } : {}),
+      ...(updates.customerPhone !== undefined ? { customerPhone: String(updates.customerPhone).trim().slice(0, 32) } : {}),
+      ...(updates.customerName !== undefined ? { customerName: String(updates.customerName).trim().slice(0, 120) } : {}),
+      ...(updates.adminNote !== undefined ? { adminNote: String(updates.adminNote).trim().slice(0, 240) } : {}),
+      updatedAt: nowIso
+    };
+    if (idx !== -1) list[idx] = nextItem;
+    else list.unshift(nextItem);
+    current.walletTopUps = list.slice(0, 300);
+    current.lastUpdated = nowIso;
+    saveStoreData(current);
+    broadcastWs({ type: 'wallet:sync', topUp: nextItem });
+    return res.json({ success: true, topUp: nextItem });
+  } catch (err: any) {
+    return res.status(500).json({ success: false, error: err?.message || 'Failed to edit wallet top-up' });
+  }
+});
+
+// Admin Direct Single-User Wallet Balance Adjustment & Expiry Action
 app.post('/api/wallet/adjust', requireAdminAuth, (req, res) => {
   try {
     const clean = sanitizeInput(req.body || {});
     const identifier = String(clean.identifier || '').trim();
+    const action = String(clean.action || 'adjust').trim().toLowerCase();
     const delta = Math.round(Number(clean.delta) || 0);
     const reason = String(clean.reason || '').trim().slice(0, 200);
     const fallbackName = String(clean.name || '').trim().slice(0, 120);
     const fallbackEmail = String(clean.email || '').trim().toLowerCase().slice(0, 160);
 
-    if (!identifier || !Number.isFinite(delta) || delta === 0) {
-      return res.status(400).json({ success: false, error: 'Valid customer identifier and non-zero delta are required.' });
+    if (!identifier || (action === 'adjust' && (!Number.isFinite(delta) || delta === 0))) {
+      return res.status(400).json({ success: false, error: 'Valid customer identifier and non-zero delta or action are required.' });
     }
 
     const cleanId = identifier.toLowerCase();
-    const idDigits = identifier.replace(/[^0-9]/g, '').slice(-11);
+    const idDigits = normalizeBdPhone(identifier);
     const current = loadStoreData() || {};
     const accounts: any[] = Array.isArray(current.customerAccounts) ? [...current.customerAccounts] : [];
     const ordersList: any[] = Array.isArray(current.orders) ? current.orders : [];
@@ -3588,31 +3710,28 @@ app.post('/api/wallet/adjust', requireAdminAuth, (req, res) => {
 
     let accIdx = accounts.findIndex((a) => {
       if (!a) return false;
-      const aPhone = String(a.phone || '').replace(/[^0-9]/g, '').slice(-11);
       const aUser = String(a.username || '').trim().toLowerCase();
       const aEmail = String(a.email || '').trim().toLowerCase();
       return (
-        (idDigits.length >= 10 && aPhone === idDigits) ||
+        isMatchingWalletPhone(a.phone, identifier) ||
         (aUser && aUser === cleanId) ||
         (aEmail && aEmail === cleanId)
       );
     });
 
     if (accIdx === -1) {
-      // Check if customer placed an order without registering yet, or has valid phone
       const matchedOrder = ordersList.find((o) => {
-        const oPhone = String(o?.customer?.phone || '').replace(/[^0-9]/g, '').slice(-11);
         const oEmail = String(o?.customer?.email || '').trim().toLowerCase();
-        return (idDigits.length >= 10 && oPhone === idDigits) || (oEmail && oEmail === cleanId);
+        return isMatchingWalletPhone(o?.customer?.phone, identifier) || (oEmail && oEmail === cleanId);
       });
-      if (!matchedOrder && idDigits.length < 10) {
+      if (!matchedOrder && idDigits.length < 10 && !fallbackName) {
         return res.status(404).json({ success: false, error: 'Customer profile not found.' });
       }
       const orderPhone = String(matchedOrder?.customer?.phone || identifier).trim();
-      const orderDigits = orderPhone.replace(/[^0-9]/g, '').slice(-11);
+      const orderDigits = normalizeBdPhone(orderPhone);
       const newAccount = {
         name: matchedOrder?.customer?.name || fallbackName || 'Customer',
-        username: (orderDigits || `cust${Date.now()}`).slice(0, 24),
+        username: (orderDigits || cleanId || `cust${Date.now()}`).slice(0, 24),
         phone: orderPhone,
         email: matchedOrder?.customer?.email || fallbackEmail || `${orderDigits || 'customer'}@buyonebd.com`,
         address: matchedOrder?.customer?.address || '',
@@ -3630,14 +3749,32 @@ app.post('/api/wallet/adjust', requireAdminAuth, (req, res) => {
 
     const target = accounts[accIdx];
     const currentLifetime = Math.max(0, Number(target.lifetimeWalletBalance ?? target.walletBalance ?? 0));
-    const nextLifetime = Math.max(0, currentLifetime + delta);
-    const updatedAcc = {
-      ...target,
-      lifetimeWalletBalance: nextLifetime,
-      walletBalance: nextLifetime,
-      lastWalletCreditAt: delta > 0 ? target.lastWalletCreditAt || nowIso : target.lastWalletCreditAt,
-      updatedAt: nowIso
-    };
+    let nextLifetime = currentLifetime;
+    let updatedAcc: any = { ...target, updatedAt: nowIso };
+
+    if (action === 'expire_zero') {
+      nextLifetime = 0;
+      updatedAcc = {
+        ...updatedAcc,
+        lifetimeWalletBalance: 0,
+        walletBalance: 0
+      };
+    } else if (action === 'reset_expiry') {
+      nextLifetime = currentLifetime;
+      updatedAcc = {
+        ...updatedAcc,
+        lastPurchaseAt: nowIso,
+        lastWalletCreditAt: nowIso
+      };
+    } else {
+      nextLifetime = Math.max(0, currentLifetime + delta);
+      updatedAcc = {
+        ...updatedAcc,
+        lifetimeWalletBalance: nextLifetime,
+        walletBalance: nextLifetime,
+        lastWalletCreditAt: delta > 0 ? target.lastWalletCreditAt || nowIso : target.lastWalletCreditAt
+      };
+    }
     accounts[accIdx] = updatedAcc;
     current.customerAccounts = accounts;
 
@@ -3646,11 +3783,19 @@ app.post('/api/wallet/adjust', requireAdminAuth, (req, res) => {
       id: `notif-wallet-adj-${Date.now()}-${Math.floor(100 + Math.random() * 899)}`,
       category: 'promo',
       title:
-        delta > 0
+        action === 'expire_zero'
+          ? 'Wallet Balance Expired'
+          : action === 'reset_expiry'
+          ? 'Wallet Validity Extended (+30 Days)'
+          : delta > 0
           ? `Wallet Credited (+৳${absDelta.toLocaleString()})`
           : `Wallet Adjusted (-৳${absDelta.toLocaleString()})`,
       titleBn:
-        delta > 0
+        action === 'expire_zero'
+          ? 'ওয়ালেট ব্যালেন্স মেয়াদোত্তীর্ণ হয়েছে'
+          : action === 'reset_expiry'
+          ? 'ওয়ালেট মেয়াদ ৩০ দিন বাড়ানো হয়েছে'
+          : delta > 0
           ? `ওয়ালেটে +৳${absDelta.toLocaleString()} যোগ হয়েছে`
           : `ওয়ালেট থেকে ৳${absDelta.toLocaleString()} সমন্বয় হয়েছে`,
       message: `${reason ? `${reason} · ` : ''}Updated Lifetime Wallet Balance: ৳${nextLifetime.toLocaleString()}.`,
@@ -7683,6 +7828,11 @@ app.post('/api/social/easy-setup', requireAdminAuth, async (req, res) => {
       tiktokHandle = '',
       youtubeHandle = '',
       telegramHandle = '',
+      whatsappChannel = '',
+      threadsHandle = '',
+      pinterestHandle = '',
+      xHandle = '',
+      linkedinHandle = '',
       universalWebhookUrl = '',
       intervalHours = 6
     } = clean;
@@ -7756,6 +7906,56 @@ app.post('/api/social/easy-setup', requireAdminAuth, async (req, res) => {
         webhookUrl: trimmedWebhook || existingCfg.telegram?.webhookUrl || '',
         intervalHours: safeHours,
         defaultHashtags: existingCfg.telegram?.defaultHashtags || '#BuyOneBD #DealsBD #CashOnDelivery'
+      },
+      whatsapp: {
+        ...(existingCfg.whatsapp || {}),
+        enabled: true,
+        autoPostEnabled: true,
+        accountName: normHandle(whatsappChannel, existingCfg.whatsapp?.accountName || 'BuyOne BD WhatsApp Channel'),
+        pageOrChannelId: normHandle(whatsappChannel, existingCfg.whatsapp?.pageOrChannelId || saved?.settings?.whatsappNumber || '+8801917942662'),
+        webhookUrl: trimmedWebhook || existingCfg.whatsapp?.webhookUrl || '',
+        intervalHours: safeHours,
+        defaultHashtags: existingCfg.whatsapp?.defaultHashtags || '#BuyOneBD #COD #DhakaDelivery'
+      },
+      threads: {
+        ...(existingCfg.threads || {}),
+        enabled: true,
+        autoPostEnabled: true,
+        accountName: normHandle(threadsHandle, existingCfg.threads?.accountName || '@buyonebd.official'),
+        pageOrChannelId: normHandle(threadsHandle, existingCfg.threads?.pageOrChannelId || '@buyonebd.official'),
+        webhookUrl: trimmedWebhook || existingCfg.threads?.webhookUrl || '',
+        intervalHours: safeHours,
+        defaultHashtags: existingCfg.threads?.defaultHashtags || '#BuyOneBD #TrendingBD'
+      },
+      pinterest: {
+        ...(existingCfg.pinterest || {}),
+        enabled: true,
+        autoPostEnabled: true,
+        accountName: normHandle(pinterestHandle, existingCfg.pinterest?.accountName || 'BuyOne BD Catalog'),
+        pageOrChannelId: normHandle(pinterestHandle, existingCfg.pinterest?.pageOrChannelId || 'buyonebd'),
+        webhookUrl: trimmedWebhook || existingCfg.pinterest?.webhookUrl || '',
+        intervalHours: Math.max(safeHours, 12),
+        defaultHashtags: existingCfg.pinterest?.defaultHashtags || '#BuyOneBD #BangladeshShopping'
+      },
+      x: {
+        ...(existingCfg.x || {}),
+        enabled: true,
+        autoPostEnabled: true,
+        accountName: normHandle(xHandle, existingCfg.x?.accountName || '@buyonebd'),
+        pageOrChannelId: normHandle(xHandle, existingCfg.x?.pageOrChannelId || '@buyonebd'),
+        webhookUrl: trimmedWebhook || existingCfg.x?.webhookUrl || '',
+        intervalHours: Math.max(safeHours, 12),
+        defaultHashtags: existingCfg.x?.defaultHashtags || '#BuyOneBD #FlashSaleBD'
+      },
+      linkedin: {
+        ...(existingCfg.linkedin || {}),
+        enabled: true,
+        autoPostEnabled: Boolean(linkedinHandle || existingCfg.linkedin?.autoPostEnabled),
+        accountName: normHandle(linkedinHandle, existingCfg.linkedin?.accountName || 'BuyOne BD Corporate & Bulk'),
+        pageOrChannelId: normHandle(linkedinHandle, existingCfg.linkedin?.pageOrChannelId || 'buyonebd'),
+        webhookUrl: trimmedWebhook || existingCfg.linkedin?.webhookUrl || '',
+        intervalHours: 24,
+        defaultHashtags: existingCfg.linkedin?.defaultHashtags || '#BuyOneBD #CorporateGiftsBD #WholesaleBD'
       }
     };
 
@@ -7824,7 +8024,9 @@ app.post('/api/social/run-cycle-now', requireAdminAuth, async (req, res) => {
     const catalog: any[] = getVisibleCatalogProducts(saved).filter((p: any) => (p.stock ?? 0) > 0);
     const platformsToRun = platformParam
       ? [platformParam]
-      : ['facebook', 'instagram', 'tiktok', 'youtube', 'telegram'].filter((pl) => channels[pl]?.enabled && channels[pl]?.autoPostEnabled);
+      : ['facebook', 'instagram', 'tiktok', 'youtube', 'telegram', 'whatsapp', 'threads', 'pinterest', 'x', 'linkedin'].filter(
+          (pl) => channels[pl]?.enabled && channels[pl]?.autoPostEnabled
+        );
 
     if (catalog.length > 0 && platformsToRun.length > 0) {
       for (const pl of platformsToRun) {
@@ -8554,7 +8756,13 @@ app.post('/api/ai/free-channel-pack', requireAdminAuth, async (req, res) => {
       commentToOrderReply: `ধন্যবাদ কমেন্টের জন্য! "${baseName}" এর অফার মূল্য মাত্র ${priceStr}। ৬৪ জেলায় ক্যাশ অন ডেলিভারি পেতে এই লিংকে ক্লিক করে ১ মিনিটে অর্ডার কনফার্ম করুন: ${cleanUrl}${cleanUrl.includes('?') ? '&' : '?'}utm_source=fb_comment&utm_medium=organic`,
       seoBlogGuideSnippet: `${product.title} Price in Bangladesh (${priceStr}) — Buy original ${product.title} in Dhaka, Chattogram, Sylhet & all 64 districts with zero advance Cash on Delivery at ${storeName}.`,
       quoraPinterestPinText: `Best ${product.title} Price in Bangladesh (${priceStr}) — Genuine quality reviewed & verified with 64-district Cash on Delivery at ${storeName}: ${cleanUrl}${cleanUrl.includes('?') ? '&' : '?'}utm_source=pinterest_seo&utm_medium=organic`,
-      microCreatorBarterDm: `হ্যালো! আপনার কন্টেন্ট আমাদের খুব ভালো লেগেছে। ${storeName} থেকে আমাদের সেরা "${baseName}" আপনাকে সম্পূর্ণ ফ্রি গিফট পাঠাতে চাই একটি ছোট আনবক্সিং Reel/TikTok রিভিউর বিনিময়ে + আপনার কোডে প্রতিটি অর্ডারে লাইফটাইম কমিশন! আগ্রহী হলে জানাবেন।`
+      microCreatorBarterDm: `হ্যালো! আপনার কন্টেন্ট আমাদের খুব ভালো লেগেছে। ${storeName} থেকে আমাদের সেরা "${baseName}" আপনাকে সম্পূর্ণ ফ্রি গিফট পাঠাতে চাই একটি ছোট আনবক্সিং Reel/TikTok রিভিউর বিনিময়ে + আপনার কোডে প্রতিটি অর্ডারে লাইফটাইম কমিশন! আগ্রহী হলে জানাবেন।`,
+      threadsDropPost: `🔥 মাত্র ${priceStr}-এ পাচ্ছেন অরিজিনাল ${baseName}! কোনো অগ্রিম টাকা ছাড়াই ঢাকা ও ৬৪ জেলায় ক্যাশ অন ডেলিভারি।\nঅর্ডার লিংক 👉 ${cleanUrl}${cleanUrl.includes('?') ? '&' : '?'}utm_source=threads&utm_medium=organic\n#BuyOneBD #DhakaDeals`,
+      xTwitterDealPost: `⚡ Flash Deal in BD: ${product.title} now only ${priceStr} at ${storeName}! 64-district Cash on Delivery & 7-day warranty. Grab yours: ${cleanUrl}${cleanUrl.includes('?') ? '&' : '?'}utm_source=x&utm_medium=organic #Bangladesh #BuyOneBD`,
+      linkedinB2BPost: `Corporate Gifting & Wholesale Sourcing in Bangladesh: ${product.title} available for team gifts & retail partners at ${priceStr} (Bulk discounts ready via ${storeName}). Direct catalog link: ${cleanUrl}${cleanUrl.includes('?') ? '&' : '?'}utm_source=linkedin&utm_medium=organic`,
+      imoViberBroadcast: `✨ ${storeName} স্পেশাল ডিল!\n${baseName} এখন মাত্র ${priceStr} টাকায় স্টকে আছে। প্রোডাক্ট হাতে পেয়ে চেক করে পেমেন্ট (COD)!\nঅর্ডার করুন: ${cleanUrl}${cleanUrl.includes('?') ? '&' : '?'}utm_source=imo_viber&utm_medium=broadcast\nহটলাইন/ইমো/হোয়াটসঅ্যাপ: ${whatsapp}`,
+      emailNewsletterPost: `SUBJECT: আজকের স্পেশাল অফার: ${baseName} মাত্র ${priceStr} (COD ফ্রি ডেলিভারি সুযোগ)\n\nপ্রিয় গ্রাহক,\n${storeName}-এ স্টকে এসেছে জনপ্রিয় ${baseName} মাত্র ${priceStr} টাকায়! ৬৪ জেলায় ক্যাশ অন ডেলিভারিতে এখনই অর্ডার করতে ক্লিক করুন: ${cleanUrl}${cleanUrl.includes('?') ? '&' : '?'}utm_source=email_blast&utm_medium=newsletter`,
+      redditQuoraDealPost: `Verified Bangladesh Store Deal (${storeName}): ${product.title} at ${priceStr} with nationwide COD (check parcel before paying) & 7-day replacement guarantee — ${cleanUrl}${cleanUrl.includes('?') ? '&' : '?'}utm_source=reddit_quora&utm_medium=organic`
     };
 
     if (!process.env.GEMINI_API_KEY) {
@@ -8563,13 +8771,13 @@ app.post('/api/ai/free-channel-pack', requireAdminAuth, async (req, res) => {
 
     const targetLang = lang === 'en' ? 'English' : 'Natural Bangladeshi Bengali mixed with crisp e-commerce terms';
     const prompt = `You are a Zero-Budget Organic E-Commerce Growth Expert in Bangladesh for "${storeName}".
-Generate ready-to-post copy (spending ৳0 on ads) covering ALL free Bangladesh sales channels for this product:
+Generate ready-to-post copy (spending ৳0 on ads) covering ALL free Bangladesh & global social sales channels for this product:
 Product: ${baseName} (${product.title})
 Price: ${priceStr} (Regular: ৳${product.originalPrice || product.price})
 URL: ${cleanUrl}
 WhatsApp: ${whatsapp}
 Terms: Cash on Delivery across 64 districts of Bangladesh, check product before paying, 7-day replacement warranty.
-Language: ${targetLang}. Make Facebook Group variants natural & non-spammy, TikTok script punchy, and preserve the product link with UTM query tags (?utm_source=...).`;
+Language: ${targetLang}. Make Facebook Group variants natural & non-spammy, Threads & X crisp, LinkedIn B2B-friendly, TikTok script punchy, and preserve the product link with UTM query tags (?utm_source=...).`;
 
     try {
       const aiResp = await ai.models.generateContent({
@@ -8596,7 +8804,13 @@ Language: ${targetLang}. Make Facebook Group variants natural & non-spammy, TikT
               commentToOrderReply: { type: Type.STRING },
               seoBlogGuideSnippet: { type: Type.STRING },
               quoraPinterestPinText: { type: Type.STRING },
-              microCreatorBarterDm: { type: Type.STRING }
+              microCreatorBarterDm: { type: Type.STRING },
+              threadsDropPost: { type: Type.STRING },
+              xTwitterDealPost: { type: Type.STRING },
+              linkedinB2BPost: { type: Type.STRING },
+              imoViberBroadcast: { type: Type.STRING },
+              emailNewsletterPost: { type: Type.STRING },
+              redditQuoraDealPost: { type: Type.STRING }
             },
             required: [
               'bikroyAdTitle',
@@ -8615,7 +8829,13 @@ Language: ${targetLang}. Make Facebook Group variants natural & non-spammy, TikT
               'commentToOrderReply',
               'seoBlogGuideSnippet',
               'quoraPinterestPinText',
-              'microCreatorBarterDm'
+              'microCreatorBarterDm',
+              'threadsDropPost',
+              'xTwitterDealPost',
+              'linkedinB2BPost',
+              'imoViberBroadcast',
+              'emailNewsletterPost',
+              'redditQuoraDealPost'
             ]
           }
         }
@@ -8658,7 +8878,7 @@ app.post('/api/ai/bd-free-channels-autopost', requireAdminAuth, async (req, res)
     const posts: any[] = Array.isArray(saved.socialPosts) ? [...saved.socialPosts] : [];
     const nowMs = Date.now();
     const nowIso = new Date(nowMs).toISOString();
-    const targetPlatforms = ['facebook', 'instagram', 'tiktok', 'youtube', 'telegram'];
+    const targetPlatforms = ['facebook', 'instagram', 'tiktok', 'youtube', 'telegram', 'whatsapp', 'threads', 'pinterest', 'x', 'linkedin'];
     const createdPosts: any[] = [];
 
     for (let idx = 0; idx < targetPlatforms.length; idx++) {

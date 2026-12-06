@@ -106,6 +106,9 @@ export const GlobalMarketingHub: React.FC = () => {
 
   const [isGeneratingChannelPack, setIsGeneratingChannelPack] = useState(false);
   const [isAutoPostingAllBd, setIsAutoPostingAllBd] = useState(false);
+  const [quickBlastCoupon, setQuickBlastCoupon] = useState<string>('CODFREE');
+  const [quickBlastNote, setQuickBlastNote] = useState<string>('');
+  const [isBlastingInApp, setIsBlastingInApp] = useState(false);
   const [freeChannelPack, setFreeChannelPack] = useState<{
     bikroyAdTitle: string;
     bikroyAdBody: string;
@@ -124,6 +127,12 @@ export const GlobalMarketingHub: React.FC = () => {
     seoBlogGuideSnippet: string;
     quoraPinterestPinText: string;
     microCreatorBarterDm: string;
+    threadsDropPost?: string;
+    xTwitterDealPost?: string;
+    linkedinB2BPost?: string;
+    imoViberBroadcast?: string;
+    emailNewsletterPost?: string;
+    redditQuoraDealPost?: string;
   } | null>(null);
 
   // In-App Customer Notification Center Broadcaster State
@@ -550,7 +559,7 @@ export const GlobalMarketingHub: React.FC = () => {
     const baseMs = Date.now() + 10 * 60 * 1000;
     const baseUrl = getProductCanonicalUrl(freeProduct);
     const items: {
-      platform: 'facebook' | 'instagram' | 'tiktok' | 'youtube';
+      platform: 'facebook' | 'instagram' | 'tiktok' | 'youtube' | 'telegram' | 'whatsapp' | 'threads' | 'pinterest' | 'x';
       title: string;
       caption: string;
       hashtags: string[];
@@ -570,21 +579,56 @@ export const GlobalMarketingHub: React.FC = () => {
         hashtags: Array.isArray(viralBlitzKit.instagramHashtags) && viralBlitzKit.instagramHashtags.length > 0
           ? viralBlitzKit.instagramHashtags.map((t) => (t.startsWith('#') ? t : `#${t}`))
           : ['#BuyOneBD', '#BDStyle'],
-        offsetMin: 35
+        offsetMin: 30
       },
       {
         platform: 'tiktok',
         title: viralBlitzKit.tiktokVideoHook,
         caption: `${viralBlitzKit.tiktokSpokenScript}\n\nOrder Link in Bio: ${baseUrl}?utm_source=tiktok&utm_medium=free_organic`,
         hashtags: ['#BuyOneBD', '#TikTokBD', '#ViralBD'],
-        offsetMin: 60
+        offsetMin: 50
       },
       {
         platform: 'youtube',
         title: viralBlitzKit.youtubeShortsTitle,
         caption: `${viralBlitzKit.youtubeShortsDescription}\n\nPinned Comment:\n${viralBlitzKit.youtubePinnedComment}\n\nOrder Now: ${baseUrl}?utm_source=youtube&utm_medium=free_shorts`,
         hashtags: ['#Shorts', '#BuyOneBD', '#Bangladesh'],
-        offsetMin: 90
+        offsetMin: 70
+      },
+      {
+        platform: 'telegram',
+        title: `⚡ ${freeProduct.titleBn || freeProduct.title} (৳${freeProduct.price})`,
+        caption: `${viralBlitzKit.whatsappTeaserMsg}\n\n🛒 Direct Order: ${baseUrl}?utm_source=telegram&utm_medium=free_channel`,
+        hashtags: ['#BuyOneBD', '#DealsBD'],
+        offsetMin: 85
+      },
+      {
+        platform: 'whatsapp',
+        title: freeProduct.titleBn || freeProduct.title,
+        caption: `${viralBlitzKit.whatsappTeaserMsg}\n\n👉 Order: ${baseUrl}?utm_source=whatsapp&utm_medium=channel`,
+        hashtags: ['#BuyOneBD', '#COD'],
+        offsetMin: 95
+      },
+      {
+        platform: 'threads',
+        title: `🔥 ${freeProduct.titleBn || freeProduct.title} — ৳${freeProduct.price}`,
+        caption: `${viralBlitzKit.facebookPost.slice(0, 260)}\n👉 ${baseUrl}?utm_source=threads&utm_medium=organic`,
+        hashtags: ['#BuyOneBD', '#DhakaDeals'],
+        offsetMin: 110
+      },
+      {
+        platform: 'pinterest',
+        title: `${freeProduct.title} Price in Bangladesh (৳${freeProduct.price})`,
+        caption: `${viralBlitzKit.fbMarketplaceDescription}\nShop Now: ${baseUrl}?utm_source=pinterest&utm_medium=organic`,
+        hashtags: ['#BuyOneBD', '#BangladeshShopping'],
+        offsetMin: 125
+      },
+      {
+        platform: 'x',
+        title: `${freeProduct.title} — Only ৳${freeProduct.price} (64-District COD)`,
+        caption: `Flash Deal in Bangladesh: ${freeProduct.title} at ৳${freeProduct.price}! Order COD: ${baseUrl}?utm_source=x&utm_medium=organic`,
+        hashtags: ['#BuyOneBD', '#Bangladesh'],
+        offsetMin: 140
       }
     ];
     items.forEach((it) => {
@@ -607,8 +651,8 @@ export const GlobalMarketingHub: React.FC = () => {
     });
     addToast(
       'success',
-      at('৪টি সোশ্যাল চ্যানেলেই শিডিউল সম্পন্ন!', 'All 4 Platforms Scheduled!'),
-      'Facebook, Instagram, TikTok & YouTube Shorts queued in Social Auto-Scheduler'
+      at('৯টি সেলস চ্যানেলেই অটো-শিডিউল সম্পন্ন!', 'All 9 Sales Channels Scheduled!'),
+      'FB, IG, TikTok, YouTube, Telegram, WhatsApp, Threads, Pinterest & X queued'
     );
   };
 
@@ -708,7 +752,7 @@ export const GlobalMarketingHub: React.FC = () => {
       const json = await res.json().catch(() => null);
       if (json?.success && json.pack) {
         setFreeChannelPack(json.pack);
-        addToast('success', at('সব বিডি ফ্রি চ্যানেল প্যাক তৈরি!', '12-Channel Free BD Sales Pack Ready!'), freeProduct.title);
+        addToast('success', at('১৮+ ফ্রি মার্কেটিং চ্যানেল প্যাক তৈরি!', '18+ Sales Channel Pack Ready!'), freeProduct.title);
       } else {
         addToast('error', at('চ্যানেল প্যাক ব্যর্থ', 'Generation Failed'), json?.error || '');
       }
@@ -741,13 +785,36 @@ export const GlobalMarketingHub: React.FC = () => {
       await syncStoreFromServer();
       addToast(
         'success',
-        at(`${json.createdCount || 5}টি চ্যানেলে AI অটো-পোস্ট সম্পন্ন!`, `Auto-Posted to ${json.createdCount || 5} Channels + Customer App!`),
+        at(`${json.createdCount || 10}টি চ্যানেলে AI অটো-পোস্ট সম্পন্ন!`, `Auto-Posted to ${json.createdCount || 10} Sales Channels + Customer App!`),
         json.productTitle || freeProduct.title
       );
     } catch {
       addToast('error', at('নেটওয়ার্ক ত্রুটি', 'Network Error'), '');
     } finally {
       setIsAutoPostingAllBd(false);
+    }
+  };
+
+  const handleQuickFlashAlert = async () => {
+    if (!freeProduct) return;
+    setIsBlastingInApp(true);
+    try {
+      const cleanName = freeProduct.titleBn || freeProduct.title;
+      const couponTag = quickBlastCoupon.trim();
+      await publishPromotionalNotification({
+        category: 'promo',
+        title: `🔥 ${cleanName} — মাত্র ৳${freeProduct.price.toLocaleString()}!`,
+        titleBn: `🔥 ${cleanName} — মাত্র ৳${freeProduct.price.toLocaleString()}!`,
+        message: `${quickBlastNote.trim() ? `${quickBlastNote.trim()} · ` : ''}৬৪ জেলায় ক্যাশ অন ডেলিভারি${couponTag ? ` (কুপন: ${couponTag})` : ''}। আজই অর্ডার করুন!`,
+        messageBn: `${quickBlastNote.trim() ? `${quickBlastNote.trim()} · ` : ''}৬৪ জেলায় ক্যাশ অন ডেলিভারি${couponTag ? ` (কুপন: ${couponTag})` : ''}। আজই অর্ডার করুন!`,
+        couponCode: couponTag || undefined,
+        productId: freeProduct.id,
+        badgeText: couponTag || 'FLASH DEAL',
+        oldPrice: freeProduct.originalPrice,
+        newPrice: freeProduct.price
+      });
+    } finally {
+      setIsBlastingInApp(false);
     }
   };
 
@@ -2551,7 +2618,7 @@ export const GlobalMarketingHub: React.FC = () => {
         </div>
       </div>
 
-      {/* 9. BANGLADESH ALL FREE MARKETING CHANNELS + 1-CLICK AI AUTO-POST SYSTEM */}
+      {/* 9. BANGLADESH ALL 18+ FREE & DIRECT SALES MARKETING CHANNELS + 1-CLICK LAUNCHPAD */}
       <div className="p-5 rounded-2xl bg-slate-900 border border-sky-500/35 space-y-4 text-xs">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
@@ -2559,15 +2626,15 @@ export const GlobalMarketingHub: React.FC = () => {
               <Globe2 className="w-5 h-5 text-sky-400" />
               <span>
                 {at(
-                  '৯. বাংলাদেশের সব ১২টি ফ্রি মার্কেটিং চ্যানেল ও ১-ক্লিক AI অটো-পোস্ট সিস্টেম (৳০ খরচ)',
-                  '9. All 12 Bangladesh Free Marketing Channels & AI Auto-Post System (৳0 Spend)'
+                  '৯. সব ১৮+ ফ্রি সেলস ও মার্কেটিং চ্যানেল + সহজ ১-ক্লিক অটো-পোস্ট সিস্টেম (৳০ খরচ)',
+                  '9. All 18+ High-Converting Sales & Marketing Channels + 1-Click Auto-Post (৳0 Spend)'
                 )}
               </span>
             </h4>
             <p className="text-[11px] text-slate-400 mt-0.5">
               {at(
-                'FB Page/Reels/Marketplace/Groups, Instagram, TikTok, YouTube Shorts, Bikroy.com, Telegram Bot, WhatsApp Channel, Google Business, Google Free Listings & Barter Creators।',
-                'Instant AI auto-post & organic copy for all 12 zero-cost Bangladesh traffic sources — no ad budget or employees needed.'
+                'FB Page/Reels/Marketplace/Groups, Messenger, Instagram, TikTok, YouTube Shorts, Threads, X, LinkedIn B2B, Pinterest, Telegram, WhatsApp, imo/Viber, Bikroy.com, Reddit/Quora ও Email Blast।',
+                'Instant 1-click sales sharing & AI copy for all 18+ Bangladesh & social channels — zero API setup required to start getting orders immediately.'
               )}
             </p>
           </div>
@@ -2581,8 +2648,8 @@ export const GlobalMarketingHub: React.FC = () => {
               <Zap className="w-4 h-4 text-amber-200" />
               <span>
                 {isAutoPostingAllBd
-                  ? at('সব চ্যানেলে অটো-পোস্ট হচ্ছে...', 'Auto-Posting All Channels...')
-                  : at('১-ক্লিক সব ফ্রি চ্যানেলে AI অটো-পোস্ট', '1-Click AI Auto-Post All Channels')}
+                  ? at('সব ১০টি চ্যানেলে অটো-পোস্ট হচ্ছে...', 'Auto-Posting All 10 Channels...')
+                  : at('১-ক্লিক সব চ্যানেলে AI অটো-পোস্ট', '1-Click AI Auto-Post All 10 Channels')}
               </span>
             </button>
             <button
@@ -2594,14 +2661,200 @@ export const GlobalMarketingHub: React.FC = () => {
               <Sparkles className="w-4 h-4 text-amber-200" />
               <span>
                 {isGeneratingChannelPack
-                  ? at('তৈরি হচ্ছে...', 'Generating 12 Channels...')
-                  : at('১২টি ফ্রি চ্যানেলের কপি তৈরি', 'Generate 12-Channel Free Copy')}
+                  ? at('তৈরি হচ্ছে...', 'Generating 18 Channels...')
+                  : at('১৮+ চ্যানেলের কপি তৈরি করুন', 'Generate 18-Channel Sales Copy')}
               </span>
             </button>
           </div>
         </div>
 
-        {/* All Bangladesh Free Organic Portals Directory */}
+        {/* 9A. 1-Click Multi-Channel Sales Blast Launchpad (Zero Setup) */}
+        {freeProduct && (() => {
+          const baseProdUrl = getProductCanonicalUrl(freeProduct);
+          const couponLine = quickBlastCoupon.trim() ? ` | কুপন: ${quickBlastCoupon.trim()}` : '';
+          const extraNote = quickBlastNote.trim() ? `\n✨ ${quickBlastNote.trim()}` : '';
+          const quickPitch = `🔥 ${freeProduct.titleBn || freeProduct.title} — মাত্র ৳${(Number(freeProduct.price) || 0).toLocaleString()}!${couponLine}${extraNote}\n✅ ৬৪ জেলায় ক্যাশ অন ডেলিভারি (হাতে পেয়ে টাকা)\n👉 অর্ডার লিংক: ${baseProdUrl}\n📞 WhatsApp: ${settings.whatsappNumber || settings.hotline}`;
+          const quickChannels: { label: string; href: string; cls: string; copyOnClick?: boolean }[] = [
+            {
+              label: 'WhatsApp Blast',
+              href: `https://wa.me/?text=${encodeURIComponent(quickPitch)}`,
+              cls: 'bg-emerald-600/20 border-emerald-500/45 text-emerald-300 hover:bg-emerald-600/35'
+            },
+            {
+              label: 'FB Post Share',
+              href: `https://www.facebook.com/sharer/sharer.php?u=${encodeURIComponent(`${baseProdUrl}?utm_source=facebook&utm_medium=quick_blast`)}&quote=${encodeURIComponent(quickPitch)}`,
+              cls: 'bg-sky-600/20 border-sky-500/45 text-sky-300 hover:bg-sky-600/35'
+            },
+            {
+              label: 'FB Marketplace',
+              href: 'https://www.facebook.com/marketplace/create/item',
+              cls: 'bg-blue-600/20 border-blue-500/45 text-blue-300 hover:bg-blue-600/35',
+              copyOnClick: true
+            },
+            {
+              label: 'FB Messenger',
+              href: 'https://m.me/buyonebdscom',
+              cls: 'bg-indigo-600/20 border-indigo-500/45 text-indigo-300 hover:bg-indigo-600/35',
+              copyOnClick: true
+            },
+            {
+              label: 'Threads Drop',
+              href: `https://www.threads.net/intent/post?text=${encodeURIComponent(quickPitch)}`,
+              cls: 'bg-slate-800 border-slate-600 text-slate-200 hover:bg-slate-700'
+            },
+            {
+              label: 'Instagram Post',
+              href: 'https://www.instagram.com/',
+              cls: 'bg-pink-600/20 border-pink-500/45 text-pink-300 hover:bg-pink-600/35',
+              copyOnClick: true
+            },
+            {
+              label: 'TikTok Shop / Video',
+              href: 'https://www.tiktok.com/creator-center/upload',
+              cls: 'bg-cyan-600/20 border-cyan-500/45 text-cyan-300 hover:bg-cyan-600/35',
+              copyOnClick: true
+            },
+            {
+              label: 'YouTube Shorts',
+              href: 'https://studio.youtube.com/',
+              cls: 'bg-rose-600/20 border-rose-500/45 text-rose-300 hover:bg-rose-600/35',
+              copyOnClick: true
+            },
+            {
+              label: 'Telegram Channel',
+              href: `https://t.me/share/url?url=${encodeURIComponent(`${baseProdUrl}?utm_source=telegram&utm_medium=quick_blast`)}&text=${encodeURIComponent(quickPitch)}`,
+              cls: 'bg-sky-500/20 border-sky-400/45 text-sky-200 hover:bg-sky-500/35'
+            },
+            {
+              label: 'Pinterest SEO Pin',
+              href: `https://www.pinterest.com/pin/create/button/?url=${encodeURIComponent(`${baseProdUrl}?utm_source=pinterest`)}&description=${encodeURIComponent(quickPitch)}`,
+              cls: 'bg-red-600/20 border-red-500/45 text-red-300 hover:bg-red-600/35'
+            },
+            {
+              label: 'X (Twitter) Post',
+              href: `https://twitter.com/intent/tweet?text=${encodeURIComponent(`${freeProduct.titleBn || freeProduct.title} - Only ৳${freeProduct.price}! COD all 64 BD districts${couponLine}`)}&url=${encodeURIComponent(`${baseProdUrl}?utm_source=x`)}`,
+              cls: 'bg-indigo-500/20 border-indigo-400/45 text-indigo-200 hover:bg-indigo-500/35'
+            },
+            {
+              label: 'LinkedIn B2B Offer',
+              href: `https://www.linkedin.com/feed/?shareActive=true&text=${encodeURIComponent(quickPitch)}`,
+              cls: 'bg-blue-700/25 border-blue-500/45 text-blue-200 hover:bg-blue-700/40'
+            },
+            {
+              label: 'Bikroy.com Free Ad',
+              href: 'https://bikroy.com/en/post-ad',
+              cls: 'bg-emerald-700/25 border-emerald-500/45 text-emerald-200 hover:bg-emerald-700/40',
+              copyOnClick: true
+            },
+            {
+              label: 'Reddit / Community',
+              href: `https://www.reddit.com/submit?url=${encodeURIComponent(`${baseProdUrl}?utm_source=reddit`)}&title=${encodeURIComponent(`${freeProduct.title} - ৳${freeProduct.price} (COD Bangladesh)`)}`,
+              cls: 'bg-orange-600/20 border-orange-500/45 text-orange-300 hover:bg-orange-600/35'
+            },
+            {
+              label: 'Email Deal Blast',
+              href: `mailto:?subject=${encodeURIComponent(`🔥 Special COD Deal: ${freeProduct.title} (৳${freeProduct.price})`)}&body=${encodeURIComponent(quickPitch)}`,
+              cls: 'bg-amber-600/20 border-amber-500/45 text-amber-300 hover:bg-amber-600/35'
+            },
+            {
+              label: 'Google Business Post',
+              href: 'https://business.google.com/',
+              cls: 'bg-teal-600/20 border-teal-500/45 text-teal-300 hover:bg-teal-600/35',
+              copyOnClick: true
+            }
+          ];
+          return (
+            <div className="p-4 rounded-xl bg-gradient-to-br from-emerald-950/40 via-slate-950 to-sky-950/35 border border-emerald-500/40 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h5 className="font-black text-emerald-300 text-sm flex items-center gap-1.5">
+                    <Send className="w-4 h-4" />
+                    <span>{at('১-ক্লিক সব চ্যানেলে সহজ সেলস ব্লাস্ট লঞ্চার (কোনো API ছাড়াই কাজ করে)', '1-Click Quick Multi-Channel Sales Blast Launchpad (Zero Setup)')}</span>
+                  </h5>
+                  <p className="text-[11px] text-slate-400">
+                    {at('পণ্য ও কুপন দিয়ে নিচের যেকোনো বাটনে ক্লিক করলেই রেডি প্রোডাক্ট লিংক ও বাংলা/ইংরেজি মেসেজ কপি হয়ে সরাসরি ওই চ্যানেলে খুলে যাবে।', 'Click any channel below to copy the ready-to-buy offer & launch directly with live UTM tracking links.')}
+                  </p>
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => handleCopy('quick-blast-pitch', quickPitch)}
+                    className="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-amber-300 font-bold flex items-center gap-1 cursor-pointer"
+                  >
+                    {copiedFeed === 'quick-blast-pitch' ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
+                    <span>{at('সেলস পিচ কপি', 'Copy Pitch')}</span>
+                  </button>
+                  <button
+                    type="button"
+                    disabled={isBlastingInApp}
+                    onClick={handleQuickFlashAlert}
+                    className="px-3 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-500 disabled:opacity-50 text-white font-black flex items-center gap-1 cursor-pointer"
+                  >
+                    <BellRing className="w-3.5 h-3.5" />
+                    <span>{isBlastingInApp ? 'Sending...' : at('কাস্টমার অ্যাপে ফ্ল্যাশ অ্যালার্ট পাঠান', 'Push In-App Customer Alert')}</span>
+                  </button>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-12 gap-2.5">
+                <div className="md:col-span-5">
+                  <label className="block text-[10px] text-slate-400 font-bold mb-1">{at('প্রোডাক্ট বাছাই', 'Target Product')}</label>
+                  <select
+                    value={freeProdId}
+                    onChange={(e) => setFreeProdId(e.target.value)}
+                    className="w-full px-2.5 py-2 rounded-lg bg-slate-900 border border-slate-800 text-white font-semibold"
+                  >
+                    {activeOwnProducts.map((p) => (
+                      <option key={p.id} value={p.id}>
+                        {at(p.titleBn || p.title, p.title)} (৳{p.price})
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div className="md:col-span-3">
+                  <label className="block text-[10px] text-slate-400 font-bold mb-1">{at('কুপন কোড (ঐচ্ছিক)', 'Coupon Code (Optional)')}</label>
+                  <input
+                    type="text"
+                    value={quickBlastCoupon}
+                    onChange={(e) => setQuickBlastCoupon(e.target.value.toUpperCase())}
+                    placeholder="CODFREE"
+                    className="w-full px-2.5 py-2 rounded-lg bg-slate-900 border border-slate-800 text-emerald-400 font-mono uppercase"
+                  />
+                </div>
+                <div className="md:col-span-4">
+                  <label className="block text-[10px] text-slate-400 font-bold mb-1">{at('এক্সট্রা অফার লাইন (ঐচ্ছিক)', 'Bonus Offer Line (Optional)')}</label>
+                  <input
+                    type="text"
+                    value={quickBlastNote}
+                    onChange={(e) => setQuickBlastNote(e.target.value)}
+                    placeholder={at('যেমন: আজকের অর্ডারে ফ্রি ডেলিভারি!', 'e.g. Free Home Delivery Today Only!')}
+                    className="w-full px-2.5 py-2 rounded-lg bg-slate-900 border border-slate-800 text-white"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-8 gap-2">
+                {quickChannels.map((qc) => (
+                  <a
+                    key={qc.label}
+                    href={qc.href}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    onClick={() => {
+                      if (qc.copyOnClick) handleCopy('quick-blast-pitch', quickPitch);
+                    }}
+                    className={`px-2.5 py-2 rounded-lg border font-bold text-[11px] flex items-center justify-center gap-1 text-center transition-colors ${qc.cls}`}
+                  >
+                    <ExternalLink className="w-3 h-3 shrink-0" />
+                    <span className="truncate">{qc.label}</span>
+                  </a>
+                ))}
+              </div>
+            </div>
+          );
+        })()}
+
+        {/* All Bangladesh & Social Free Organic Portals Directory */}
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
           {[
             {
@@ -2630,9 +2883,9 @@ export const GlobalMarketingHub: React.FC = () => {
               btn: 'Share / Launch Telegram'
             },
             {
-              title: '4. WhatsApp Channel & Status Drops',
-              descBn: 'ফ্রি WhatsApp চ্যানেল ও ১০৮০×১৯২০ স্ট্যাটাস পোস্টারে ডেইলি ডিল ব্রডকাস্ট করুন।',
-              descEn: 'Daily WhatsApp Channel broadcasts & 1080x1920 Status flyers at ৳0 cost.',
+              title: '4. WhatsApp Channel & imo / Viber Drops',
+              descBn: 'ফ্রি WhatsApp চ্যানেল, imo ও Viber-এ ডেইলি ডিল ব্রডকাস্ট করে ডাইরেক্ট অর্ডার নিন।',
+              descEn: 'Daily WhatsApp Channel, imo & Viber broadcasts at ৳0 cost.',
               url: `https://wa.me/?text=${encodeURIComponent(
                 `${freeProduct?.titleBn || freeProduct?.title || settings.storeName} — মাত্র ৳${freeProduct?.price || 0}! ৬৪ জেলায় ক্যাশ অন ডেলিভারি। অর্ডার: ${freeProduct ? getProductCanonicalUrl(freeProduct) : origin}`
               )}`,
@@ -2665,6 +2918,42 @@ export const GlobalMarketingHub: React.FC = () => {
               descEn: 'Drive evergreen Google Image & Pinterest organic product clicks.',
               url: 'https://www.pinterest.com/pin-creation-tool/',
               btn: 'Create Free Product Pin'
+            },
+            {
+              title: '9. Meta Threads Rapid Deal Drops',
+              descBn: 'Instagram অডিয়েন্স থেকে ফ্রি অর্গানিক ভাইরাল রিচ ও অর্ডার লিংক ক্লিক পান।',
+              descEn: 'Tap high-engagement organic discovery feeds on Meta Threads.',
+              url: `https://www.threads.net/intent/post?text=${encodeURIComponent(
+                `🔥 ${freeProduct?.titleBn || freeProduct?.title || settings.storeName} — ৳${freeProduct?.price || 0} (64-District COD) 👉 ${freeProduct ? getProductCanonicalUrl(freeProduct) : origin}`
+              )}`,
+              btn: 'Post Deal on Threads'
+            },
+            {
+              title: '10. X (Twitter) Viral Tech & Deal Threads',
+              descBn: 'ট্রেডিং হ্যাশট্যাগে গ্যাজেট, প্রবাসী গিফট ও ফ্ল্যাশ ডিল ট্রাফিক ড্রাইভ করুন।',
+              descEn: 'Capture deal hunters & diaspora gift traffic on X with zero ad spend.',
+              url: `https://twitter.com/intent/tweet?text=${encodeURIComponent(
+                `⚡ Flash Deal in BD: ${freeProduct?.title || settings.storeName} — Only ৳${freeProduct?.price || 0}!`
+              )}&url=${encodeURIComponent(freeProduct ? getProductCanonicalUrl(freeProduct) : origin)}`,
+              btn: 'Tweet Deal on X'
+            },
+            {
+              title: '11. LinkedIn Corporate & Bulk Gifting',
+              descBn: 'অফিস গিফট, রিসেলার ও বড় কর্পোরেট হোলসেল অর্ডারের জন্য B2B পোস্ট করুন।',
+              descEn: 'Reach HR buyers, corporate gift planners & BD retail partners.',
+              url: `https://www.linkedin.com/feed/?shareActive=true&text=${encodeURIComponent(
+                `${freeProduct?.title || settings.storeName} available for corporate gifting & wholesale in BD at ৳${freeProduct?.price || 0}: ${freeProduct ? getProductCanonicalUrl(freeProduct) : origin}`
+              )}`,
+              btn: 'Share B2B on LinkedIn'
+            },
+            {
+              title: '12. Email, Reddit & Community Deal Boards',
+              descBn: 'সাবস্ক্রাইবার ইমেইল ব্লাস্ট এবং কমিউনিটি রিভিউ বোর্ডে অর্গানিক ক্রেতা ধরুন।',
+              descEn: 'Send direct deal emails & high-trust community product guides.',
+              url: `https://www.reddit.com/submit?url=${encodeURIComponent(freeProduct ? getProductCanonicalUrl(freeProduct) : origin)}&title=${encodeURIComponent(
+                `${freeProduct?.title || settings.storeName} — ৳${freeProduct?.price || 0} (Cash on Delivery BD)`
+              )}`,
+              btn: 'Post to Community Board'
             }
           ].map((ch) => (
             <div key={ch.title} className="p-3.5 rounded-xl bg-slate-950 border border-slate-800 flex flex-col justify-between gap-2.5">
@@ -2685,7 +2974,7 @@ export const GlobalMarketingHub: React.FC = () => {
           ))}
         </div>
 
-        {/* Ready-to-Copy Generated 12-Channel Output Cards */}
+        {/* Ready-to-Copy Generated 18-Channel Output Cards */}
         {freeChannelPack && (
           <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3">
             {[
@@ -2748,7 +3037,61 @@ export const GlobalMarketingHub: React.FC = () => {
                 key: 'fc-barter',
                 title: '12. Nano-Creator Barter & Affiliate DM',
                 content: freeChannelPack.microCreatorBarterDm
-              }
+              },
+              ...(freeChannelPack.threadsDropPost
+                ? [
+                    {
+                      key: 'fc-threads',
+                      title: '13. Meta Threads Rapid Deal Post',
+                      content: freeChannelPack.threadsDropPost
+                    }
+                  ]
+                : []),
+              ...(freeChannelPack.xTwitterDealPost
+                ? [
+                    {
+                      key: 'fc-x',
+                      title: '14. X (Twitter) Viral Deal Thread',
+                      content: freeChannelPack.xTwitterDealPost
+                    }
+                  ]
+                : []),
+              ...(freeChannelPack.linkedinB2BPost
+                ? [
+                    {
+                      key: 'fc-linkedin',
+                      title: '15. LinkedIn Corporate & Bulk B2B Pitch',
+                      content: freeChannelPack.linkedinB2BPost
+                    }
+                  ]
+                : []),
+              ...(freeChannelPack.imoViberBroadcast
+                ? [
+                    {
+                      key: 'fc-imo',
+                      title: '16. imo & Viber Direct Customer Broadcast',
+                      content: freeChannelPack.imoViberBroadcast
+                    }
+                  ]
+                : []),
+              ...(freeChannelPack.emailNewsletterPost
+                ? [
+                    {
+                      key: 'fc-email',
+                      title: '17. Customer Email Deal Blast',
+                      content: freeChannelPack.emailNewsletterPost
+                    }
+                  ]
+                : []),
+              ...(freeChannelPack.redditQuoraDealPost
+                ? [
+                    {
+                      key: 'fc-reddit',
+                      title: '18. Reddit & Quora Verified Deal Answer',
+                      content: freeChannelPack.redditQuoraDealPost
+                    }
+                  ]
+                : [])
             ].map((item) => (
               <div key={item.key} className="p-3.5 rounded-xl bg-slate-950 border border-slate-800 space-y-2 flex flex-col justify-between">
                 <div className="space-y-1.5">

@@ -619,7 +619,7 @@ export interface StoreSettings {
   viewerCounter?: ViewerCounterSettings;
   affiliateSettings?: AffiliateSettings;
   urgencySettings?: UrgencySettings;
-  socialAutoConfig?: Record<SocialPlatform, SocialChannelConfig>;
+  socialAutoConfig?: Partial<Record<SocialPlatform, SocialChannelConfig>>;
   n8nAutomation?: N8nAutomationSettings;
   onlyShowMyProducts?: boolean;
   autoMarketingSuite?: AutoMarketingSuiteSettings;
@@ -1463,7 +1463,17 @@ export interface ChatInquiry {
   updatedAt?: string;
 }
 
-export type SocialPlatform = 'facebook' | 'instagram' | 'tiktok' | 'youtube' | 'telegram';
+export type SocialPlatform =
+  | 'facebook'
+  | 'instagram'
+  | 'tiktok'
+  | 'youtube'
+  | 'telegram'
+  | 'whatsapp'
+  | 'threads'
+  | 'pinterest'
+  | 'x'
+  | 'linkedin';
 
 export interface SocialChannelConfig {
   enabled: boolean;

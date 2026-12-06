@@ -34,7 +34,11 @@ import {
   Search,
   Users,
   Phone,
-  Upload
+  Upload,
+  AtSign,
+  Bookmark,
+  Briefcase,
+  Hash
 } from 'lucide-react';
 import { useStore } from '../../context/StoreContext';
 import {
@@ -61,7 +65,12 @@ const PLATFORMS: {
   { id: 'instagram', label: 'Instagram', labelBn: 'ইনস্টাগ্রাম', accentClass: 'text-pink-400' },
   { id: 'tiktok', label: 'TikTok Shop', labelBn: 'টিকটক শপ', accentClass: 'text-cyan-300' },
   { id: 'youtube', label: 'YouTube Shorts', labelBn: 'ইউটিউব শর্টস', accentClass: 'text-rose-400' },
-  { id: 'telegram', label: 'Telegram (Free Bot)', labelBn: 'টেলিগ্রাম চ্যানেল (৳০)', accentClass: 'text-sky-300' }
+  { id: 'telegram', label: 'Telegram (Free Bot)', labelBn: 'টেলিগ্রাম চ্যানেল (৳০)', accentClass: 'text-sky-300' },
+  { id: 'whatsapp', label: 'WhatsApp Channel', labelBn: 'হোয়াটসঅ্যাপ চ্যানেল', accentClass: 'text-emerald-400' },
+  { id: 'threads', label: 'Threads', labelBn: 'থ্রেডস (Threads)', accentClass: 'text-slate-200' },
+  { id: 'pinterest', label: 'Pinterest', labelBn: 'পিন্টারেস্ট (SEO)', accentClass: 'text-red-400' },
+  { id: 'x', label: 'X (Twitter)', labelBn: 'এক্স / টুইটার', accentClass: 'text-indigo-300' },
+  { id: 'linkedin', label: 'LinkedIn B2B', labelBn: 'লিংকডইন বি২বি', accentClass: 'text-blue-400' }
 ];
 
 const renderPlatformIcon = (plat: SocialPlatform, className = 'w-4 h-4') => {
@@ -69,6 +78,11 @@ const renderPlatformIcon = (plat: SocialPlatform, className = 'w-4 h-4') => {
   if (plat === 'instagram') return <Instagram className={className} />;
   if (plat === 'youtube') return <Youtube className={className} />;
   if (plat === 'telegram') return <Send className={className} />;
+  if (plat === 'whatsapp') return <MessageCircle className={className} />;
+  if (plat === 'threads') return <AtSign className={className} />;
+  if (plat === 'pinterest') return <Bookmark className={className} />;
+  if (plat === 'x') return <Hash className={className} />;
+  if (plat === 'linkedin') return <Briefcase className={className} />;
   return <Video className={className} />;
 };
 
@@ -106,10 +120,15 @@ export const SocialAutoScheduler: React.FC = () => {
       intervalHours: 4,
       defaultHashtags: '#BuyOneBD #buyonebdscom #BangladeshShopping #CashOnDelivery'
     },
-    instagram: { enabled: true, accountName: '@buyonebd.official', pageOrChannelId: '', accessToken: '', webhookUrl: '', autoPostEnabled: true, intervalHours: 6, defaultHashtags: '#BuyOneBD #BDStyle' },
-    tiktok: { enabled: true, accountName: '@buyonebd', pageOrChannelId: '', accessToken: '', webhookUrl: '', autoPostEnabled: true, intervalHours: 8, defaultHashtags: '#BuyOneBD #TikTokBD' },
-    youtube: { enabled: true, accountName: 'BuyOne BD Shorts', pageOrChannelId: '', accessToken: '', webhookUrl: '', autoPostEnabled: true, intervalHours: 12, defaultHashtags: '#BuyOneBD #ShortsBD' },
-    telegram: { enabled: true, accountName: '@BuyOneBDDeals', pageOrChannelId: '', accessToken: '', webhookUrl: '', autoPostEnabled: true, intervalHours: 6, defaultHashtags: '#BuyOneBD #DealsBD #CashOnDelivery' }
+    instagram: { enabled: true, accountName: '@buyonebd.official', pageOrChannelId: '@buyonebd.official', accessToken: '', webhookUrl: '', autoPostEnabled: true, intervalHours: 6, defaultHashtags: '#BuyOneBD #BDStyle' },
+    tiktok: { enabled: true, accountName: '@buyonebd', pageOrChannelId: '@buyonebd', accessToken: '', webhookUrl: '', autoPostEnabled: true, intervalHours: 8, defaultHashtags: '#BuyOneBD #TikTokBD' },
+    youtube: { enabled: true, accountName: 'BuyOne BD Shorts', pageOrChannelId: '@BuyOneBDShorts', accessToken: '', webhookUrl: '', autoPostEnabled: true, intervalHours: 12, defaultHashtags: '#BuyOneBD #ShortsBD' },
+    telegram: { enabled: true, accountName: '@BuyOneBDDeals', pageOrChannelId: '@BuyOneBDDeals', accessToken: '', webhookUrl: '', autoPostEnabled: true, intervalHours: 6, defaultHashtags: '#BuyOneBD #DealsBD #CashOnDelivery' },
+    whatsapp: { enabled: true, accountName: 'BuyOne BD WhatsApp Channel', pageOrChannelId: '+8801917942662', accessToken: '', webhookUrl: '', autoPostEnabled: true, intervalHours: 6, defaultHashtags: '#BuyOneBD #COD #DhakaDelivery' },
+    threads: { enabled: true, accountName: '@buyonebd.official', pageOrChannelId: '@buyonebd.official', accessToken: '', webhookUrl: '', autoPostEnabled: true, intervalHours: 8, defaultHashtags: '#BuyOneBD #TrendingBD' },
+    pinterest: { enabled: true, accountName: 'BuyOne BD Catalog', pageOrChannelId: 'buyonebd', accessToken: '', webhookUrl: '', autoPostEnabled: true, intervalHours: 12, defaultHashtags: '#BuyOneBD #BangladeshShopping' },
+    x: { enabled: true, accountName: '@buyonebd', pageOrChannelId: '@buyonebd', accessToken: '', webhookUrl: '', autoPostEnabled: true, intervalHours: 12, defaultHashtags: '#BuyOneBD #FlashSaleBD' },
+    linkedin: { enabled: true, accountName: 'BuyOne BD Corporate & Bulk', pageOrChannelId: 'buyonebd', accessToken: '', webhookUrl: '', autoPostEnabled: false, intervalHours: 24, defaultHashtags: '#BuyOneBD #CorporateGiftsBD #WholesaleBD' }
   };
 
   const socialCfg: Record<SocialPlatform, SocialChannelConfig> = {
@@ -122,7 +141,12 @@ export const SocialAutoScheduler: React.FC = () => {
     instagram: { ...defaultSocialCfg.instagram, ...(settings.socialAutoConfig?.instagram || {}) },
     tiktok: { ...defaultSocialCfg.tiktok, ...(settings.socialAutoConfig?.tiktok || {}) },
     youtube: { ...defaultSocialCfg.youtube, ...(settings.socialAutoConfig?.youtube || {}) },
-    telegram: { ...defaultSocialCfg.telegram, ...(settings.socialAutoConfig?.telegram || {}) }
+    telegram: { ...defaultSocialCfg.telegram, ...(settings.socialAutoConfig?.telegram || {}) },
+    whatsapp: { ...defaultSocialCfg.whatsapp, ...(settings.socialAutoConfig?.whatsapp || {}) },
+    threads: { ...defaultSocialCfg.threads, ...(settings.socialAutoConfig?.threads || {}) },
+    pinterest: { ...defaultSocialCfg.pinterest, ...(settings.socialAutoConfig?.pinterest || {}) },
+    x: { ...defaultSocialCfg.x, ...(settings.socialAutoConfig?.x || {}) },
+    linkedin: { ...defaultSocialCfg.linkedin, ...(settings.socialAutoConfig?.linkedin || {}) }
   };
 
   const facebookPageUrl =
@@ -278,6 +302,24 @@ export const SocialAutoScheduler: React.FC = () => {
   const [easyYtHandle, setEasyYtHandle] = useState(
     () => settings.socialAutoConfig?.youtube?.pageOrChannelId || '@BuyOneBDShorts'
   );
+  const [easyTgHandle, setEasyTgHandle] = useState(
+    () => settings.socialAutoConfig?.telegram?.pageOrChannelId || '@BuyOneBDDeals'
+  );
+  const [easyWaChannel, setEasyWaChannel] = useState(
+    () => settings.socialAutoConfig?.whatsapp?.pageOrChannelId || settings.whatsappNumber || '+8801917942662'
+  );
+  const [easyThreadsHandle, setEasyThreadsHandle] = useState(
+    () => settings.socialAutoConfig?.threads?.pageOrChannelId || '@buyonebd.official'
+  );
+  const [easyPinterestHandle, setEasyPinterestHandle] = useState(
+    () => settings.socialAutoConfig?.pinterest?.pageOrChannelId || 'buyonebd'
+  );
+  const [easyXHandle, setEasyXHandle] = useState(
+    () => settings.socialAutoConfig?.x?.pageOrChannelId || '@buyonebd'
+  );
+  const [easyLinkedinHandle, setEasyLinkedinHandle] = useState(
+    () => settings.socialAutoConfig?.linkedin?.pageOrChannelId || 'buyonebd'
+  );
   const [easyUniversalWebhook, setEasyUniversalWebhook] = useState(
     () => settings.n8nAutomation?.masterWebhookUrl || ''
   );
@@ -358,6 +400,12 @@ export const SocialAutoScheduler: React.FC = () => {
           instagramHandle: easyIgHandle.trim(),
           tiktokHandle: easyTtHandle.trim(),
           youtubeHandle: easyYtHandle.trim(),
+          telegramHandle: easyTgHandle.trim(),
+          whatsappChannel: easyWaChannel.trim(),
+          threadsHandle: easyThreadsHandle.trim(),
+          pinterestHandle: easyPinterestHandle.trim(),
+          xHandle: easyXHandle.trim(),
+          linkedinHandle: easyLinkedinHandle.trim(),
           universalWebhookUrl: easyUniversalWebhook.trim(),
           intervalHours: 6
         })
@@ -381,12 +429,17 @@ export const SocialAutoScheduler: React.FC = () => {
         instagram: { ok: true, msg: `Ready: ${easyIgHandle.trim() || '@buyonebd.official'}` },
         tiktok: { ok: true, msg: `Ready: ${easyTtHandle.trim() || '@buyonebd'}` },
         youtube: { ok: true, msg: `Ready: ${easyYtHandle.trim() || '@BuyOneBDShorts'}` },
-        telegram: { ok: true, msg: 'Ready: Telegram Bot Channel' }
+        telegram: { ok: true, msg: `Ready: ${easyTgHandle.trim() || '@BuyOneBDDeals'}` },
+        whatsapp: { ok: true, msg: `Ready: ${easyWaChannel.trim() || 'WhatsApp Channel'}` },
+        threads: { ok: true, msg: `Ready: ${easyThreadsHandle.trim() || '@buyonebd.official'}` },
+        pinterest: { ok: true, msg: `Ready: ${easyPinterestHandle.trim() || 'buyonebd'}` },
+        x: { ok: true, msg: `Ready: ${easyXHandle.trim() || '@buyonebd'}` },
+        linkedin: { ok: true, msg: `Ready: ${easyLinkedinHandle.trim() || 'buyonebd'}` }
       });
       addToast(
         'success',
-        at('সব চ্যানেল ১-ক্লিকে চালু ও সেভ সম্পন্ন!', 'All 4+ Social Channels Connected & Saved!'),
-        at('এখনই নিচে প্রোডাক্ট সিলেক্ট করে অটো পোস্ট ও Reels শিডিউল করতে পারবেন।', 'You can now auto-schedule & post across FB, IG, TikTok & YouTube.')
+        at('সব ১০টি চ্যানেল ১-ক্লিকে চালু ও সেভ সম্পন্ন!', 'All 10 Sales Channels Connected & Saved!'),
+        at('এখনই নিচে প্রোডাক্ট সিলেক্ট করে অটো পোস্ট ও Reels শিডিউল করতে পারবেন।', 'Auto-schedule & post across FB, IG, TikTok, YouTube, Telegram, WhatsApp, Threads, Pinterest, X & LinkedIn.')
       );
     } catch {
       addToast('error', at('নেটওয়ার্ক ত্রুটি', 'Network Error'), '');
@@ -537,8 +590,11 @@ export const SocialAutoScheduler: React.FC = () => {
     }
     setIsRunningViralStudio(true);
     try {
+      const enabledChannels = PLATFORMS.map((p) => p.id).filter((id) => socialCfg[id]?.enabled);
       const targetPlatforms: SocialPlatform[] = scheduleAllFour
-        ? ['facebook', 'instagram', 'tiktok', 'youtube', 'telegram']
+        ? enabledChannels.length > 0
+          ? enabledChannels
+          : ['facebook', 'instagram', 'tiktok', 'youtube', 'telegram', 'whatsapp', 'threads', 'pinterest', 'x']
         : [selectedPlatform];
       const res = await fetch('/api/ai/viral-autopilot-post', {
         method: 'POST',
@@ -863,9 +919,12 @@ export const SocialAutoScheduler: React.FC = () => {
     setIsGenerating(true);
     try {
       const baseMs = new Date(scheduleDatetime).getTime() || Date.now() + 15 * 60 * 1000;
+      const enabledChannels = PLATFORMS.map((p) => p.id).filter((id) => socialCfg[id]?.enabled);
       const targetPlatforms: SocialPlatform[] =
         !publishSingleIntoEditor && scheduleAllFour
-          ? ['facebook', 'instagram', 'tiktok', 'youtube', 'telegram']
+          ? enabledChannels.length > 0
+            ? enabledChannels
+            : ['facebook', 'instagram', 'tiktok', 'youtube', 'telegram', 'whatsapp', 'threads', 'pinterest', 'x']
           : [selectedPlatform];
       let createdCount = 0;
 
@@ -1234,7 +1293,7 @@ export const SocialAutoScheduler: React.FC = () => {
         </div>
       )}
 
-      {/* 0B. 1-Minute Easy Social Auto-Scheduler Setup Wizard (FB, IG, TikTok & YouTube) */}
+      {/* 0B. 1-Minute Easy Social Auto-Scheduler Setup Wizard (10 Channels) */}
       <div className="p-5 rounded-2xl bg-gradient-to-br from-emerald-950/50 via-slate-900 to-sky-950/40 border border-emerald-500/45 space-y-4 text-xs">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
@@ -1242,15 +1301,15 @@ export const SocialAutoScheduler: React.FC = () => {
               <Zap className="w-4 h-4 text-amber-400" />
               <span>
                 {at(
-                  '১-মিনিটে সহজ অটো-শিডিউলার সেটআপ (Facebook, Instagram, TikTok ও YouTube)',
-                  '1-Minute Easy Auto-Scheduler Setup (FB, IG, TikTok & YouTube)'
+                  '১-মিনিটে সহজ ১০-চ্যানেল অটো-শিডিউলার সেটআপ (FB, IG, TikTok, YT, TG, WA, Threads, Pinterest, X, LinkedIn)',
+                  '1-Minute Easy 10-Channel Auto-Scheduler Setup (FB, IG, TikTok, YT, TG, WA, Threads, Pinterest, X & LinkedIn)'
                 )}
               </span>
             </h4>
             <p className="text-[11px] text-slate-300 mt-0.5">
               {at(
-                'কোনো জটিল টোকেন ছাড়াই নিচে শুধু আপনার পেজ লিংক/@হ্যান্ডেল দিন এবং "Enable & Save All" চাপুন — সাথে সাথেই অটো-পোস্ট, Reels ও ১-ক্লিক শেয়ার চালু হয়ে যাবে। (ঐচ্ছিক: Make/n8n লিংক দিলে ১০০% হ্যান্ডস-ফ্রি API পুশ চলবে)',
-                'No complex developer setup needed! Just enter your Page URL / @handles below and click Enable & Save All — instant scheduling, Reels & 1-click publishing turn ON immediately.'
+                'কোনো জটিল টোকেন ছাড়াই নিচে শুধু আপনার পেজ লিংক/@হ্যান্ডেল দিন এবং "Enable & Save All" চাপুন — সাথে সাথেই ১০টি সেলস চ্যানেলে অটো-পোস্ট, Reels ও ১-ক্লিক শেয়ার চালু হয়ে যাবে।',
+                'No complex API setup needed! Enter your Page URLs / @handles below and click Enable & Save All — instant scheduling, Reels & 1-click sales sharing activate across all 10 channels.'
               )}
             </p>
           </div>
@@ -1264,7 +1323,7 @@ export const SocialAutoScheduler: React.FC = () => {
             <span>
               {isApplyingEasySetup
                 ? at('কানেক্ট হচ্ছে...', 'Connecting...')
-                : at('৪টি চ্যানেল ১-ক্লিকে চালু ও সেভ করুন', 'Enable, Connect & Save All 4 Channels Now')}
+                : at('সব ১০টি চ্যানেল ১-ক্লিকে চালু ও সেভ করুন', 'Enable, Connect & Save All 10 Channels Now')}
             </span>
           </button>
         </div>
@@ -1311,19 +1370,78 @@ export const SocialAutoScheduler: React.FC = () => {
             />
           </div>
           <div>
-            <label className="block text-[10px] text-amber-300 font-bold mb-1">5. Universal Webhook (Optional)</label>
+            <label className="block text-[10px] text-sky-200 font-bold mb-1">5. Telegram @Channel</label>
             <input
-              type="url"
-              value={easyUniversalWebhook}
-              onChange={(e) => setEasyUniversalWebhook(e.target.value)}
-              placeholder="https://hook.make.com/... (optional)"
-              className="w-full px-2.5 py-2 rounded-lg bg-slate-950 border border-slate-700 text-slate-300 font-mono text-[11px]"
+              type="text"
+              value={easyTgHandle}
+              onChange={(e) => setEasyTgHandle(e.target.value)}
+              placeholder="@BuyOneBDDeals"
+              className="w-full px-2.5 py-2 rounded-lg bg-slate-950 border border-slate-700 text-white font-mono text-[11px]"
             />
+          </div>
+          <div>
+            <label className="block text-[10px] text-emerald-300 font-bold mb-1">6. WhatsApp Channel / No.</label>
+            <input
+              type="text"
+              value={easyWaChannel}
+              onChange={(e) => setEasyWaChannel(e.target.value)}
+              placeholder="+8801917942662"
+              className="w-full px-2.5 py-2 rounded-lg bg-slate-950 border border-slate-700 text-white font-mono text-[11px]"
+            />
+          </div>
+          <div>
+            <label className="block text-[10px] text-slate-200 font-bold mb-1">7. Threads @Handle</label>
+            <input
+              type="text"
+              value={easyThreadsHandle}
+              onChange={(e) => setEasyThreadsHandle(e.target.value)}
+              placeholder="@buyonebd.official"
+              className="w-full px-2.5 py-2 rounded-lg bg-slate-950 border border-slate-700 text-white font-mono text-[11px]"
+            />
+          </div>
+          <div>
+            <label className="block text-[10px] text-red-300 font-bold mb-1">8. Pinterest Profile</label>
+            <input
+              type="text"
+              value={easyPinterestHandle}
+              onChange={(e) => setEasyPinterestHandle(e.target.value)}
+              placeholder="buyonebd"
+              className="w-full px-2.5 py-2 rounded-lg bg-slate-950 border border-slate-700 text-white font-mono text-[11px]"
+            />
+          </div>
+          <div>
+            <label className="block text-[10px] text-indigo-300 font-bold mb-1">9. X (Twitter) @Handle</label>
+            <input
+              type="text"
+              value={easyXHandle}
+              onChange={(e) => setEasyXHandle(e.target.value)}
+              placeholder="@buyonebd"
+              className="w-full px-2.5 py-2 rounded-lg bg-slate-950 border border-slate-700 text-white font-mono text-[11px]"
+            />
+          </div>
+          <div>
+            <label className="block text-[10px] text-amber-300 font-bold mb-1">10. LinkedIn / Universal Webhook</label>
+            <div className="flex gap-1.5">
+              <input
+                type="text"
+                value={easyLinkedinHandle}
+                onChange={(e) => setEasyLinkedinHandle(e.target.value)}
+                placeholder="buyonebd"
+                className="w-1/2 px-2 py-2 rounded-lg bg-slate-950 border border-slate-700 text-white font-mono text-[11px]"
+              />
+              <input
+                type="url"
+                value={easyUniversalWebhook}
+                onChange={(e) => setEasyUniversalWebhook(e.target.value)}
+                placeholder="Make/n8n URL"
+                className="w-1/2 px-2 py-2 rounded-lg bg-slate-950 border border-slate-700 text-slate-300 font-mono text-[11px]"
+              />
+            </div>
           </div>
         </div>
       </div>
 
-      {/* 1. 5-Platform Connection & Auto-Pilot Cadence Cards (FB, IG, TikTok, YouTube & Free Telegram Bot) */}
+      {/* 1. 10-Platform Connection & Auto-Pilot Cadence Cards */}
       <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-5 gap-3.5 text-xs">
         {PLATFORMS.map((pl) => {
           const cfg = socialCfg[pl.id] || defaultSocialCfg[pl.id];
@@ -1735,7 +1853,7 @@ export const SocialAutoScheduler: React.FC = () => {
                   }`}
                 >
                   {renderPlatformIcon(pl.id, 'w-3.5 h-3.5')}
-                  <span>{pl.id.toUpperCase()}</span>
+                  <span className="truncate">{pl.id.toUpperCase()}</span>
                 </button>
               ))}
             </div>
@@ -1746,7 +1864,7 @@ export const SocialAutoScheduler: React.FC = () => {
                 onChange={(e) => setScheduleAllFour(e.target.checked)}
                 className="w-4 h-4 accent-emerald-500 rounded"
               />
-              <span>{at('একসাথে ৫টি প্ল্যাটফর্মেই শিডিউল করুন (FB + IG + TikTok + YouTube + Telegram)', 'Auto-Schedule Across All 5 Channels Together (FB + IG + TikTok + YT + Telegram)')}</span>
+              <span>{at('একসাথে চালু থাকা সব চ্যানেলে শিডিউল করুন (১০টি চ্যানেল পর্যন্ত)', 'Auto-Schedule Across All Enabled Sales Channels Together (Up to 10)')}</span>
             </label>
           </div>
 
@@ -2060,11 +2178,11 @@ export const SocialAutoScheduler: React.FC = () => {
                 onChange={(e) => setDraftPlatform(e.target.value as SocialPlatform)}
                 className="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-800 text-white font-bold"
               >
-                <option value="facebook">Facebook Page</option>
-                <option value="instagram">Instagram</option>
-                <option value="tiktok">TikTok</option>
-                <option value="youtube">YouTube Shorts</option>
-                <option value="telegram">Telegram Channel (Free Bot)</option>
+                {PLATFORMS.map((pl) => (
+                  <option key={pl.id} value={pl.id}>
+                    {at(pl.labelBn, pl.label)}
+                  </option>
+                ))}
               </select>
             </div>
             <div>
@@ -3085,7 +3203,7 @@ export const SocialAutoScheduler: React.FC = () => {
         accent="cyan"
         headerActions={
           <div className="flex flex-wrap items-center gap-1.5">
-            {(['all', 'facebook', 'instagram', 'tiktok', 'youtube', 'telegram'] as const).map((f) => (
+            {(['all', ...PLATFORMS.map((p) => p.id)] as const).map((f) => (
               <button
                 key={f}
                 type="button"
@@ -3277,6 +3395,42 @@ export const SocialAutoScheduler: React.FC = () => {
                       title="Copy Caption & Open YouTube Studio"
                     >
                       <Youtube className="w-3.5 h-3.5" />
+                    </a>
+                    <a
+                      href={`https://wa.me/?text=${encodeURIComponent(`${post.title}\n\n${post.caption}${post.productUrl ? `\n${post.productUrl}` : ''}`)}`}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="p-1.5 rounded-lg bg-emerald-950/70 hover:bg-emerald-800 border border-emerald-700 text-emerald-300"
+                      title="Share to WhatsApp"
+                    >
+                      <MessageCircle className="w-3.5 h-3.5" />
+                    </a>
+                    <a
+                      href={`https://www.threads.net/intent/post?text=${encodeURIComponent(`${post.title}\n\n${post.caption}${post.productUrl ? `\n${post.productUrl}` : ''}`)}`}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="p-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-600 text-slate-200"
+                      title="Share to Threads"
+                    >
+                      <AtSign className="w-3.5 h-3.5" />
+                    </a>
+                    <a
+                      href={`https://twitter.com/intent/tweet?text=${encodeURIComponent(`${post.title}\n${post.caption.slice(0, 180)}`)}&url=${encodeURIComponent(post.productUrl || 'https://buyonebd.com')}`}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="p-1.5 rounded-lg bg-indigo-950/70 hover:bg-indigo-800 border border-indigo-700 text-indigo-300"
+                      title="Share to X (Twitter)"
+                    >
+                      <Hash className="w-3.5 h-3.5" />
+                    </a>
+                    <a
+                      href={`https://www.linkedin.com/feed/?shareActive=true&text=${encodeURIComponent(`${post.title}\n\n${post.caption}${post.productUrl ? `\n${post.productUrl}` : ''}`)}`}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="p-1.5 rounded-lg bg-blue-950/70 hover:bg-blue-800 border border-blue-700 text-blue-300"
+                      title="Share to LinkedIn"
+                    >
+                      <Briefcase className="w-3.5 h-3.5" />
                     </a>
                     <button
                       type="button"

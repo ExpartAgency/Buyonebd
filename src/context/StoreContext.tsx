@@ -2662,18 +2662,32 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         if (fsOrders.length > 0) mergeRemoteOrders(fsOrders, new Set(), false);
         if (fsReviews.length > 0) setReviews(fsReviews);
         if (fsCustomers.length > 0) {
-          setCustomerAccounts((prev) =>
-            fsCustomers.map((rc) => {
-              const localMatch = prev.find(
-                (lc) => lc.phone === rc.phone || (lc.username && lc.username === rc.username)
-              );
-              return localMatch
-                ? { ...rc, password: localMatch.password, checkIn: localMatch.checkIn }
-                : rc;
-            })
-          );
+          setCustomerAccounts((prev) => {
+            const map = new Map<string, CustomerProfile>();
+            prev.forEach((lc) => {
+              const key = normalizeWalletPhone(lc.phone) || lc.email?.toLowerCase() || lc.username?.toLowerCase() || lc.name;
+              if (key) map.set(key, lc);
+            });
+            fsCustomers.forEach((rc) => {
+              const key = normalizeWalletPhone(rc.phone) || rc.email?.toLowerCase() || rc.username?.toLowerCase() || rc.name;
+              if (!key) return;
+              const localMatch = map.get(key);
+              map.set(key, localMatch ? { ...rc, password: localMatch.password, checkIn: localMatch.checkIn } : rc);
+            });
+            return Array.from(map.values());
+          });
         }
-        if (fsTopUps.length > 0) setWalletTopUps(fsTopUps);
+        if (fsTopUps.length > 0) {
+          setWalletTopUps((prev) => {
+            const map = new Map(prev.map((w) => [w.id, w]));
+            fsTopUps.forEach((w) => {
+              if (w?.id) map.set(w.id, w);
+            });
+            return Array.from(map.values()).sort(
+              (a, b) => new Date(b.createdAt || 0).getTime() - new Date(a.createdAt || 0).getTime()
+            );
+          });
+        }
         if (fsCarts.length > 0) setAbandonedCarts(fsCarts);
         if (fsAlerts.length > 0) setPriceAlerts(fsAlerts);
         if (fsWaitlist.length > 0) setWaitlistEntries(fsWaitlist);
@@ -4520,14 +4534,27 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     return true;
   };
 
+  const normalizeWalletPhone = (raw?: string): string => {
+    const digits = String(raw || '').replace(/[^0-9]/g, '');
+    if (!digits) return '';
+    return digits.replace(/^88(?=01)/, '');
+  };
+
+  const isSameWalletPhone = (a?: string, b?: string): boolean => {
+    const na = normalizeWalletPhone(a);
+    const nb = normalizeWalletPhone(b);
+    if (na.length < 10 || nb.length < 10) return false;
+    return na === nb || na.slice(-11) === nb.slice(-11) || na.slice(-10) === nb.slice(-10);
+  };
+
   const hydrateCustomerAccountData = async (phoneOverride?: string): Promise<void> => {
     const rawPhone = String(phoneOverride || customerProfile.phone || '').trim();
-    const digits = rawPhone.replace(/[^0-9]/g, '').slice(-11);
+    const digits = normalizeWalletPhone(rawPhone);
     if (digits.length < 10) return;
     try {
       const [ordRes, topRes] = await Promise.all([
-        fetch(`/api/orders/track?phone=${encodeURIComponent(digits)}`, { cache: 'no-store' }).catch(() => null),
-        fetch(`/api/wallet/topups?phone=${encodeURIComponent(digits)}`, { cache: 'no-store' }).catch(() => null)
+        fetch(`/api/orders/track?phone=${encodeURIComponent(rawPhone || digits)}`, { cache: 'no-store' }).catch(() => null),
+        fetch(`/api/wallet/topups?phone=${encodeURIComponent(rawPhone || digits)}`, { cache: 'no-store' }).catch(() => null)
       ]);
       if (ordRes && ordRes.ok) {
         const oJson = await safeParseJson<{ success?: boolean; orders?: Order[] }>(ordRes);
@@ -4558,8 +4585,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
           }
           if (wJson.accountFound) {
             const serverBal = Math.max(0, Number(wJson.lifetimeWalletBalance ?? wJson.walletBalance ?? 0));
-            const currentDigits = String(customerPhoneRef.current || '').replace(/[^0-9]/g, '').slice(-11);
-            if (currentDigits === digits) {
+            if (isSameWalletPhone(customerPhoneRef.current, rawPhone)) {
               setCustomerWalletBalance(serverBal);
               safeStorageSetItem('buyonebd_customer_wallet_v3', String(serverBal));
               setCustomerProfile((cp) => ({
@@ -4571,10 +4597,10 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
             }
             if (wJson.customer) {
               setCustomerAccounts((prev) => {
-                const exists = prev.some((a) => a.phone.replace(/[^0-9]/g, '').slice(-11) === digits);
+                const exists = prev.some((a) => isSameWalletPhone(a.phone, rawPhone));
                 if (!exists) return prev;
                 return prev.map((a) =>
-                  a.phone.replace(/[^0-9]/g, '').slice(-11) === digits
+                  isSameWalletPhone(a.phone, rawPhone)
                     ? {
                         ...a,
                         ...wJson.customer,
@@ -4584,6 +4610,18 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
                     : a
                 );
               });
+            }
+          } else {
+            const localMatchedAcc = customerAccountsRef.current.find((a) => isSameWalletPhone(a.phone, rawPhone));
+            if (localMatchedAcc && isSameWalletPhone(customerPhoneRef.current, rawPhone)) {
+              const localBal = Math.max(0, Number(localMatchedAcc.lifetimeWalletBalance ?? localMatchedAcc.walletBalance ?? 0));
+              setCustomerWalletBalance(localBal);
+              safeStorageSetItem('buyonebd_customer_wallet_v3', String(localBal));
+              setCustomerProfile((cp) => ({
+                ...cp,
+                walletBalance: localBal,
+                lifetimeWalletBalance: localBal
+              }));
             }
           }
         }
@@ -4745,7 +4783,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       const apiRes = await fetch(`/api/wallet/topup/${encodeURIComponent(requestId)}/decision`, {
         method: 'POST',
         headers: getAdminAuthHeaders({ 'Content-Type': 'application/json' }),
-        body: JSON.stringify({ decision: 'approved' })
+        body: JSON.stringify({ decision: 'approved', topUp: req })
       });
       const json = await safeParseJson<{
         success?: boolean;
@@ -4786,52 +4824,69 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         })
       );
 
-      const reqPhone = req.customerPhone.replace(/[^0-9]/g, '').slice(-11);
-      const currPhone = (customerProfile.phone || '').replace(/[^0-9]/g, '').slice(-11);
-
-      if (reqPhone && currPhone && reqPhone === currPhone) {
-        if (typeof json.walletBalance === 'number') {
-          setCustomerWalletBalance(json.walletBalance);
-          safeStorageSetItem('buyonebd_customer_wallet_v3', String(json.walletBalance));
-          setCustomerProfile((cp) => ({
-            ...cp,
-            walletBalance: json.walletBalance!,
-            lifetimeWalletBalance: json.walletBalance!,
-            lastWalletCreditAt: cp.lastWalletCreditAt || nowIso
-          }));
-        } else {
-          addToWallet(req.amount, t(`${req.method.toUpperCase()} রিচার্জ অনুমোদিত (+৳${req.amount})`, `Top-Up Approved (+৳${req.amount})`));
+      const matchesRequestAccount = (phone?: string, username?: string, name?: string) => {
+        if (isSameWalletPhone(phone, req.customerPhone) || isSameWalletPhone(phone, req.senderNumber)) return true;
+        if (json.customerAccount?.phone && isSameWalletPhone(phone, json.customerAccount.phone)) return true;
+        if (json.customerAccount?.username && username && username.toLowerCase() === json.customerAccount.username.toLowerCase()) return true;
+        const cleanReqName = String(req.customerName || '').trim().toLowerCase();
+        if (cleanReqName && cleanReqName !== 'customer' && cleanReqName !== 'গ্রাহক' && name && name.trim().toLowerCase() === cleanReqName && !phone) {
+          return true;
         }
+        return false;
+      };
+
+      const matchedLocalAcc = customerAccountsRef.current.find((acc) =>
+        matchesRequestAccount(acc.phone, acc.username, acc.name)
+      );
+      const localCalculatedBalance = matchedLocalAcc
+        ? Math.max(0, Number(matchedLocalAcc.lifetimeWalletBalance ?? matchedLocalAcc.walletBalance ?? 0) + (Number(req.amount) || 0))
+        : (Number(req.amount) || 0);
+      const finalResolvedBalance =
+        typeof json.walletBalance === 'number'
+          ? Math.max(json.walletBalance, localCalculatedBalance)
+          : localCalculatedBalance;
+
+      if (
+        isSameWalletPhone(customerProfile.phone, req.customerPhone) ||
+        isSameWalletPhone(customerProfile.phone, req.senderNumber) ||
+        (json.customerAccount?.phone && isSameWalletPhone(customerProfile.phone, json.customerAccount.phone))
+      ) {
+        setCustomerWalletBalance(finalResolvedBalance);
+        safeStorageSetItem('buyonebd_customer_wallet_v3', String(finalResolvedBalance));
+        setCustomerProfile((cp) => ({
+          ...cp,
+          walletBalance: finalResolvedBalance,
+          lifetimeWalletBalance: finalResolvedBalance,
+          lastWalletCreditAt: cp.lastWalletCreditAt || nowIso
+        }));
       }
 
       setCustomerAccounts((prev) => {
-        const matchedExists = prev.some((acc) => acc.phone.replace(/[^0-9]/g, '').slice(-11) === reqPhone);
-        if (!matchedExists) {
+        const matchedIdx = prev.findIndex((acc) => matchesRequestAccount(acc.phone, acc.username, acc.name));
+        if (matchedIdx === -1) {
+          const fallbackDigits = normalizeWalletPhone(req.customerPhone || req.senderNumber);
           const createdAcc: CustomerProfile = {
             name: json.customerAccount?.name || req.customerName || 'Customer',
-            username: json.customerAccount?.username || reqPhone || `cust${Date.now()}`,
-            phone: json.customerAccount?.phone || req.customerPhone,
-            email: json.customerAccount?.email || `${reqPhone || 'customer'}@buyonebd.com`,
+            username: json.customerAccount?.username || fallbackDigits || `cust${Date.now()}`,
+            phone: json.customerAccount?.phone || req.customerPhone || req.senderNumber,
+            email: json.customerAccount?.email || `${fallbackDigits || 'customer'}@buyonebd.com`,
             address: json.customerAccount?.address || '',
             district: json.customerAccount?.district || 'Dhaka - Inside City',
             loyaltyPoints: json.customerAccount?.loyaltyPoints || 0,
-            walletBalance: typeof json.walletBalance === 'number' ? json.walletBalance : req.amount,
-            lifetimeWalletBalance: typeof json.walletBalance === 'number' ? json.walletBalance : req.amount,
+            walletBalance: finalResolvedBalance,
+            lifetimeWalletBalance: finalResolvedBalance,
             lastWalletCreditAt: nowIso
           };
           saveCustomerToFirestore(createdAcc).catch(() => {});
           return [createdAcc, ...prev];
         }
-        return prev.map((acc) => {
-          if (acc.phone.replace(/[^0-9]/g, '').slice(-11) !== reqPhone) return acc;
-          const nextBal =
-            typeof json.walletBalance === 'number'
-              ? json.walletBalance
-              : Math.max(0, Number(acc.lifetimeWalletBalance ?? acc.walletBalance ?? 0) + req.amount);
+        return prev.map((acc, idx) => {
+          if (idx !== matchedIdx) return acc;
           const updated: CustomerProfile = {
             ...acc,
-            walletBalance: nextBal,
-            lifetimeWalletBalance: nextBal,
+            ...(json.customerAccount || {}),
+            walletBalance: finalResolvedBalance,
+            lifetimeWalletBalance: finalResolvedBalance,
             lastWalletCreditAt: acc.lastWalletCreditAt || nowIso
           };
           saveCustomerToFirestore(updated).catch(() => {});
@@ -4842,7 +4897,10 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       addToast(
         'success',
         t('রিচার্জ অনুমোদিত!', 'Top-Up Approved!'),
-        t(`${req.customerName}-এর অ্যাকাউন্টে ৳${req.amount} যোগ হয়েছে।`, `৳${req.amount} credited to ${req.customerName}.`)
+        t(
+          `${req.customerName}-এর অ্যাকাউন্টে ৳${req.amount} যোগ হয়েছে।`,
+          `৳${req.amount} credited to ${req.customerName}.`
+        )
       );
 
       pushInternalNotification({
@@ -4853,7 +4911,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         message: `Your ${req.method.toUpperCase()} wallet top-up (TrxID: ${req.trxId}) was approved and added to your lifetime balance.`,
         messageBn: `আপনার ${req.method.toUpperCase()} রিচার্জ (TrxID: ${req.trxId}) অনুমোদিত হয়ে ওয়ালেটে জমা হয়েছে।`,
         actionType: 'open_wallet',
-        targetPhone: req.customerPhone
+        targetPhone: req.customerPhone || req.senderNumber
       });
     } catch (err: any) {
       addToast('error', t('অনুমোদন ব্যর্থ', 'Approval Failed'), err?.message || 'Network error');
@@ -4861,11 +4919,12 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   };
 
   const rejectWalletTopUp = async (requestId: string, note?: string): Promise<void> => {
+    const req = walletTopUpsRef.current.find((r) => r.id === requestId) || walletTopUps.find((r) => r.id === requestId);
     try {
       const apiRes = await fetch(`/api/wallet/topup/${encodeURIComponent(requestId)}/decision`, {
         method: 'POST',
         headers: getAdminAuthHeaders({ 'Content-Type': 'application/json' }),
-        body: JSON.stringify({ decision: 'rejected', reason: note || 'Invalid TrxID' })
+        body: JSON.stringify({ decision: 'rejected', reason: note || 'Invalid TrxID', topUp: req })
       });
       const json = await safeParseJson<{ success?: boolean; topUp?: WalletTopUpRequest; error?: string }>(apiRes);
       if (!apiRes.ok || !json?.success) {
@@ -4908,6 +4967,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const editWalletTopUp = (requestId: string, updates: Partial<WalletTopUpRequest>) => {
     const nowIso = new Date().toISOString();
     lastLocalMutationAtRef.current = Date.now();
+    let editedRecord: WalletTopUpRequest | null = null;
     setWalletTopUps((prev) =>
       prev.map((r) => {
         if (r.id !== requestId) return r;
@@ -4925,10 +4985,16 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
           ...updates,
           activityLog: nextLog
         };
+        editedRecord = next;
         saveWalletTopUpToFirestore(next).catch(() => {});
         return next;
       })
     );
+    fetch(`/api/wallet/topup/${encodeURIComponent(requestId)}/edit`, {
+      method: 'POST',
+      headers: getAdminAuthHeaders({ 'Content-Type': 'application/json' }),
+      body: JSON.stringify({ updates, topUp: editedRecord })
+    }).catch(() => {});
     addToast('success', t('রিচার্জ রিকোয়েস্ট আপডেট হয়েছে', 'Top-Up Record Updated'), '');
   };
 
@@ -4936,6 +5002,11 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     lastLocalMutationAtRef.current = Date.now();
     setWalletTopUps((prev) => prev.filter((r) => r.id !== requestId));
     deleteWalletTopUpFromFirestore(requestId).catch(() => {});
+    fetch('/api/store/delete-item', {
+      method: 'POST',
+      headers: getAdminAuthHeaders({ 'Content-Type': 'application/json' }),
+      body: JSON.stringify({ type: 'walletTopUp', ids: [requestId] })
+    }).catch(() => {});
     addToast('info', t('রিচার্জ রিকোয়েস্ট মুছে ফেলা হয়েছে', 'Top-Up Record Deleted'), '');
   };
 
@@ -4946,6 +5017,11 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       lastLocalMutationAtRef.current = Date.now();
       requestIds.forEach((id) => deleteWalletTopUpFromFirestore(id).catch(() => {}));
       setWalletTopUps((prev) => prev.filter((r) => !idSet.has(r.id)));
+      fetch('/api/store/delete-item', {
+        method: 'POST',
+        headers: getAdminAuthHeaders({ 'Content-Type': 'application/json' }),
+        body: JSON.stringify({ type: 'walletTopUp', ids: requestIds })
+      }).catch(() => {});
       addToast('info', t(`${requestIds.length}টি এন্ট্রি মোছা হয়েছে`, `Deleted ${requestIds.length} entries`), '');
       return;
     }
@@ -4999,7 +5075,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const adjustSpecificCustomerBalance = (identifier: string, delta: number, reason?: string): boolean => {
     if (!identifier || delta === 0) return false;
     const cleanId = identifier.trim().toLowerCase();
-    const cleanDigits = identifier.replace(/[^0-9]/g, '').slice(-11);
+    const cleanDigits = normalizeWalletPhone(identifier);
     const nowIso = new Date().toISOString();
 
     let found = false;
@@ -5008,11 +5084,10 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     let updatedAccount: CustomerProfile | null = null;
 
     let nextAccounts = customerAccountsRef.current.map((acc) => {
-      const accDigits = acc.phone.replace(/[^0-9]/g, '').slice(-11);
       const matches =
         (acc.username && acc.username.toLowerCase() === cleanId) ||
         (acc.email && acc.email.toLowerCase() === cleanId) ||
-        (cleanDigits.length >= 10 && accDigits === cleanDigits) ||
+        isSameWalletPhone(acc.phone, identifier) ||
         acc.phone.toLowerCase() === cleanId;
       if (!matches) return acc;
 
@@ -5030,15 +5105,13 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     });
 
     if (!found) {
-      // Fallback: auto-create customer profile from matching order or valid 11-digit phone
       const matchedOrder = ordersRef.current.find((ord) => {
-        const oDigits = String(ord.customer?.phone || '').replace(/[^0-9]/g, '').slice(-11);
         const oEmail = String((ord.customer as { email?: string } | undefined)?.email || '').trim().toLowerCase();
-        return (cleanDigits.length >= 10 && oDigits === cleanDigits) || (oEmail && oEmail === cleanId);
+        return isSameWalletPhone(ord.customer?.phone, identifier) || (oEmail && oEmail === cleanId);
       });
       if (!matchedOrder && cleanDigits.length < 10) return false;
       const resolvedPhone = String(matchedOrder?.customer?.phone || identifier).trim();
-      const resolvedDigits = resolvedPhone.replace(/[^0-9]/g, '').slice(-11);
+      const resolvedDigits = normalizeWalletPhone(resolvedPhone);
       targetName = matchedOrder?.customer?.name || 'Customer';
       updatedBalance = Math.max(0, delta);
       updatedAccount = {
@@ -5063,11 +5136,11 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     setCustomerAccounts(nextAccounts);
     if (updatedAccount) saveCustomerToFirestore(updatedAccount).catch(() => {});
 
-    // Persist directly to Express server + push live WS wallet:sync
     fetch('/api/wallet/adjust', {
       method: 'POST',
       headers: getAdminAuthHeaders({ 'Content-Type': 'application/json' }),
       body: JSON.stringify({
+        action: 'adjust',
         identifier: updatedAccount?.phone || identifier,
         delta,
         reason: reason || (delta > 0 ? 'Admin Credited' : 'Admin Deducted'),
@@ -5079,19 +5152,16 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       .then((srvJson) => {
         if (srvJson?.success && typeof srvJson.walletBalance === 'number') {
           const srvBal = srvJson.walletBalance;
-          const srvPhoneDigits = String(srvJson.customerAccount?.phone || updatedAccount?.phone || '')
-            .replace(/[^0-9]/g, '')
-            .slice(-11);
-          if (srvPhoneDigits) {
+          const srvPhone = srvJson.customerAccount?.phone || updatedAccount?.phone || identifier;
+          if (srvPhone) {
             setCustomerAccounts((prev) =>
               prev.map((acc) =>
-                acc.phone.replace(/[^0-9]/g, '').slice(-11) === srvPhoneDigits
+                isSameWalletPhone(acc.phone, srvPhone)
                   ? { ...acc, walletBalance: srvBal, lifetimeWalletBalance: srvBal }
                   : acc
               )
             );
-            const activeCustDigits = String(customerPhoneRef.current || '').replace(/[^0-9]/g, '').slice(-11);
-            if (activeCustDigits && activeCustDigits === srvPhoneDigits) {
+            if (isSameWalletPhone(customerPhoneRef.current, srvPhone)) {
               setCustomerWalletBalance(srvBal);
               safeStorageSetItem('buyonebd_customer_wallet_v3', String(srvBal));
               setCustomerProfile((cp) => ({
@@ -5105,12 +5175,10 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       })
       .catch(() => {});
 
-    // Sync active browser profile only if it actually matches the adjusted user
-    const activeDigits = (customerProfile.phone || '').replace(/[^0-9]/g, '').slice(-11);
     const activeMatches =
       (customerProfile.username && customerProfile.username.toLowerCase() === cleanId) ||
       (customerProfile.email && customerProfile.email.toLowerCase() === cleanId) ||
-      (cleanDigits.length >= 10 && activeDigits === cleanDigits);
+      isSameWalletPhone(customerProfile.phone, identifier);
 
     if (activeMatches) {
       setCustomerWalletBalance(updatedBalance);
@@ -5140,22 +5208,22 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
   const resetCustomerWalletExpiry = (identifier: string, expireNow = false): boolean => {
     const cleanId = identifier.trim().toLowerCase();
-    const cleanDigits = identifier.replace(/[^0-9]/g, '');
     const nowIso = new Date().toISOString();
     let found = false;
     let targetName = identifier;
     let updatedAccount: CustomerProfile | null = null;
 
-    const nextAccounts = customerAccounts.map((acc) => {
+    const nextAccounts = customerAccountsRef.current.map((acc) => {
       const matches =
         (acc.username && acc.username.toLowerCase() === cleanId) ||
         (acc.email && acc.email.toLowerCase() === cleanId) ||
-        (cleanDigits && acc.phone.replace(/[^0-9]/g, '') === cleanDigits);
+        isSameWalletPhone(acc.phone, identifier) ||
+        acc.phone.toLowerCase() === cleanId;
       if (!matches) return acc;
       found = true;
       targetName = acc.name;
       updatedAccount = expireNow
-        ? { ...acc, walletBalance: 0 }
+        ? { ...acc, walletBalance: 0, lifetimeWalletBalance: 0 }
         : { ...acc, lastPurchaseAt: nowIso, lastWalletCreditAt: nowIso };
       return updatedAccount;
     });
@@ -5165,17 +5233,28 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     setCustomerAccounts(nextAccounts);
     if (updatedAccount) saveCustomerToFirestore(updatedAccount).catch(() => {});
 
+    fetch('/api/wallet/adjust', {
+      method: 'POST',
+      headers: getAdminAuthHeaders({ 'Content-Type': 'application/json' }),
+      body: JSON.stringify({
+        action: expireNow ? 'expire_zero' : 'reset_expiry',
+        identifier: (updatedAccount as CustomerProfile | null)?.phone || identifier,
+        reason: expireNow ? 'Admin Expired Balance' : 'Admin Extended 30d Validity',
+        name: (updatedAccount as CustomerProfile | null)?.name,
+        email: (updatedAccount as CustomerProfile | null)?.email
+      })
+    }).catch(() => {});
+
     const activeMatches =
       (customerProfile.username && customerProfile.username.toLowerCase() === cleanId) ||
       (customerProfile.email && customerProfile.email.toLowerCase() === cleanId) ||
-      (cleanDigits && customerProfile.phone.replace(/[^0-9]/g, '') === cleanDigits) ||
-      nextAccounts.length <= 1;
+      isSameWalletPhone(customerProfile.phone, identifier);
 
     if (activeMatches) {
       if (expireNow) {
         setCustomerWalletBalance(0);
         safeStorageSetItem('buyonebd_customer_wallet_v3', '0');
-        setCustomerProfile((cp) => ({ ...cp, walletBalance: 0 }));
+        setCustomerProfile((cp) => ({ ...cp, walletBalance: 0, lifetimeWalletBalance: 0 }));
       } else {
         setWalletLastPurchaseAt(nowIso);
         setWalletLastCreditAt(nowIso);
@@ -6883,8 +6962,37 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
           if (!hasHydratedFromServerRef.current) {
             if (Array.isArray(data.categories) && data.categories.length > 0) setCategories(data.categories);
             if (Array.isArray(data.sliders) && data.sliders.length > 0) setSliders(data.sliders);
-            if (Array.isArray(data.customerAccounts) && data.customerAccounts.length > 0) setCustomerAccounts(data.customerAccounts);
-            if (Array.isArray(data.walletTopUps) && data.walletTopUps.length > 0) setWalletTopUps(data.walletTopUps);
+            if (Array.isArray(data.customerAccounts) && data.customerAccounts.length > 0) {
+              setCustomerAccounts((prev) => {
+                const map = new Map<string, CustomerProfile>();
+                prev.forEach((a) => {
+                  const key = normalizeWalletPhone(a.phone) || a.email?.toLowerCase() || a.username?.toLowerCase() || a.name;
+                  if (key) map.set(key, a);
+                });
+                data.customerAccounts.forEach((a: CustomerProfile) => {
+                  if (!a) return;
+                  const key = normalizeWalletPhone(a.phone) || a.email?.toLowerCase() || a.username?.toLowerCase() || a.name;
+                  if (!key) return;
+                  const cur = map.get(key);
+                  map.set(key, cur ? { ...cur, ...a } : a);
+                });
+                return Array.from(map.values());
+              });
+            }
+            if (Array.isArray(data.walletTopUps) && data.walletTopUps.length > 0) {
+              setWalletTopUps((prev) => {
+                const map = new Map<string, WalletTopUpRequest>();
+                prev.forEach((w) => {
+                  if (w?.id) map.set(w.id, w);
+                });
+                data.walletTopUps.forEach((w: WalletTopUpRequest) => {
+                  if (w?.id) map.set(w.id, w);
+                });
+                return Array.from(map.values()).sort(
+                  (a, b) => new Date(b.createdAt || 0).getTime() - new Date(a.createdAt || 0).getTime()
+                );
+              });
+            }
             if (Array.isArray(data.abandonedCarts) && data.abandonedCarts.length > 0) setAbandonedCarts(data.abandonedCarts);
             if (Array.isArray(data.reviews) && data.reviews.length > 0) setReviews(data.reviews);
             if (Array.isArray(data.priceAlerts)) setPriceAlerts(data.priceAlerts);
@@ -7189,6 +7297,17 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
               });
               return Array.from(map.values());
             });
+            const matchedActiveCust = remoteCusts.find((rc) => isSameWalletPhone(rc.phone, customerPhoneRef.current));
+            if (matchedActiveCust) {
+              const nextBal = Math.max(0, Number(matchedActiveCust.lifetimeWalletBalance ?? matchedActiveCust.walletBalance ?? 0));
+              setCustomerWalletBalance(nextBal);
+              safeStorageSetItem('buyonebd_customer_wallet_v3', String(nextBal));
+              setCustomerProfile((cp) => ({
+                ...cp,
+                walletBalance: nextBal,
+                lifetimeWalletBalance: nextBal
+              }));
+            }
           }
 
           if (
@@ -7647,23 +7766,25 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         }
 
         if (msg.type === 'wallet:sync') {
-          if (msg.topUp?.id) {
+          if (Array.isArray(msg.walletTopUps)) {
+            setWalletTopUps(msg.walletTopUps);
+          } else if (msg.topUp?.id) {
             setWalletTopUps((prev) => {
               const exists = prev.some((w) => w.id === msg.topUp.id);
               if (exists) return prev.map((w) => (w.id === msg.topUp.id ? { ...w, ...msg.topUp } : w));
               return [msg.topUp, ...prev];
             });
           }
-          const myPhoneDigits = String(customerPhoneRef.current || '').replace(/[^0-9]/g, '').slice(-11);
-          const msgPhoneDigits = String(msg.customerPhone || msg.customerAccount?.phone || '').replace(/[^0-9]/g, '').slice(-11);
-          if (msgPhoneDigits && typeof msg.walletBalance === 'number') {
+          const myPhoneRaw = String(customerPhoneRef.current || '').trim();
+          const msgPhoneRaw = String(msg.customerPhone || msg.customerAccount?.phone || '').trim();
+          if (msgPhoneRaw && typeof msg.walletBalance === 'number') {
             setCustomerAccounts((prev) => {
-              const exists = prev.some((a) => a.phone.replace(/[^0-9]/g, '').slice(-11) === msgPhoneDigits);
+              const exists = prev.some((a) => isSameWalletPhone(a.phone, msgPhoneRaw));
               if (!exists && msg.customerAccount) {
                 return [{ ...msg.customerAccount, walletBalance: msg.walletBalance, lifetimeWalletBalance: msg.walletBalance }, ...prev];
               }
               return prev.map((a) =>
-                a.phone.replace(/[^0-9]/g, '').slice(-11) === msgPhoneDigits
+                isSameWalletPhone(a.phone, msgPhoneRaw)
                   ? {
                       ...a,
                       ...(msg.customerAccount || {}),
@@ -7674,7 +7795,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
               );
             });
           }
-          if (myPhoneDigits && msgPhoneDigits && myPhoneDigits === msgPhoneDigits && typeof msg.walletBalance === 'number') {
+          if (myPhoneRaw && msgPhoneRaw && isSameWalletPhone(myPhoneRaw, msgPhoneRaw) && typeof msg.walletBalance === 'number') {
             setCustomerWalletBalance(msg.walletBalance);
             safeStorageSetItem('buyonebd_customer_wallet_v3', String(msg.walletBalance));
             setCustomerProfile((cp) => ({

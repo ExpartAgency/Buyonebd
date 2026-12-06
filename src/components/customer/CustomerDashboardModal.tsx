@@ -143,13 +143,22 @@ export const CustomerDashboardModal: React.FC = () => {
 
   if (!isCustomerDashboardOpen) return null;
 
-  const normalizedCustPhone = (customerProfile.phone || '').replace(/[^0-9]/g, '').slice(-11);
+  const normalizeCustomerPhone = (raw?: string) =>
+    String(raw || '')
+      .replace(/[^0-9]/g, '')
+      .replace(/^88(?=01)/, '');
+  const phonesMatch = (a?: string, b?: string) => {
+    const na = normalizeCustomerPhone(a);
+    const nb = normalizeCustomerPhone(b);
+    if (na.length < 10 || nb.length < 10) return false;
+    return na === nb || na.slice(-11) === nb.slice(-11) || na.slice(-10) === nb.slice(-10);
+  };
+  const normalizedCustPhone = normalizeCustomerPhone(customerProfile.phone);
   const normalizedCustEmail = (customerProfile.email || '').trim().toLowerCase();
   const customerOrders = isCustomerLoggedIn
     ? orders.filter((ord) => {
-        const ordPhone = (ord.customer?.phone || '').replace(/[^0-9]/g, '').slice(-11);
         const ordEmail = String((ord.customer as { email?: string } | undefined)?.email || '').trim().toLowerCase();
-        if (normalizedCustPhone && ordPhone && ordPhone === normalizedCustPhone) return true;
+        if (phonesMatch(ord.customer?.phone, customerProfile.phone)) return true;
         if (normalizedCustEmail && ordEmail && ordEmail === normalizedCustEmail) return true;
         return false;
       })
@@ -166,9 +175,10 @@ export const CustomerDashboardModal: React.FC = () => {
 
   const customerWalletTopUps = isCustomerLoggedIn
     ? walletTopUps.filter((w) => {
-        const wPhone = (w.customerPhone || '').replace(/[^0-9]/g, '').slice(-11);
-        const sPhone = (w.senderNumber || '').replace(/[^0-9]/g, '').slice(-11);
-        return Boolean(normalizedCustPhone) && (wPhone === normalizedCustPhone || sPhone === normalizedCustPhone);
+        return (
+          Boolean(normalizedCustPhone) &&
+          (phonesMatch(w.customerPhone, customerProfile.phone) || phonesMatch(w.senderNumber, customerProfile.phone))
+        );
       })
     : [];
 

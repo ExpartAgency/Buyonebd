@@ -1303,6 +1303,56 @@ export const INITIAL_SETTINGS: StoreSettings = {
       autoPostEnabled: true,
       intervalHours: 6,
       defaultHashtags: '#BuyOneBD #DealsBD #CashOnDelivery'
+    },
+    whatsapp: {
+      enabled: true,
+      accountName: 'BuyOne BD WhatsApp Channel',
+      pageOrChannelId: '+8801917942662',
+      webhookUrl: '',
+      accessToken: '',
+      autoPostEnabled: true,
+      intervalHours: 6,
+      defaultHashtags: '#BuyOneBD #COD #DhakaDelivery'
+    },
+    threads: {
+      enabled: true,
+      accountName: '@buyonebd.official',
+      pageOrChannelId: '@buyonebd.official',
+      webhookUrl: '',
+      accessToken: '',
+      autoPostEnabled: true,
+      intervalHours: 8,
+      defaultHashtags: '#BuyOneBD #Bangladesh #TrendingBD'
+    },
+    pinterest: {
+      enabled: true,
+      accountName: 'BuyOne BD Visual Catalog',
+      pageOrChannelId: 'buyonebd',
+      webhookUrl: '',
+      accessToken: '',
+      autoPostEnabled: true,
+      intervalHours: 12,
+      defaultHashtags: '#BuyOneBD #BangladeshShopping'
+    },
+    x: {
+      enabled: true,
+      accountName: '@buyonebd',
+      pageOrChannelId: '@buyonebd',
+      webhookUrl: '',
+      accessToken: '',
+      autoPostEnabled: true,
+      intervalHours: 12,
+      defaultHashtags: '#BuyOneBD #FlashSaleBD'
+    },
+    linkedin: {
+      enabled: true,
+      accountName: 'BuyOne BD Corporate & Bulk',
+      pageOrChannelId: 'buyonebd',
+      webhookUrl: '',
+      accessToken: '',
+      autoPostEnabled: false,
+      intervalHours: 24,
+      defaultHashtags: '#BuyOneBD #CorporateGiftsBD #WholesaleBD'
     }
   },
   n8nAutomation: {
