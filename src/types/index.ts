@@ -659,6 +659,12 @@ export interface AutoMarketingSuiteSettings {
   autoGoogleLeadCollector?: boolean;
   autoAllCatalogMarketing?: boolean;
   autoMessengerReply?: boolean;
+  autoWhatsAppReply?: boolean;
+  autoInstagramReply?: boolean;
+  autoTikTokReply?: boolean;
+  autoYouTubeReply?: boolean;
+  autoTelegramReply?: boolean;
+  autoReplyGreeting?: string;
   googleLeadIntervalHours?: number;
   googleLeadKeywords?: string[];
   lastGoogleLeadAt?: string;
@@ -1494,6 +1500,19 @@ export interface MessengerMessageEntry {
   sender: 'user' | 'ai' | 'admin';
   text: string;
   status: 'received' | 'sent' | 'queued' | 'failed';
+  timestamp: string;
+}
+
+export interface SocialInboxEntry {
+  id: string;
+  platform: SocialPlatform | 'whatsapp' | 'chat';
+  senderId: string;
+  senderName: string;
+  direction: 'inbound' | 'outbound';
+  sender: 'user' | 'ai' | 'admin';
+  text: string;
+  status: 'received' | 'sent' | 'queued' | 'failed';
+  productId?: string;
   timestamp: string;
 }
 

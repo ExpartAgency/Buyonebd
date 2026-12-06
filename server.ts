@@ -2219,6 +2219,7 @@ function stripAdminOnlyBlobsForStorefront(data: any) {
     marketingLeads: _marketingLeads,
     messengerContacts: _messengerContacts,
     messengerMessages: _messengerMessages,
+    socialInboxMessages: _socialInboxMessages,
     ...storefrontCore
   } = data;
   return storefrontCore;
@@ -2679,6 +2680,9 @@ app.post('/api/store/sync', requireAdminAuth, (req, res) => {
     messengerMessages: Array.isArray(req.body?.messengerMessages)
       ? unionMergeById(req.body.messengerMessages, current.messengerMessages)
       : current.messengerMessages || [],
+    socialInboxMessages: Array.isArray(req.body?.socialInboxMessages)
+      ? unionMergeById(req.body.socialInboxMessages, current.socialInboxMessages)
+      : current.socialInboxMessages || [],
     productViews: current.productViews || {},
     storeDataVersion: Date.now(),
     lastUpdated: new Date().toISOString()
@@ -3330,36 +3334,42 @@ app.post('/api/cache/purge', requireAdminAuth, (_req, res) => {
 app.post('/api/wallet/topup', (req, res) => {
   try {
     const clean = sanitizeInput(req.body || {});
-    const customerPhoneRaw = String(clean.customerPhone || '').trim();
-    const phoneDigits = customerPhoneRaw.replace(/[^0-9]/g, '').slice(-11);
-    const amount = Math.round(Number(clean.amount) || 0);
     const senderNumber = String(clean.senderNumber || '').trim();
-    const trxId = String(clean.trxId || '').trim();
+    const customerPhoneRaw = String(clean.customerPhone || senderNumber || '').trim();
+    const phoneDigits = (customerPhoneRaw.replace(/[^0-9]/g, '') || senderNumber.replace(/[^0-9]/g, '')).slice(-11);
+    const amount = Math.round(Number(clean.amount) || 0);
+    const trxId = String(clean.trxId || '').trim().toUpperCase();
     const method = ['bkash', 'nagad', 'rocket', 'upay'].includes(clean.method) ? clean.method : 'bkash';
 
     if (phoneDigits.length < 10) {
       return res.status(400).json({ success: false, error: 'Valid customer phone number is required.' });
     }
-    if (!Number.isFinite(amount) || amount < 50 || amount > 100000) {
-      return res.status(400).json({ success: false, error: 'Top-up amount must be between ৳50 and ৳100,000.' });
+    const current = loadStoreData() || {};
+    const wCfg = current?.settings?.walletSettings || {};
+    if (wCfg.enabled === false) {
+      return res.status(403).json({ success: false, error: 'Wallet top-up is currently disabled by admin.' });
     }
-    if (!senderNumber || !trxId || trxId.length < 4) {
-      return res.status(400).json({ success: false, error: 'Sender number and Transaction ID are required.' });
+    const minAmt = Math.max(10, Number(wCfg.minTopUp ?? 50) || 50);
+    const maxAmt = Math.min(500000, Number(wCfg.maxTopUp ?? 50000) || 50000);
+    if (!Number.isFinite(amount) || amount < minAmt || amount > maxAmt) {
+      return res.status(400).json({ success: false, error: `Top-up amount must be between ৳${minAmt} and ৳${maxAmt}.` });
+    }
+    if (!senderNumber || senderNumber.replace(/[^0-9]/g, '').length < 10 || !trxId || trxId.length < 4) {
+      return res.status(400).json({ success: false, error: 'Valid sender mobile number and Transaction ID (min 4 chars) are required.' });
     }
 
-    const current = loadStoreData() || {};
     const list: any[] = Array.isArray(current.walletTopUps) ? current.walletTopUps : [];
     const dupTrx = list.find(
-      (w) => w && String(w.trxId || '').trim().toLowerCase() === trxId.toLowerCase() && w.status !== 'rejected'
+      (w) => w && String(w.trxId || '').trim().toUpperCase() === trxId && w.status !== 'rejected'
     );
     if (dupTrx) {
-      return res.status(409).json({ success: false, error: 'This Transaction ID has already been submitted.' });
+      return res.status(409).json({ success: false, error: `Transaction ID "${trxId}" has already been submitted (${dupTrx.status}).` });
     }
 
     const nowIso = new Date().toISOString();
     const topUp = {
       id: `mfs-${Date.now()}-${Math.floor(100 + Math.random() * 899)}`,
-      customerPhone: customerPhoneRaw,
+      customerPhone: customerPhoneRaw || senderNumber,
       customerName: String(clean.customerName || 'Customer').slice(0, 120),
       method,
       amount,
@@ -5034,15 +5044,82 @@ function mergeBrowserCallSessions(existingList: any[], incomingList: any[]): any
     .slice(0, 60);
 }
 
-// Shared Website-Backed AI Catalog Auto-Responder for Chat, Inquiries, WhatsApp & Facebook Messenger
+type SocialInboxChannel =
+  | 'chat'
+  | 'whatsapp'
+  | 'messenger'
+  | 'instagram'
+  | 'tiktok'
+  | 'youtube'
+  | 'telegram'
+  | 'facebook'
+  | 'inquiry';
+
+function isChannelAutoReplyEnabled(saved: any, channel: SocialInboxChannel): boolean {
+  const suite = saved?.settings?.autoMarketingSuite || {};
+  if (channel === 'whatsapp') return suite.autoInquiryResponder !== false && suite.autoWhatsAppReply !== false;
+  if (channel === 'messenger' || channel === 'facebook') return suite.autoMessengerReply !== false;
+  if (channel === 'instagram') return suite.autoInstagramReply !== false;
+  if (channel === 'tiktok') return suite.autoTikTokReply !== false;
+  if (channel === 'youtube') return suite.autoYouTubeReply !== false;
+  if (channel === 'telegram') return suite.autoTelegramReply !== false;
+  return suite.autoInquiryResponder !== false;
+}
+
+function recordSocialInboxPair(
+  saved: any,
+  opts: {
+    platform: SocialInboxChannel;
+    senderId: string;
+    senderName: string;
+    inboundText: string;
+    replyText?: string;
+    replyStatus?: 'sent' | 'queued' | 'failed';
+    productId?: string;
+  }
+) {
+  const list: any[] = Array.isArray(saved.socialInboxMessages) ? [...saved.socialInboxMessages] : [];
+  const nowIso = new Date().toISOString();
+  const baseUid = `${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+  list.push({
+    id: `sin-${baseUid}`,
+    platform: opts.platform,
+    senderId: String(opts.senderId || 'guest').slice(0, 80),
+    senderName: String(opts.senderName || 'Customer').slice(0, 80),
+    direction: 'inbound',
+    sender: 'user',
+    text: String(opts.inboundText || '').slice(0, 1200),
+    status: 'received',
+    ...(opts.productId ? { productId: opts.productId } : {}),
+    timestamp: nowIso
+  });
+  if (opts.replyText) {
+    list.push({
+      id: `sout-${baseUid}`,
+      platform: opts.platform,
+      senderId: String(opts.senderId || 'guest').slice(0, 80),
+      senderName: String(opts.senderName || 'Customer').slice(0, 80),
+      direction: 'outbound',
+      sender: 'ai',
+      text: String(opts.replyText).slice(0, 1800),
+      status: opts.replyStatus || 'queued',
+      ...(opts.productId ? { productId: opts.productId } : {}),
+      timestamp: new Date(Date.now() + 50).toISOString()
+    });
+  }
+  saved.socialInboxMessages = list.slice(-500);
+}
+
+// Shared Website-Backed AI Catalog Auto-Responder for Chat, Inquiries, WhatsApp, Messenger & All Social Media
 async function generateWebsiteCatalogAutoReply(
   saved: any,
   incomingText: string,
-  opts: { customerName?: string; productId?: string; originUrl?: string; channel?: 'chat' | 'whatsapp' | 'messenger' | 'inquiry'; lang?: 'bn' | 'en' } = {}
+  opts: { customerName?: string; productId?: string; originUrl?: string; channel?: SocialInboxChannel; lang?: 'bn' | 'en' } = {}
 ): Promise<string> {
   const originUrl = (opts.originUrl || saved?.settings?.seoSettings?.canonicalUrl || 'https://buyonebd.com').replace(/\/+$/, '');
   const storeName = saved?.settings?.storeName || 'BuyOne BD';
   const fbPageUrl = saved?.settings?.socialAutoConfig?.facebook?.pageUrl || 'https://www.facebook.com/buyonebdscom';
+  const customGreeting = String(saved?.settings?.autoMarketingSuite?.autoReplyGreeting || '').trim();
   const query = String(incomingText || '').trim();
   const queryLower = query.toLowerCase();
 
@@ -5095,7 +5172,10 @@ async function generateWebsiteCatalogAutoReply(
     return `• ${p.titleBn || p.title} — ৳${Number(p.price || 0).toLocaleString()} 👉 ${link}`;
   });
 
-  const fallbackReply = `আসসালামু আলাইকুম${opts.customerName ? ` ${opts.customerName}` : ''}! ${storeName}-এ মেসেজ করার জন্য ধন্যবাদ।\n\nআমাদের ওয়েবসাইটের সেরা পণ্য ও অফার মূল্য:\n${productSummaries.join('\n')}\n\n🚚 সারা বাংলাদেশের ৬৪ জেলায় ক্যাশ অন ডেলিভারি (প্রোডাক্ট হাতে পেয়ে চেক করে পেমেন্ট)।\n🛒 সব পণ্য দেখুন: ${originUrl}\n📘 আমাদের Facebook Page: ${fbPageUrl}`;
+  const greetingLine = customGreeting
+    ? customGreeting
+    : `আসসালামু আলাইকুম${opts.customerName ? ` ${opts.customerName}` : ''}! ${storeName}-এ মেসেজ করার জন্য ধন্যবাদ।`;
+  const fallbackReply = `${greetingLine}\n\nআমাদের ওয়েবসাইটের সেরা পণ্য ও অফার মূল্য:\n${productSummaries.join('\n')}\n\n🚚 সারা বাংলাদেশের ৬৪ জেলায় ক্যাশ অন ডেলিভারি (প্রোডাক্ট হাতে পেয়ে চেক করে পেমেন্ট)।\n🛒 সব পণ্য দেখুন: ${originUrl}\n📘 আমাদের Facebook Page: ${fbPageUrl}`;
 
   const apiKey = String(process.env.GEMINI_API_KEY || saved?.settings?.aiSettings?.geminiApiKey || '').trim();
   const inCooldown = Number(saved?.settings?.autoMarketingSuite?.lastGoogleLeadCooldownUntil || 0) > Date.now();
@@ -5111,7 +5191,7 @@ async function generateWebsiteCatalogAutoReply(
     });
     const prompt = `You are the live sales assistant of "${storeName}" (${originUrl}) in Bangladesh.
 Reply politely and concisely (3-5 short lines) in natural Bangladeshi Bengali (matching English if the customer wrote strictly in English).
-Customer (${opts.customerName || 'Guest'}) via ${opts.channel || 'website'} wrote:
+${customGreeting ? `Opening note preference: "${customGreeting.slice(0, 180)}"\n` : ''}Customer (${opts.customerName || 'Guest'}) via ${opts.channel || 'website'} wrote:
 "${query.slice(0, 400)}"
 
 Live matching products from our website (MUST include exact prices & links):
@@ -5248,7 +5328,7 @@ app.post('/api/whatsapp/webhook', async (req, res) => {
         if (!existing.some((x) => x.id === nextMsg.id)) {
           existing.push(nextMsg);
           // Send automatic website-catalog reply on WhatsApp
-          if (saved?.settings?.autoMarketingSuite?.autoInquiryResponder !== false) {
+          if (isChannelAutoReplyEnabled(saved, 'whatsapp')) {
             const replyText = await generateWebsiteCatalogAutoReply(saved, String(textBody), {
               customerName: profileName,
               originUrl,
@@ -5296,12 +5376,28 @@ app.post('/api/whatsapp/webhook', async (req, res) => {
               messageId: outMsgId,
               timestamp: new Date().toISOString()
             });
+            recordSocialInboxPair(saved, {
+              platform: 'whatsapp',
+              senderId: last11 || fromDigits,
+              senderName: profileName,
+              inboundText: String(textBody),
+              replyText,
+              replyStatus: replyStatus === 'sent' ? 'sent' : replyStatus === 'failed' ? 'failed' : 'queued'
+            });
+          } else {
+            recordSocialInboxPair(saved, {
+              platform: 'whatsapp',
+              senderId: last11 || fromDigits,
+              senderName: profileName,
+              inboundText: String(textBody)
+            });
           }
         }
       }
       saved.whatsappMessages = existing.slice(-400);
       saveStoreData(saved);
       broadcastWs({ type: 'whatsapp:sync', whatsappMessages: saved.whatsappMessages });
+      broadcastWs({ type: 'socialInbox:sync', socialInboxMessages: saved.socialInboxMessages });
     }
     return res.sendStatus(200);
   } catch (err) {
@@ -6422,12 +6518,19 @@ app.get('/api/security/logs', requireAdminAuth, (_req, res) => {
 
 app.post('/api/security/block-ip', requireAdminAuth, (req, res) => {
   const ip = String(req.body?.ip || '').trim();
+  const action = String(req.body?.action || 'block').trim().toLowerCase();
   if (!ip) return res.status(400).json({ success: false, error: 'IP required' });
   const saved = loadStoreData() || {};
   saved.settings = saved.settings || {};
   saved.settings.securitySettings = saved.settings.securitySettings || {};
   const list: string[] = Array.isArray(saved.settings.securitySettings.blockedIps) ? saved.settings.securitySettings.blockedIps : [];
-  if (!list.includes(ip)) {
+  if (action === 'unblock') {
+    if (list.includes(ip)) {
+      saved.settings.securitySettings.blockedIps = list.filter((x) => x !== ip);
+      saveStoreData(saved);
+      appendServerSecurityEvent('Firewall IP Unblocked', `Admin unblocked IP ${ip}`, 'info');
+    }
+  } else if (!list.includes(ip)) {
     saved.settings.securitySettings.blockedIps = [ip, ...list];
     saveStoreData(saved);
     appendServerSecurityEvent('Firewall IP Blocked', `Admin blocked IP ${ip}`, 'blocked');
@@ -7470,6 +7573,8 @@ async function dispatchSocialPostItem(
 app.post('/api/social/test-channel', requireAdminAuth, async (req, res) => {
   try {
     const { platform = 'facebook', config = {} } = req.body || {};
+    const saved = loadStoreData() || {};
+    const n8nCfg = saved?.settings?.n8nAutomation;
     if (config.webhookUrl && /^https?:\/\//i.test(config.webhookUrl)) {
       await assertSafeExternalUrl(config.webhookUrl);
       const resp = await fetch(config.webhookUrl, {
@@ -7487,6 +7592,7 @@ app.post('/api/social/test-channel', requireAdminAuth, async (req, res) => {
       });
       return res.json({
         success: resp.ok,
+        mode: 'webhook',
         status: resp.status,
         message: resp.ok
           ? `Webhook endpoint responded HTTP ${resp.status} OK`
@@ -7506,11 +7612,13 @@ app.post('/api/social/test-channel', requireAdminAuth, async (req, res) => {
       if (!resp.ok || json?.error) {
         return res.json({
           success: false,
+          mode: 'graph_api',
           message: json?.error?.message || `Graph API HTTP ${resp.status}`
         });
       }
       return res.json({
         success: true,
+        mode: 'graph_api',
         message: `Connected to ${json.name || json.username || json.id} (ID: ${json.id})`
       });
     }
@@ -7522,6 +7630,7 @@ app.post('/api/social/test-channel', requireAdminAuth, async (req, res) => {
       if (!meResp.ok || !meJson?.ok) {
         return res.json({
           success: false,
+          mode: 'telegram_bot',
           message: meJson?.description || `Invalid Telegram Bot Token (HTTP ${meResp.status})`
         });
       }
@@ -7532,20 +7641,146 @@ app.post('/api/social/test-channel', requireAdminAuth, async (req, res) => {
       if (!chatResp.ok || !chatJson?.ok) {
         return res.json({
           success: false,
+          mode: 'telegram_bot',
           message: chatJson?.description || `Bot @${meJson.result?.username} could not access ${chatId}. Add bot as Admin in your channel.`
         });
       }
       return res.json({
         success: true,
+        mode: 'telegram_bot',
         message: `Bot @${meJson.result?.username} connected to ${chatJson.result?.title || chatId}`
       });
     }
+
+    const handleOrUrl = String(config.pageOrChannelId || config.pageUrl || config.accountName || '').trim();
+    if (handleOrUrl) {
+      const hasN8n = Boolean(n8nCfg?.enabled && n8nCfg?.masterWebhookUrl && /^https?:\/\//i.test(n8nCfg.masterWebhookUrl));
+      return res.json({
+        success: true,
+        mode: hasN8n ? 'n8n_ready' : 'queue_ready',
+        message: hasN8n
+          ? `Ready via Master n8n Webhook + Auto-Scheduler for ${handleOrUrl}`
+          : `Ready! Auto-Schedule, JSON Feed & 1-Click Share active for ${handleOrUrl}`
+      });
+    }
+
     return res.json({
       success: false,
-      message: 'Please enter a Make/Zapier Webhook URL, Telegram Bot Token + @Channel, or Page/IG ID + Graph Token.'
+      message: 'Enter your Page URL or @handle (e.g. @buyonebd) above to activate this channel.'
     });
   } catch (err: any) {
     return res.status(500).json({ success: false, message: err?.message || 'Test request failed' });
+  }
+});
+
+// 1-Click Easy Social Auto-Scheduler Setup across Facebook, Instagram, TikTok, YouTube & Telegram
+app.post('/api/social/easy-setup', requireAdminAuth, async (req, res) => {
+  try {
+    const clean = sanitizeInput(req.body || {});
+    const {
+      facebookUrl = 'https://www.facebook.com/buyonebdscom',
+      instagramHandle = '',
+      tiktokHandle = '',
+      youtubeHandle = '',
+      telegramHandle = '',
+      universalWebhookUrl = '',
+      intervalHours = 6
+    } = clean;
+
+    const trimmedWebhook = String(universalWebhookUrl || '').trim();
+    if (trimmedWebhook) {
+      if (!/^https?:\/\//i.test(trimmedWebhook)) {
+        return res.status(400).json({ success: false, error: 'Universal Webhook URL must start with http:// or https://' });
+      }
+      await assertSafeExternalUrl(trimmedWebhook);
+    }
+
+    const saved = loadStoreData() || {};
+    const existingCfg = saved?.settings?.socialAutoConfig || {};
+    const safeHours = Math.max(1, Math.min(48, Number(intervalHours) || 6));
+
+    const normHandle = (v: string, fallback: string) => {
+      const t = String(v || '').trim();
+      return t || fallback;
+    };
+
+    const nextSocialCfg = {
+      facebook: {
+        ...(existingCfg.facebook || {}),
+        enabled: true,
+        autoPostEnabled: true,
+        accountName: existingCfg.facebook?.accountName || 'BuyOne BD (buyonebdscom)',
+        pageUrl: normHandle(facebookUrl, existingCfg.facebook?.pageUrl || 'https://www.facebook.com/buyonebdscom'),
+        pageOrChannelId: normHandle(facebookUrl, existingCfg.facebook?.pageOrChannelId || 'https://www.facebook.com/buyonebdscom'),
+        verifyToken: existingCfg.facebook?.verifyToken || 'buyonebd_messenger_verify_2026',
+        webhookUrl: trimmedWebhook || existingCfg.facebook?.webhookUrl || '',
+        intervalHours: safeHours,
+        defaultHashtags: existingCfg.facebook?.defaultHashtags || '#BuyOneBD #buyonebdscom #BangladeshShopping #CashOnDelivery'
+      },
+      instagram: {
+        ...(existingCfg.instagram || {}),
+        enabled: true,
+        autoPostEnabled: true,
+        accountName: normHandle(instagramHandle, existingCfg.instagram?.accountName || '@buyonebd.official'),
+        pageOrChannelId: normHandle(instagramHandle, existingCfg.instagram?.pageOrChannelId || '@buyonebd.official'),
+        webhookUrl: trimmedWebhook || existingCfg.instagram?.webhookUrl || '',
+        intervalHours: safeHours,
+        defaultHashtags: existingCfg.instagram?.defaultHashtags || '#BuyOneBD #BDStyle #CashOnDelivery'
+      },
+      tiktok: {
+        ...(existingCfg.tiktok || {}),
+        enabled: true,
+        autoPostEnabled: true,
+        accountName: normHandle(tiktokHandle, existingCfg.tiktok?.accountName || '@buyonebd'),
+        pageOrChannelId: normHandle(tiktokHandle, existingCfg.tiktok?.pageOrChannelId || '@buyonebd'),
+        webhookUrl: trimmedWebhook || existingCfg.tiktok?.webhookUrl || '',
+        intervalHours: safeHours,
+        defaultHashtags: existingCfg.tiktok?.defaultHashtags || '#BuyOneBD #TikTokBD #ViralBD'
+      },
+      youtube: {
+        ...(existingCfg.youtube || {}),
+        enabled: true,
+        autoPostEnabled: true,
+        accountName: normHandle(youtubeHandle, existingCfg.youtube?.accountName || '@BuyOneBDShorts'),
+        pageOrChannelId: normHandle(youtubeHandle, existingCfg.youtube?.pageOrChannelId || '@BuyOneBDShorts'),
+        webhookUrl: trimmedWebhook || existingCfg.youtube?.webhookUrl || '',
+        intervalHours: safeHours,
+        defaultHashtags: existingCfg.youtube?.defaultHashtags || '#BuyOneBD #ShortsBD #CashOnDelivery'
+      },
+      telegram: {
+        ...(existingCfg.telegram || {}),
+        enabled: true,
+        autoPostEnabled: true,
+        accountName: normHandle(telegramHandle, existingCfg.telegram?.accountName || '@BuyOneBDDeals'),
+        pageOrChannelId: normHandle(telegramHandle, existingCfg.telegram?.pageOrChannelId || '@BuyOneBDDeals'),
+        webhookUrl: trimmedWebhook || existingCfg.telegram?.webhookUrl || '',
+        intervalHours: safeHours,
+        defaultHashtags: existingCfg.telegram?.defaultHashtags || '#BuyOneBD #DealsBD #CashOnDelivery'
+      }
+    };
+
+    saved.settings = {
+      ...(saved.settings || {}),
+      socialAutoConfig: nextSocialCfg
+    };
+    if (trimmedWebhook) {
+      saved.settings.n8nAutomation = {
+        ...(saved.settings.n8nAutomation || {}),
+        enabled: true,
+        masterWebhookUrl: trimmedWebhook
+      };
+    }
+    saved.storeDataVersion = Date.now();
+    saveStoreData(saved);
+    broadcastWs({ type: 'cache:purge', dataVersion: saved.storeDataVersion, reason: 'social_easy_setup' });
+
+    return res.json({
+      success: true,
+      socialAutoConfig: nextSocialCfg,
+      message: 'All social channels enabled & configured for instant scheduling and sharing!'
+    });
+  } catch (err: any) {
+    return res.status(400).json({ success: false, error: err?.message || 'Easy setup failed' });
   }
 });
 
@@ -9765,20 +10000,23 @@ app.get('/api/facebook/messenger-webhook', (req, res) => {
   return res.sendStatus(403);
 });
 
-// Meta Facebook Page Messenger Incoming Webhook -> Instant Auto-Reply from Website Catalog
+// Meta Facebook Page Messenger + Instagram DM Incoming Webhook -> Instant Auto-Reply from Website Catalog
 app.post('/api/facebook/messenger-webhook', async (req, res) => {
   try {
     const body = req.body || {};
-    if (body.object !== 'page') {
+    if (body.object !== 'page' && body.object !== 'instagram') {
       return res.sendStatus(200);
     }
+    const isInstagram = body.object === 'instagram';
+    const platformKey: SocialInboxChannel = isInstagram ? 'instagram' : 'messenger';
     const saved = loadStoreData() || {};
     const fbCfg = saved?.settings?.socialAutoConfig?.facebook || {};
+    const igCfg = saved?.settings?.socialAutoConfig?.instagram || {};
     const originUrl = resolvePublicOrigin(req, saved);
     const contacts: any[] = Array.isArray(saved.messengerContacts) ? [...saved.messengerContacts] : [];
     const messages: any[] = Array.isArray(saved.messengerMessages) ? [...saved.messengerMessages] : [];
-    const pageToken = String(fbCfg.accessToken || '').trim();
-    const autoReplyOn = saved?.settings?.autoMarketingSuite?.autoMessengerReply !== false;
+    const pageToken = String((isInstagram ? igCfg.accessToken : '') || fbCfg.accessToken || '').trim();
+    const autoReplyOn = isChannelAutoReplyEnabled(saved, platformKey);
 
     for (const entry of Array.isArray(body.entry) ? body.entry : []) {
       for (const ev of Array.isArray(entry.messaging) ? entry.messaging : []) {
@@ -9786,15 +10024,15 @@ app.post('/api/facebook/messenger-webhook', async (req, res) => {
         const textBody = String(ev?.message?.text || ev?.postback?.title || '').trim();
         if (!senderId || ev?.message?.is_echo || !textBody) continue;
 
-        let senderName = `FB User ${senderId.slice(-6)}`;
+        let senderName = `${isInstagram ? 'IG User' : 'FB User'} ${senderId.slice(-6)}`;
         if (pageToken) {
           try {
             const profRes = await fetch(
-              `https://graph.facebook.com/v21.0/${encodeURIComponent(senderId)}?fields=first_name,last_name,name&access_token=${encodeURIComponent(pageToken)}`
+              `https://graph.facebook.com/v21.0/${encodeURIComponent(senderId)}?fields=first_name,last_name,name,username&access_token=${encodeURIComponent(pageToken)}`
             );
             const profJson: any = await profRes.json().catch(() => ({}));
-            if (profRes.ok && (profJson?.name || profJson?.first_name)) {
-              senderName = String(profJson.name || `${profJson.first_name || ''} ${profJson.last_name || ''}`).trim();
+            if (profRes.ok && (profJson?.name || profJson?.username || profJson?.first_name)) {
+              senderName = String(profJson.name || profJson.username || `${profJson.first_name || ''} ${profJson.last_name || ''}`).trim();
             }
           } catch {}
         }
@@ -9832,7 +10070,7 @@ app.post('/api/facebook/messenger-webhook', async (req, res) => {
           const replyText = await generateWebsiteCatalogAutoReply(saved, textBody, {
             customerName: senderName,
             originUrl,
-            channel: 'messenger'
+            channel: platformKey
           });
           let replyStatus: 'sent' | 'queued' | 'failed' = 'queued';
           if (pageToken) {
@@ -9864,6 +10102,21 @@ app.post('/api/facebook/messenger-webhook', async (req, res) => {
             status: replyStatus,
             timestamp: new Date().toISOString()
           });
+          recordSocialInboxPair(saved, {
+            platform: platformKey,
+            senderId,
+            senderName,
+            inboundText: textBody,
+            replyText,
+            replyStatus
+          });
+        } else {
+          recordSocialInboxPair(saved, {
+            platform: platformKey,
+            senderId,
+            senderName,
+            inboundText: textBody
+          });
         }
       }
     }
@@ -9876,10 +10129,302 @@ app.post('/api/facebook/messenger-webhook', async (req, res) => {
       messengerContacts: saved.messengerContacts,
       messengerMessages: saved.messengerMessages
     });
+    broadcastWs({ type: 'socialInbox:sync', socialInboxMessages: saved.socialInboxMessages });
     return res.sendStatus(200);
   } catch (err) {
-    console.error('Messenger webhook error:', err);
+    console.error('Messenger/IG webhook error:', err);
     return res.sendStatus(200);
+  }
+});
+
+// Telegram Bot Incoming Webhook -> Instant Auto-Reply from Website Catalog
+app.get('/api/telegram/webhook', (_req, res) => {
+  return res.json({ success: true, status: 'Telegram Bot Auto-Reply Webhook Active' });
+});
+
+app.post('/api/telegram/webhook', async (req, res) => {
+  try {
+    const clean = sanitizeInput(req.body || {});
+    const msg = clean?.message || clean?.edited_message;
+    const chatId = msg?.chat?.id ? String(msg.chat.id) : '';
+    const textBody = String(msg?.text || msg?.caption || '').trim();
+    if (!chatId || !textBody || msg?.from?.is_bot) {
+      return res.sendStatus(200);
+    }
+    const senderName =
+      [msg?.from?.first_name, msg?.from?.last_name].filter(Boolean).join(' ').trim() ||
+      (msg?.from?.username ? `@${msg.from.username}` : `Telegram ${chatId}`);
+
+    const saved = loadStoreData() || {};
+    const originUrl = resolvePublicOrigin(req, saved);
+    const tgToken = String(saved?.settings?.socialAutoConfig?.telegram?.accessToken || '').trim();
+
+    if (isChannelAutoReplyEnabled(saved, 'telegram')) {
+      const replyText = await generateWebsiteCatalogAutoReply(saved, textBody, {
+        customerName: senderName,
+        originUrl,
+        channel: 'telegram'
+      });
+      let replyStatus: 'sent' | 'queued' | 'failed' = 'queued';
+      if (tgToken) {
+        try {
+          const tgResp = await fetch(`https://api.telegram.org/bot${encodeURIComponent(tgToken)}/sendMessage`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              chat_id: chatId,
+              text: replyText,
+              disable_web_page_preview: false
+            })
+          });
+          replyStatus = tgResp.ok ? 'sent' : 'failed';
+        } catch {
+          replyStatus = 'failed';
+        }
+      }
+      recordSocialInboxPair(saved, {
+        platform: 'telegram',
+        senderId: chatId,
+        senderName,
+        inboundText: textBody,
+        replyText,
+        replyStatus
+      });
+    } else {
+      recordSocialInboxPair(saved, {
+        platform: 'telegram',
+        senderId: chatId,
+        senderName,
+        inboundText: textBody
+      });
+    }
+
+    saveStoreData(saved);
+    broadcastWs({ type: 'socialInbox:sync', socialInboxMessages: saved.socialInboxMessages });
+    return res.json({ success: true });
+  } catch {
+    return res.sendStatus(200);
+  }
+});
+
+// Universal Omnichannel Social Auto-Reply Webhook (TikTok, YouTube, Instagram, Messenger, WhatsApp, Telegram via Make/n8n/Zapier)
+app.post('/api/social/inbox-webhook', async (req, res) => {
+  try {
+    const clean = sanitizeInput(req.body || {});
+    const rawPlat = String(clean.platform || 'tiktok').trim().toLowerCase();
+    const allowedPlats: SocialInboxChannel[] = ['facebook', 'messenger', 'instagram', 'tiktok', 'youtube', 'telegram', 'whatsapp', 'chat'];
+    const platform: SocialInboxChannel = (allowedPlats.includes(rawPlat as SocialInboxChannel) ? rawPlat : 'tiktok') as SocialInboxChannel;
+
+    const saved = loadStoreData() || {};
+    const expectedSecret = String(saved?.settings?.n8nAutomation?.webhookSecret || '').trim();
+    const providedSecret = String(req.headers['x-webhook-secret'] || req.query?.secret || clean.secret || '').trim();
+    if (providedSecret && expectedSecret && providedSecret !== expectedSecret) {
+      return res.status(403).json({ success: false, error: 'Invalid webhook secret' });
+    }
+
+    const senderId = String(clean.senderId || clean.from || clean.psid || clean.handle || 'social_user').trim();
+    const senderName = String(clean.senderName || clean.author || clean.username || senderId).trim();
+    const incomingText = String(clean.text || clean.message || clean.comment || '').trim();
+    const productId = clean.productId ? String(clean.productId).trim() : undefined;
+    const callbackUrl = String(clean.callbackUrl || clean.replyWebhookUrl || '').trim();
+
+    if (!incomingText) {
+      return res.status(400).json({ success: false, error: 'Incoming message text is required.' });
+    }
+
+    const originUrl = resolvePublicOrigin(req, saved);
+    let replyText = '';
+    let replyStatus: 'sent' | 'queued' | 'failed' = 'queued';
+
+    if (isChannelAutoReplyEnabled(saved, platform)) {
+      replyText = await generateWebsiteCatalogAutoReply(saved, incomingText, {
+        customerName: senderName,
+        productId,
+        originUrl,
+        channel: platform
+      });
+
+      if (callbackUrl && /^https?:\/\//i.test(callbackUrl)) {
+        try {
+          await assertSafeExternalUrl(callbackUrl);
+          const cbResp = await fetch(callbackUrl, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ platform, senderId, senderName, replyText, timestamp: new Date().toISOString() })
+          });
+          replyStatus = cbResp.ok ? 'sent' : 'failed';
+        } catch {
+          replyStatus = 'failed';
+        }
+      } else if ((platform === 'messenger' || platform === 'instagram' || platform === 'facebook') && senderId) {
+        const token = String(
+          (platform === 'instagram' ? saved?.settings?.socialAutoConfig?.instagram?.accessToken : '') ||
+            saved?.settings?.socialAutoConfig?.facebook?.accessToken ||
+            ''
+        ).trim();
+        if (token) {
+          try {
+            const sendRes = await fetch(`https://graph.facebook.com/v21.0/me/messages?access_token=${encodeURIComponent(token)}`, {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ recipient: { id: senderId }, message: { text: replyText }, messaging_type: 'RESPONSE' })
+            });
+            replyStatus = sendRes.ok ? 'sent' : 'failed';
+          } catch {
+            replyStatus = 'failed';
+          }
+        }
+      } else if (platform === 'telegram' && senderId) {
+        const tgToken = String(saved?.settings?.socialAutoConfig?.telegram?.accessToken || '').trim();
+        if (tgToken) {
+          try {
+            const tgRes = await fetch(`https://api.telegram.org/bot${encodeURIComponent(tgToken)}/sendMessage`, {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ chat_id: senderId, text: replyText })
+            });
+            replyStatus = tgRes.ok ? 'sent' : 'failed';
+          } catch {
+            replyStatus = 'failed';
+          }
+        }
+      } else if (platform === 'whatsapp' && senderId) {
+        const cloudCfg = saved?.settings?.marketingSettings?.whatsappCloudApi;
+        const waDigits = senderId.replace(/[^0-9]/g, '');
+        if (cloudCfg?.enabled && cloudCfg?.phoneNumberId && cloudCfg?.accessToken && waDigits.length >= 10) {
+          try {
+            const waResp = await fetch(`https://graph.facebook.com/v21.0/${cloudCfg.phoneNumberId}/messages`, {
+              method: 'POST',
+              headers: { Authorization: `Bearer ${cloudCfg.accessToken}`, 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                messaging_product: 'whatsapp',
+                recipient_type: 'individual',
+                to: waDigits,
+                type: 'text',
+                text: { preview_url: true, body: replyText }
+              })
+            });
+            replyStatus = waResp.ok ? 'sent' : 'failed';
+          } catch {
+            replyStatus = 'failed';
+          }
+        }
+      } else {
+        const chWebhook = String(saved?.settings?.socialAutoConfig?.[platform]?.webhookUrl || saved?.settings?.n8nAutomation?.masterWebhookUrl || '').trim();
+        if (chWebhook && /^https?:\/\//i.test(chWebhook)) {
+          try {
+            await assertSafeExternalUrl(chWebhook);
+            const chResp = await fetch(chWebhook, {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                type: 'buyonebd_social_autoreply',
+                platform,
+                senderId,
+                senderName,
+                incomingText,
+                replyText,
+                timestamp: new Date().toISOString()
+              })
+            });
+            replyStatus = chResp.ok ? 'sent' : 'failed';
+          } catch {
+            replyStatus = 'failed';
+          }
+        }
+      }
+
+      recordSocialInboxPair(saved, {
+        platform,
+        senderId,
+        senderName,
+        inboundText: incomingText,
+        replyText,
+        replyStatus,
+        productId
+      });
+    } else {
+      recordSocialInboxPair(saved, {
+        platform,
+        senderId,
+        senderName,
+        inboundText: incomingText,
+        productId
+      });
+    }
+
+    saveStoreData(saved);
+    broadcastWs({ type: 'socialInbox:sync', socialInboxMessages: saved.socialInboxMessages });
+    return res.json({
+      success: true,
+      platform,
+      autoReplied: Boolean(replyText),
+      status: replyStatus,
+      replyText,
+      socialInboxMessages: saved.socialInboxMessages || []
+    });
+  } catch (err: any) {
+    return res.status(500).json({ success: false, error: err?.message || 'Social inbox webhook failed' });
+  }
+});
+
+// Admin: Get Unified Omnichannel Auto-Reply Inbox & Webhook URLs
+app.get('/api/social/inbox', requireAdminAuth, (req, res) => {
+  const saved = loadStoreData() || {};
+  const originUrl = resolvePublicOrigin(req, saved);
+  return res.json({
+    success: true,
+    messages: Array.isArray(saved.socialInboxMessages) ? saved.socialInboxMessages : [],
+    webhooks: {
+      messengerAndIg: `${originUrl}/api/facebook/messenger-webhook`,
+      whatsapp: `${originUrl}/api/whatsapp/webhook`,
+      telegram: `${originUrl}/api/telegram/webhook`,
+      universalSocial: `${originUrl}/api/social/inbox-webhook`
+    }
+  });
+});
+
+// Admin: Test Instant Auto-Reply Across Any Social Channel (Messenger, WhatsApp, IG, TikTok, YouTube, Telegram)
+app.post('/api/social/test-autoreply', requireAdminAuth, async (req, res) => {
+  try {
+    const clean = sanitizeInput(req.body || {});
+    const rawPlat = String(clean.platform || 'messenger').trim().toLowerCase();
+    const allowedPlats: SocialInboxChannel[] = ['facebook', 'messenger', 'instagram', 'tiktok', 'youtube', 'telegram', 'whatsapp', 'chat'];
+    const platform: SocialInboxChannel = (allowedPlats.includes(rawPlat as SocialInboxChannel) ? rawPlat : 'messenger') as SocialInboxChannel;
+    const incomingText = String(clean.message || 'ভাইয়া প্রোডাক্টের দাম কত? ডেলিভারি চার্জ কেমন?').trim();
+    const senderName = String(clean.senderName || 'Test Customer').trim();
+    const saveToInbox = clean.saveToInbox !== false;
+
+    const saved = loadStoreData() || {};
+    const originUrl = resolvePublicOrigin(req, saved);
+    const replyText = await generateWebsiteCatalogAutoReply(saved, incomingText, {
+      customerName: senderName,
+      productId: clean.productId ? String(clean.productId).trim() : undefined,
+      originUrl,
+      channel: platform
+    });
+
+    if (saveToInbox) {
+      recordSocialInboxPair(saved, {
+        platform,
+        senderId: `test-${platform}`,
+        senderName,
+        inboundText: incomingText,
+        replyText,
+        replyStatus: 'queued'
+      });
+      saveStoreData(saved);
+      broadcastWs({ type: 'socialInbox:sync', socialInboxMessages: saved.socialInboxMessages });
+    }
+
+    return res.json({
+      success: true,
+      platform,
+      replyText,
+      messages: Array.isArray(saved.socialInboxMessages) ? saved.socialInboxMessages : []
+    });
+  } catch (err: any) {
+    return res.status(500).json({ success: false, error: err?.message || 'Test auto-reply failed' });
   }
 });
 

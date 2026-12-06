@@ -165,9 +165,49 @@ export function isTransientFirestoreOfflineError(error: unknown): boolean {
 }
 
 const FIRESTORE_OFFLINE_COOLDOWN_MS = 20000;
+const ADMIN_ROLE_CACHE_TTL_MS = 60000;
 let firestoreConnectionPromise: Promise<boolean> | null = null;
 let firestoreLastOfflineAt = 0;
 let cachedInitialStorefrontData: { data: Record<string, any> | null; fetchedAt: number } | null = null;
+let cachedAdminCheck: { uid: string; isAdmin: boolean; checkedAt: number } | null = null;
+
+async function canCurrentUserAdministerFirestore(): Promise<boolean> {
+  const user = auth.currentUser;
+  if (!user) {
+    cachedAdminCheck = null;
+    return false;
+  }
+  if (user.email?.toLowerCase() === 'buyonebd@gmail.com' && user.emailVerified) {
+    cachedAdminCheck = { uid: user.uid, isAdmin: true, checkedAt: Date.now() };
+    return true;
+  }
+  if (
+    cachedAdminCheck &&
+    cachedAdminCheck.uid === user.uid &&
+    Date.now() - cachedAdminCheck.checkedAt < ADMIN_ROLE_CACHE_TTL_MS
+  ) {
+    return cachedAdminCheck.isAdmin;
+  }
+  try {
+    const admSnap = await getDoc(doc(db, 'admins', user.uid));
+    const isAdmin = admSnap.exists();
+    cachedAdminCheck = { uid: user.uid, isAdmin, checkedAt: Date.now() };
+    return isAdmin;
+  } catch {
+    cachedAdminCheck = { uid: user.uid, isAdmin: false, checkedAt: Date.now() };
+    return false;
+  }
+}
+
+function isIgnorableGuestFirestoreError(err: unknown): boolean {
+  const msg = String((err as any)?.message || (err as any)?.code || err || '').toLowerCase();
+  return (
+    msg.includes('permission') ||
+    msg.includes('insufficient') ||
+    msg.includes('already-exists') ||
+    isTransientFirestoreOfflineError(err)
+  );
+}
 
 function isFirestoreSdkInOfflineCooldown(): boolean {
   if (typeof navigator !== 'undefined' && navigator.onLine === false) return true;
@@ -471,7 +511,7 @@ export async function writeOrderToFirestore(order: Order, allowAdminStatus = fal
   const base = sanitizeOrderForFirestore(order);
   const path = `orders/${base.id}`;
   try {
-    const canUseAdminStatus = allowAdminStatus && Boolean(auth.currentUser);
+    const canUseAdminStatus = allowAdminStatus && (await canCurrentUserAdministerFirestore());
     const safeStatus =
       base.status === 'pending' || base.status === 'partial' || canUseAdminStatus ? base.status : 'pending';
     const payload = stripUndefinedDeep({
@@ -492,8 +532,9 @@ export async function updateOrderInFirestore(
   const base = sanitizeOrderForFirestore(order);
   const path = `orders/${base.id}`;
   const orderRef = doc(db, 'orders', base.id);
+  const isAdmin = await canCurrentUserAdministerFirestore();
 
-  if (!auth.currentUser) {
+  if (!isAdmin) {
     if (!allowCustomerAiConfirm || base.status !== 'ai_confirmed') return;
     try {
       await updateDoc(orderRef, {
@@ -537,7 +578,7 @@ export async function updateOrderInFirestore(
 }
 
 export async function deleteOrderFromFirestore(orderId: string): Promise<void> {
-  if (!auth.currentUser) return;
+  if (!(await canCurrentUserAdministerFirestore())) return;
   const cleanId = sanitizeFirestoreId(orderId, 'BD');
   const path = `orders/${cleanId}`;
   try {
@@ -548,7 +589,7 @@ export async function deleteOrderFromFirestore(orderId: string): Promise<void> {
 }
 
 export async function fetchOrdersFromFirestore(): Promise<Order[]> {
-  if (!auth.currentUser) return [];
+  if (!(await canCurrentUserAdministerFirestore())) return [];
   const path = 'orders';
   try {
     const snap = await getDocs(collection(db, 'orders'));
@@ -564,7 +605,7 @@ export async function saveStorefrontSettingsToFirestore(
   categoriesOverride?: Category[],
   slidersOverride?: HomeSlide[]
 ): Promise<void> {
-  if (!auth.currentUser) return;
+  if (!(await canCurrentUserAdministerFirestore())) return;
   const path = 'storefront/public';
   try {
     const picked: Record<string, any> = {};
@@ -662,7 +703,7 @@ export async function fetchStorefrontSettingsFromFirestore(): Promise<Record<str
 
 // ======================= PRIVATE ADMIN CONFIG VAULT =======================
 export async function saveAdminPrivateConfigToFirestore(settings: StoreSettings): Promise<void> {
-  if (!auth.currentUser) return;
+  if (!(await canCurrentUserAdministerFirestore())) return;
   const path = 'admin_config/private';
   try {
     const payload = stripUndefinedDeep({
@@ -675,7 +716,7 @@ export async function saveAdminPrivateConfigToFirestore(settings: StoreSettings)
       ...(Array.isArray(settings.aiKeywordRules)
         ? { aiKeywordRules: settings.aiKeywordRules.slice(0, 100) }
         : {}),
-      updatedByEmail: String(auth.currentUser.email || '').slice(0, 160),
+      updatedByEmail: String(auth.currentUser?.email || '').slice(0, 160),
       updatedAt: serverTimestamp()
     });
     await setDoc(doc(db, 'admin_config', 'private'), payload, { merge: true });
@@ -685,7 +726,7 @@ export async function saveAdminPrivateConfigToFirestore(settings: StoreSettings)
 }
 
 export async function fetchAdminPrivateConfigFromFirestore(): Promise<Record<string, any> | null> {
-  if (!auth.currentUser) return null;
+  if (!(await canCurrentUserAdministerFirestore())) return null;
   const path = 'admin_config/private';
   try {
     const snap = await getDoc(doc(db, 'admin_config', 'private'));
@@ -697,7 +738,7 @@ export async function fetchAdminPrivateConfigFromFirestore(): Promise<Record<str
 
 // ======================= PRODUCTS =======================
 export async function saveProductToFirestore(product: Product): Promise<void> {
-  if (!auth.currentUser) return;
+  if (!(await canCurrentUserAdministerFirestore())) return;
   const cleanId = sanitizeFirestoreId(product.id, 'prod');
   const path = `products/${cleanId}`;
   try {
@@ -735,7 +776,7 @@ export async function saveProductToFirestore(product: Product): Promise<void> {
 }
 
 export async function deleteProductFromFirestore(productId: string): Promise<void> {
-  if (!auth.currentUser) return;
+  if (!(await canCurrentUserAdministerFirestore())) return;
   const cleanId = sanitizeFirestoreId(productId, 'prod');
   const path = `products/${cleanId}`;
   try {
@@ -787,8 +828,13 @@ export async function saveReviewToFirestore(review: ProductReview): Promise<void
   const path = `reviews/${base.id}`;
   try {
     const ref = doc(db, 'reviews', base.id);
-    if (!auth.currentUser) {
-      await setDoc(ref, { ...base, createdAt: serverTimestamp() });
+    if (!(await canCurrentUserAdministerFirestore())) {
+      try {
+        await setDoc(ref, { ...base, createdAt: serverTimestamp() });
+      } catch (guestErr) {
+        if (isIgnorableGuestFirestoreError(guestErr)) return;
+        throw guestErr;
+      }
       return;
     }
     const existingSnap = await getDoc(ref);
@@ -811,7 +857,7 @@ export async function saveReviewToFirestore(review: ProductReview): Promise<void
 }
 
 export async function deleteReviewFromFirestore(reviewId: string): Promise<void> {
-  if (!auth.currentUser) return;
+  if (!(await canCurrentUserAdministerFirestore())) return;
   const cleanId = sanitizeFirestoreId(reviewId, 'rev');
   const path = `reviews/${cleanId}`;
   try {
@@ -850,7 +896,7 @@ export async function fetchApprovedReviewsFromFirestore(): Promise<ProductReview
 }
 
 export async function fetchAllReviewsFromFirestore(): Promise<ProductReview[]> {
-  if (!auth.currentUser) return [];
+  if (!(await canCurrentUserAdministerFirestore())) return [];
   const path = 'reviews';
   try {
     const snap = await getDocs(collection(db, 'reviews'));
@@ -875,7 +921,7 @@ export function mapFirestoreDocToReview(id: string, data: Record<string, any>): 
 
 // ======================= MEDIA LIBRARY =======================
 export async function saveMediaItemToFirestore(item: MediaItem): Promise<boolean> {
-  if (!auth.currentUser) return false;
+  if (!(await canCurrentUserAdministerFirestore())) return false;
   if (!item.url || (item.url.startsWith('data:') && item.url.length > 240000)) {
     return false;
   }
@@ -902,7 +948,7 @@ export async function saveMediaItemToFirestore(item: MediaItem): Promise<boolean
 }
 
 export async function deleteMediaItemFromFirestore(mediaId: string): Promise<void> {
-  if (!auth.currentUser) return;
+  if (!(await canCurrentUserAdministerFirestore())) return;
   const cleanId = sanitizeFirestoreId(mediaId, 'med');
   const path = `media_library/${cleanId}`;
   try {
@@ -951,7 +997,7 @@ export function mapFirestoreDocToMedia(id: string, data: Record<string, any>): M
 
 // ======================= CUSTOMERS & WALLETS (ADMIN-ONLY PII) =======================
 export async function saveCustomerToFirestore(customer: CustomerProfile): Promise<void> {
-  if (!auth.currentUser) return;
+  if (!(await canCurrentUserAdministerFirestore())) return;
   const cleanId = getCustomerFirestoreId(customer);
   const path = `customers/${cleanId}`;
   const rawPhone = String(customer.phone || '').trim();
@@ -992,7 +1038,7 @@ export async function saveCustomerToFirestore(customer: CustomerProfile): Promis
 }
 
 export async function deleteCustomerFromFirestore(customer: Pick<CustomerProfile, 'phone' | 'email' | 'username'>): Promise<void> {
-  if (!auth.currentUser) return;
+  if (!(await canCurrentUserAdministerFirestore())) return;
   const cleanId = getCustomerFirestoreId(customer as CustomerProfile);
   const path = `customers/${cleanId}`;
   try {
@@ -1003,7 +1049,7 @@ export async function deleteCustomerFromFirestore(customer: Pick<CustomerProfile
 }
 
 export async function fetchCustomersFromFirestore(): Promise<CustomerProfile[]> {
-  if (!auth.currentUser) return [];
+  if (!(await canCurrentUserAdministerFirestore())) return [];
   const path = 'customers';
   try {
     const snap = await getDocs(collection(db, 'customers'));
@@ -1076,12 +1122,17 @@ export async function saveWalletTopUpToFirestore(req: WalletTopUpRequest): Promi
   const path = `wallet_topups/${base.id}`;
   try {
     const ref = doc(db, 'wallet_topups', base.id);
-    if (!auth.currentUser) {
-      await setDoc(ref, {
-        ...base,
-        status: 'pending',
-        createdAt: serverTimestamp()
-      });
+    if (!(await canCurrentUserAdministerFirestore())) {
+      try {
+        await setDoc(ref, {
+          ...base,
+          status: 'pending',
+          createdAt: serverTimestamp()
+        });
+      } catch (guestErr) {
+        if (isIgnorableGuestFirestoreError(guestErr)) return;
+        throw guestErr;
+      }
       return;
     }
     const existingSnap = await getDoc(ref);
@@ -1104,7 +1155,7 @@ export async function saveWalletTopUpToFirestore(req: WalletTopUpRequest): Promi
 }
 
 export async function deleteWalletTopUpFromFirestore(topUpId: string): Promise<void> {
-  if (!auth.currentUser) return;
+  if (!(await canCurrentUserAdministerFirestore())) return;
   const cleanId = sanitizeFirestoreId(topUpId, 'TOPUP');
   const path = `wallet_topups/${cleanId}`;
   try {
@@ -1115,7 +1166,7 @@ export async function deleteWalletTopUpFromFirestore(topUpId: string): Promise<v
 }
 
 export async function fetchWalletTopUpsFromFirestore(): Promise<WalletTopUpRequest[]> {
-  if (!auth.currentUser) return [];
+  if (!(await canCurrentUserAdministerFirestore())) return [];
   const path = 'wallet_topups';
   try {
     const snap = await getDocs(collection(db, 'wallet_topups'));
@@ -1182,20 +1233,6 @@ function sanitizeAbandonedCartBase(cart: AbandonedCart) {
 
 const guestCreatedAbandonedCartIds = new Set<string>();
 
-async function canCurrentUserAdministerFirestore(): Promise<boolean> {
-  const user = auth.currentUser;
-  if (!user) return false;
-  if (user.email?.toLowerCase() === 'buyonebd@gmail.com' && user.emailVerified) {
-    return true;
-  }
-  try {
-    const admSnap = await getDoc(doc(db, 'admins', user.uid));
-    return admSnap.exists();
-  } catch {
-    return false;
-  }
-}
-
 export async function saveAbandonedCartToFirestore(cart: AbandonedCart): Promise<void> {
   const base = sanitizeAbandonedCartBase(cart);
   const path = `abandoned_carts/${base.id}`;
@@ -1237,7 +1274,7 @@ export async function saveAbandonedCartToFirestore(cart: AbandonedCart): Promise
 }
 
 export async function deleteAbandonedCartFromFirestore(cartId: string): Promise<void> {
-  if (!auth.currentUser) return;
+  if (!(await canCurrentUserAdministerFirestore())) return;
   const cleanId = sanitizeFirestoreId(cartId, 'cart');
   const path = `abandoned_carts/${cleanId}`;
   try {
@@ -1248,7 +1285,7 @@ export async function deleteAbandonedCartFromFirestore(cartId: string): Promise<
 }
 
 export async function fetchAbandonedCartsFromFirestore(): Promise<AbandonedCart[]> {
-  if (!auth.currentUser) return [];
+  if (!(await canCurrentUserAdministerFirestore())) return [];
   const path = 'abandoned_carts';
   try {
     const snap = await getDocs(collection(db, 'abandoned_carts'));
@@ -1294,8 +1331,13 @@ export async function savePriceAlertToFirestore(alert: PriceAlert): Promise<void
   const path = `price_alerts/${base.id}`;
   try {
     const ref = doc(db, 'price_alerts', base.id);
-    if (!auth.currentUser) {
-      await setDoc(ref, { ...base, createdAt: serverTimestamp() });
+    if (!(await canCurrentUserAdministerFirestore())) {
+      try {
+        await setDoc(ref, { ...base, createdAt: serverTimestamp() });
+      } catch (guestErr) {
+        if (isIgnorableGuestFirestoreError(guestErr)) return;
+        throw guestErr;
+      }
       return;
     }
     const existingSnap = await getDoc(ref);
@@ -1310,7 +1352,7 @@ export async function savePriceAlertToFirestore(alert: PriceAlert): Promise<void
 }
 
 export async function deletePriceAlertFromFirestore(alertId: string): Promise<void> {
-  if (!auth.currentUser) return;
+  if (!(await canCurrentUserAdministerFirestore())) return;
   const cleanId = sanitizeFirestoreId(alertId, 'alert');
   try {
     await deleteDoc(doc(db, 'price_alerts', cleanId));
@@ -1320,7 +1362,7 @@ export async function deletePriceAlertFromFirestore(alertId: string): Promise<vo
 }
 
 export async function fetchPriceAlertsFromFirestore(): Promise<PriceAlert[]> {
-  if (!auth.currentUser) return [];
+  if (!(await canCurrentUserAdministerFirestore())) return [];
   const path = 'price_alerts';
   try {
     const snap = await getDocs(collection(db, 'price_alerts'));
@@ -1359,8 +1401,13 @@ export async function saveWaitlistEntryToFirestore(entry: WaitlistEntry): Promis
       contactType: entry.contactType === 'email' ? 'email' : 'phone',
       status: entry.status === 'notified' ? 'notified' : 'waiting'
     });
-    if (!auth.currentUser) {
-      await setDoc(ref, { ...base, status: 'waiting', createdAt: serverTimestamp() });
+    if (!(await canCurrentUserAdministerFirestore())) {
+      try {
+        await setDoc(ref, { ...base, status: 'waiting', createdAt: serverTimestamp() });
+      } catch (guestErr) {
+        if (isIgnorableGuestFirestoreError(guestErr)) return;
+        throw guestErr;
+      }
       return;
     }
     const existingSnap = await getDoc(ref);
@@ -1375,7 +1422,7 @@ export async function saveWaitlistEntryToFirestore(entry: WaitlistEntry): Promis
 }
 
 export async function fetchWaitlistFromFirestore(): Promise<WaitlistEntry[]> {
-  if (!auth.currentUser) return [];
+  if (!(await canCurrentUserAdministerFirestore())) return [];
   const path = 'Waitlist';
   try {
     const snap = await getDocs(collection(db, 'Waitlist'));
@@ -1386,7 +1433,7 @@ export async function fetchWaitlistFromFirestore(): Promise<WaitlistEntry[]> {
 }
 
 export async function deleteWaitlistEntryFromFirestore(id: string): Promise<void> {
-  if (!auth.currentUser) return;
+  if (!(await canCurrentUserAdministerFirestore())) return;
   const cleanId = sanitizeFirestoreId(id, 'wait');
   const path = `Waitlist/${cleanId}`;
   try {
@@ -1412,7 +1459,7 @@ export function mapFirestoreDocToWaitlist(id: string, data: Record<string, any>)
 
 // ======================= STAFF USERS =======================
 export async function saveStaffUserToFirestore(user: UserStaff): Promise<void> {
-  if (!auth.currentUser) return;
+  if (!(await canCurrentUserAdministerFirestore())) return;
   const cleanId = sanitizeFirestoreId(user.id, 'usr');
   const path = `staff_users/${cleanId}`;
   try {
@@ -1433,7 +1480,7 @@ export async function saveStaffUserToFirestore(user: UserStaff): Promise<void> {
 }
 
 export async function deleteStaffUserFromFirestore(userId: string): Promise<void> {
-  if (!auth.currentUser) return;
+  if (!(await canCurrentUserAdministerFirestore())) return;
   const cleanId = sanitizeFirestoreId(userId, 'usr');
   const path = `staff_users/${cleanId}`;
   try {
@@ -1444,7 +1491,7 @@ export async function deleteStaffUserFromFirestore(userId: string): Promise<void
 }
 
 export async function fetchStaffUsersFromFirestore(): Promise<UserStaff[]> {
-  if (!auth.currentUser) return [];
+  if (!(await canCurrentUserAdministerFirestore())) return [];
   const path = 'staff_users';
   try {
     const snap = await getDocs(collection(db, 'staff_users'));
@@ -1509,8 +1556,13 @@ export async function saveResellerToFirestore(reseller: ResellerAccount): Promis
       totalOrders: Math.max(0, Math.round(Number(reseller.totalOrders) || 0)),
       status: reseller.status === 'approved' || reseller.status === 'suspended' ? reseller.status : 'pending'
     });
-    if (!auth.currentUser) {
-      await setDoc(ref, { ...payload, status: 'pending', createdAt: serverTimestamp() });
+    if (!(await canCurrentUserAdministerFirestore())) {
+      try {
+        await setDoc(ref, { ...payload, status: 'pending', createdAt: serverTimestamp() });
+      } catch (guestErr) {
+        if (isIgnorableGuestFirestoreError(guestErr)) return;
+        throw guestErr;
+      }
       return;
     }
     const existingSnap = await getDoc(ref);
@@ -1525,7 +1577,7 @@ export async function saveResellerToFirestore(reseller: ResellerAccount): Promis
 }
 
 export async function fetchResellersFromFirestore(): Promise<ResellerAccount[]> {
-  if (!auth.currentUser) return [];
+  if (!(await canCurrentUserAdministerFirestore())) return [];
   try {
     const snap = await getDocs(collection(db, 'resellers'));
     return snap.docs.map((d) => {
@@ -1575,8 +1627,13 @@ export async function saveResellerPayoutToFirestore(payout: ResellerPayoutReques
       submittedAt: String(payout.createdAt || new Date().toISOString()).slice(0, 64),
       ...(payout.processedAt ? { processedAt: String(payout.processedAt).slice(0, 64) } : {})
     });
-    if (!auth.currentUser) {
-      await setDoc(ref, { ...payload, status: 'pending', createdAt: serverTimestamp() });
+    if (!(await canCurrentUserAdministerFirestore())) {
+      try {
+        await setDoc(ref, { ...payload, status: 'pending', createdAt: serverTimestamp() });
+      } catch (guestErr) {
+        if (isIgnorableGuestFirestoreError(guestErr)) return;
+        throw guestErr;
+      }
       return;
     }
     const existingSnap = await getDoc(ref);
@@ -1591,7 +1648,7 @@ export async function saveResellerPayoutToFirestore(payout: ResellerPayoutReques
 }
 
 export async function fetchResellerPayoutsFromFirestore(): Promise<ResellerPayoutRequest[]> {
-  if (!auth.currentUser) return [];
+  if (!(await canCurrentUserAdministerFirestore())) return [];
   try {
     const snap = await getDocs(collection(db, 'reseller_payouts'));
     return snap.docs.map((d) => {
@@ -1640,8 +1697,13 @@ export async function saveWholesalerToFirestore(buyer: WholesaleAccount): Promis
       ...(buyer.paymentTerms ? { paymentTerms: String(buyer.paymentTerms).slice(0, 40) } : {}),
       status: buyer.status === 'approved' || buyer.status === 'suspended' ? buyer.status : 'pending'
     });
-    if (!auth.currentUser) {
-      await setDoc(ref, { ...payload, status: 'pending', createdAt: serverTimestamp() });
+    if (!(await canCurrentUserAdministerFirestore())) {
+      try {
+        await setDoc(ref, { ...payload, status: 'pending', createdAt: serverTimestamp() });
+      } catch (guestErr) {
+        if (isIgnorableGuestFirestoreError(guestErr)) return;
+        throw guestErr;
+      }
       return;
     }
     const existingSnap = await getDoc(ref);
@@ -1656,7 +1718,7 @@ export async function saveWholesalerToFirestore(buyer: WholesaleAccount): Promis
 }
 
 export async function fetchWholesalersFromFirestore(): Promise<WholesaleAccount[]> {
-  if (!auth.currentUser) return [];
+  if (!(await canCurrentUserAdministerFirestore())) return [];
   try {
     const snap = await getDocs(collection(db, 'wholesalers'));
     return snap.docs.map((d) => {
@@ -1707,8 +1769,13 @@ export async function saveWholesaleQuoteToFirestore(quote: WholesaleQuoteRequest
       status: quote.status || 'pending',
       submittedAt: String(quote.createdAt || new Date().toISOString()).slice(0, 64)
     });
-    if (!auth.currentUser) {
-      await setDoc(ref, { ...payload, status: 'pending', createdAt: serverTimestamp() });
+    if (!(await canCurrentUserAdministerFirestore())) {
+      try {
+        await setDoc(ref, { ...payload, status: 'pending', createdAt: serverTimestamp() });
+      } catch (guestErr) {
+        if (isIgnorableGuestFirestoreError(guestErr)) return;
+        throw guestErr;
+      }
       return;
     }
     const existingSnap = await getDoc(ref);
@@ -1723,7 +1790,7 @@ export async function saveWholesaleQuoteToFirestore(quote: WholesaleQuoteRequest
 }
 
 export async function deleteResellerFromFirestore(resellerId: string): Promise<void> {
-  if (!auth.currentUser) return;
+  if (!(await canCurrentUserAdministerFirestore())) return;
   const cleanId = sanitizeFirestoreId(resellerId, 'res');
   try {
     await deleteDoc(doc(db, 'resellers', cleanId));
@@ -1733,7 +1800,7 @@ export async function deleteResellerFromFirestore(resellerId: string): Promise<v
 }
 
 export async function deleteResellerPayoutFromFirestore(payoutId: string): Promise<void> {
-  if (!auth.currentUser) return;
+  if (!(await canCurrentUserAdministerFirestore())) return;
   const cleanId = sanitizeFirestoreId(payoutId, 'pay');
   try {
     await deleteDoc(doc(db, 'reseller_payouts', cleanId));
@@ -1743,7 +1810,7 @@ export async function deleteResellerPayoutFromFirestore(payoutId: string): Promi
 }
 
 export async function deleteWholesalerFromFirestore(wholesalerId: string): Promise<void> {
-  if (!auth.currentUser) return;
+  if (!(await canCurrentUserAdministerFirestore())) return;
   const cleanId = sanitizeFirestoreId(wholesalerId, 'whs');
   try {
     await deleteDoc(doc(db, 'wholesalers', cleanId));
@@ -1753,7 +1820,7 @@ export async function deleteWholesalerFromFirestore(wholesalerId: string): Promi
 }
 
 export async function deleteWholesaleQuoteFromFirestore(quoteId: string): Promise<void> {
-  if (!auth.currentUser) return;
+  if (!(await canCurrentUserAdministerFirestore())) return;
   const cleanId = sanitizeFirestoreId(quoteId, 'qt');
   try {
     await deleteDoc(doc(db, 'wholesale_quotes', cleanId));
@@ -1764,7 +1831,7 @@ export async function deleteWholesaleQuoteFromFirestore(quoteId: string): Promis
 
 // ======================= AI REVIEW QUEUE =======================
 export async function saveAIReviewTaskToFirestore(task: AIReviewTask) {
-  if (!auth.currentUser) return;
+  if (!(await canCurrentUserAdministerFirestore())) return;
   const cleanId = sanitizeFirestoreId(task.id, 'aiq');
   const path = `ai_review_queue/${cleanId}`;
   try {
@@ -1795,7 +1862,7 @@ export async function saveAIReviewTaskToFirestore(task: AIReviewTask) {
 }
 
 export async function deleteAIReviewTaskFromFirestore(taskId: string) {
-  if (!auth.currentUser) return;
+  if (!(await canCurrentUserAdministerFirestore())) return;
   const cleanId = sanitizeFirestoreId(taskId, 'aiq');
   try {
     await deleteDoc(doc(db, 'ai_review_queue', cleanId));
@@ -1805,7 +1872,7 @@ export async function deleteAIReviewTaskFromFirestore(taskId: string) {
 }
 
 export async function fetchAIReviewQueueFromFirestore(): Promise<AIReviewTask[]> {
-  if (!auth.currentUser) return [];
+  if (!(await canCurrentUserAdministerFirestore())) return [];
   try {
     const snap = await getDocs(collection(db, 'ai_review_queue'));
     return snap.docs.map((d) => d.data() as AIReviewTask);
@@ -1817,7 +1884,7 @@ export async function fetchAIReviewQueueFromFirestore(): Promise<AIReviewTask[]>
 
 // ======================= BLOG POSTS =======================
 export async function saveBlogPostToFirestore(post: BlogPost): Promise<void> {
-  if (!auth.currentUser) return;
+  if (!(await canCurrentUserAdministerFirestore())) return;
   const cleanId = sanitizeFirestoreId(post.id, 'blog');
   const path = `blog_posts/${cleanId}`;
   try {
@@ -1855,7 +1922,7 @@ export async function saveBlogPostToFirestore(post: BlogPost): Promise<void> {
 }
 
 export async function deleteBlogPostFromFirestore(blogId: string): Promise<void> {
-  if (!auth.currentUser) return;
+  if (!(await canCurrentUserAdministerFirestore())) return;
   const cleanId = sanitizeFirestoreId(blogId, 'blog');
   try {
     await deleteDoc(doc(db, 'blog_posts', cleanId));
@@ -1875,7 +1942,8 @@ export async function fetchBlogPostsFromFirestore(publishedOnly = true): Promise
   }
   try {
     const col = collection(db, 'blog_posts');
-    const q = publishedOnly && !auth.currentUser ? query(col, where('isPublished', '==', true)) : col;
+    const isAdmin = !publishedOnly ? await canCurrentUserAdministerFirestore() : false;
+    const q = isAdmin ? col : query(col, where('isPublished', '==', true));
     const snap = await getDocs(q);
     firestoreLastOfflineAt = 0;
     return snap.docs.map((d) => ({ ...d.data(), id: d.id } as BlogPost));
@@ -1911,8 +1979,13 @@ export async function saveResellerTopUpToFirestore(topUp: ResellerTopUpRequest):
       submittedAt: String(topUp.createdAt || new Date().toISOString()).slice(0, 64),
       ...(topUp.processedAt ? { processedAt: String(topUp.processedAt).slice(0, 64) } : {})
     });
-    if (!auth.currentUser) {
-      await setDoc(ref, { ...base, status: 'pending', createdAt: serverTimestamp() });
+    if (!(await canCurrentUserAdministerFirestore())) {
+      try {
+        await setDoc(ref, { ...base, status: 'pending', createdAt: serverTimestamp() });
+      } catch (guestErr) {
+        if (isIgnorableGuestFirestoreError(guestErr)) return;
+        throw guestErr;
+      }
       return;
     }
     const existingSnap = await getDoc(ref);
@@ -1950,8 +2023,13 @@ export async function saveAffiliateToFirestore(affiliate: AffiliateAccount): Pro
       totalEarnings: safeNum(affiliate.totalEarnings, 0),
       status: affiliate.status === 'approved' || affiliate.status === 'suspended' ? affiliate.status : 'pending'
     });
-    if (!auth.currentUser) {
-      await setDoc(ref, { ...payload, status: 'pending', createdAt: serverTimestamp() });
+    if (!(await canCurrentUserAdministerFirestore())) {
+      try {
+        await setDoc(ref, { ...payload, status: 'pending', createdAt: serverTimestamp() });
+      } catch (guestErr) {
+        if (isIgnorableGuestFirestoreError(guestErr)) return;
+        throw guestErr;
+      }
       return;
     }
     const existingSnap = await getDoc(ref);
@@ -1966,7 +2044,7 @@ export async function saveAffiliateToFirestore(affiliate: AffiliateAccount): Pro
 }
 
 export async function deleteAffiliateFromFirestore(affiliateId: string): Promise<void> {
-  if (!auth.currentUser) return;
+  if (!(await canCurrentUserAdministerFirestore())) return;
   const cleanId = sanitizeFirestoreId(affiliateId, 'aff');
   try {
     await deleteDoc(doc(db, 'affiliates', cleanId));
@@ -1992,8 +2070,13 @@ export async function saveAffiliateConversionToFirestore(conv: AffiliateConversi
       status: conv.status === 'credited' || conv.status === 'cancelled' ? conv.status : 'pending',
       submittedAt: String(conv.createdAt || new Date().toISOString()).slice(0, 64)
     });
-    if (!auth.currentUser) {
-      await setDoc(ref, { ...payload, status: 'pending', createdAt: serverTimestamp() });
+    if (!(await canCurrentUserAdministerFirestore())) {
+      try {
+        await setDoc(ref, { ...payload, status: 'pending', createdAt: serverTimestamp() });
+      } catch (guestErr) {
+        if (isIgnorableGuestFirestoreError(guestErr)) return;
+        throw guestErr;
+      }
       return;
     }
     const existingSnap = await getDoc(ref);
@@ -2026,8 +2109,13 @@ export async function saveAffiliatePayoutToFirestore(payout: AffiliatePayoutRequ
       submittedAt: String(payout.createdAt || new Date().toISOString()).slice(0, 64),
       ...(payout.processedAt ? { processedAt: String(payout.processedAt).slice(0, 64) } : {})
     });
-    if (!auth.currentUser) {
-      await setDoc(ref, { ...payload, status: 'pending', createdAt: serverTimestamp() });
+    if (!(await canCurrentUserAdministerFirestore())) {
+      try {
+        await setDoc(ref, { ...payload, status: 'pending', createdAt: serverTimestamp() });
+      } catch (guestErr) {
+        if (isIgnorableGuestFirestoreError(guestErr)) return;
+        throw guestErr;
+      }
       return;
     }
     const existingSnap = await getDoc(ref);
@@ -2091,7 +2179,7 @@ export async function syncAllAdminDataToFirestore(
   };
   const errors: string[] = [];
 
-  if (!auth.currentUser) {
+  if (!(await canCurrentUserAdministerFirestore())) {
     return { ok: false, counts, errors: ['Not signed in with Firebase Admin Google account.'] };
   }
 

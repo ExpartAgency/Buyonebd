@@ -856,13 +856,16 @@ export const CustomerDashboardModal: React.FC = () => {
                       method: activeMethodKey,
                       amount: amt,
                       senderNumber: topUpSender.trim(),
-                      trxId: topUpTrxId.trim()
+                      trxId: topUpTrxId.trim().toUpperCase()
                     });
                     if (res.success) {
                       setTopUpTrxId('');
                       setTopUpError('');
                     } else {
-                      setTopUpError(t('রিকোয়েস্ট পাঠানো যায়নি। TrxID আগে ব্যবহৃত হয়েছে কিনা দেখুন।', 'Request could not be submitted. Verify your TrxID is unique and try again.'));
+                      setTopUpError(
+                        res.error ||
+                          t('রিকোয়েস্ট পাঠানো যায়নি। TrxID ও প্রেরক নম্বর যাচাই করে আবার চেষ্টা করুন।', 'Request could not be submitted. Verify your TrxID and sender number and try again.')
+                      );
                     }
                   } finally {
                     setIsSubmittingTopUp(false);

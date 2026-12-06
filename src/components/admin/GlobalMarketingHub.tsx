@@ -442,7 +442,7 @@ export const GlobalMarketingHub: React.FC = () => {
     try {
       const res = await fetch('/api/ai/marketing/campaign', {
         method: 'POST',
-        headers: getAdminAuthHeaders(),
+        headers: getAdminAuthHeaders({ 'Content-Type': 'application/json' }),
         body: JSON.stringify({
           goal: rfmGoal,
           orders,
@@ -523,7 +523,7 @@ export const GlobalMarketingHub: React.FC = () => {
       const prodUrl = getProductCanonicalUrl(freeProduct);
       const res = await fetch('/api/ai/free-social-blitz', {
         method: 'POST',
-        headers: getAdminAuthHeaders(),
+        headers: getAdminAuthHeaders({ 'Content-Type': 'application/json' }),
         body: JSON.stringify({
           product: freeProduct,
           storeName: settings.storeName || 'BuyOne BD',
@@ -625,7 +625,7 @@ export const GlobalMarketingHub: React.FC = () => {
           : Math.max(1, Number((prod.price / rateFromBdtPerUnit).toFixed(2)));
       const res = await fetch('/api/ai/marketing', {
         method: 'POST',
-        headers: getAdminAuthHeaders(),
+        headers: getAdminAuthHeaders({ 'Content-Type': 'application/json' }),
         body: JSON.stringify({
           mode: adFormat === 'tiktok' ? 'reel_script' : adFormat,
           productTitle: prod.title,
@@ -691,7 +691,7 @@ export const GlobalMarketingHub: React.FC = () => {
       const prodUrl = getProductCanonicalUrl(freeProduct);
       const res = await fetch('/api/ai/free-channel-pack', {
         method: 'POST',
-        headers: getAdminAuthHeaders(),
+        headers: getAdminAuthHeaders({ 'Content-Type': 'application/json' }),
         body: JSON.stringify({
           product: {
             title: freeProduct.title,
@@ -725,7 +725,7 @@ export const GlobalMarketingHub: React.FC = () => {
     try {
       const res = await fetch('/api/ai/bd-free-channels-autopost', {
         method: 'POST',
-        headers: getAdminAuthHeaders(),
+        headers: getAdminAuthHeaders({ 'Content-Type': 'application/json' }),
         body: JSON.stringify({
           productId: freeProduct.id,
           dispatchImmediately: true,

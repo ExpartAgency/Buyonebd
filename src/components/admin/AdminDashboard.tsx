@@ -666,7 +666,7 @@ export const AdminDashboard: React.FC = () => {
     try {
       const res = await fetch('/api/ai/admin-insights', {
         method: 'POST',
-        headers: getAdminAuthHeaders(),
+        headers: getAdminAuthHeaders({ 'Content-Type': 'application/json' }),
         body: JSON.stringify({ lang: adminLang })
       });
       const data = await parseJsonSafe(res);
@@ -7486,7 +7486,7 @@ export const AdminDashboard: React.FC = () => {
                         try {
                           const res = await fetch('/api/steadfast/balance', {
                             method: 'POST',
-                            headers: getAdminAuthHeaders(),
+                            headers: getAdminAuthHeaders({ 'Content-Type': 'application/json' }),
                             body: JSON.stringify({
                               apiKey: settings.courierSettings?.steadfast?.apiKey || '',
                               secretKey: settings.courierSettings?.steadfast?.secretKey || '',
@@ -8844,7 +8844,7 @@ export const AdminDashboard: React.FC = () => {
                         try {
                           const res = await fetch('/api/tracking/pixel', {
                             method: 'POST',
-                            headers: getAdminAuthHeaders(),
+                            headers: getAdminAuthHeaders({ 'Content-Type': 'application/json' }),
                             body: JSON.stringify({
                               eventName: 'PageView',
                               eventId: `test_${Date.now()}`,
@@ -9817,7 +9817,7 @@ export const AdminDashboard: React.FC = () => {
                         try {
                           const res = await fetch('/api/email/send', {
                             method: 'POST',
-                            headers: getAdminAuthHeaders(),
+                            headers: getAdminAuthHeaders({ 'Content-Type': 'application/json' }),
                             body: JSON.stringify({
                               smtp: settings.smtpSettings,
                               to: recipients,
@@ -15043,7 +15043,7 @@ export const AdminDashboard: React.FC = () => {
                       try {
                         const res = await fetch('/api/email/test', {
                           method: 'POST',
-                          headers: getAdminAuthHeaders(),
+                          headers: getAdminAuthHeaders({ 'Content-Type': 'application/json' }),
                           body: JSON.stringify({
                             smtp: settings.smtpSettings,
                             testTo: smtpTestEmail.trim() || settings.supportEmail || undefined
@@ -15981,7 +15981,7 @@ echo json_encode(['success' => false, 'error' => 'Unknown action']);
                       };
                       let resp = await fetch(`/api/database/hostinger/${endpoint}`, {
                         method: 'POST',
-                        headers: getAdminAuthHeaders(),
+                        headers: getAdminAuthHeaders({ 'Content-Type': 'application/json' }),
                         body: JSON.stringify(bodyPayload)
                       });
                       let data = await parseJsonSafe(resp);
@@ -16748,7 +16748,7 @@ echo json_encode(['success' => false, 'error' => 'Unknown action']);
                             updateSec({ blockedIps: nextIps });
                             await fetch('/api/security/block-ip', {
                               method: 'POST',
-                              headers: getAdminAuthHeaders(),
+                              headers: getAdminAuthHeaders({ 'Content-Type': 'application/json' }),
                               body: JSON.stringify({ ip, action: 'block' })
                             }).catch(() => {});
                             addSecurityLog('IP Blocked', `Blocked IP ${ip}`, 'blocked');
@@ -16773,7 +16773,7 @@ echo json_encode(['success' => false, 'error' => 'Unknown action']);
                                 updateSec({ blockedIps: (sec.blockedIps || []).filter((x) => x !== ip) });
                                 await fetch('/api/security/block-ip', {
                                   method: 'POST',
-                                  headers: getAdminAuthHeaders(),
+                                  headers: getAdminAuthHeaders({ 'Content-Type': 'application/json' }),
                                   body: JSON.stringify({ ip, action: 'unblock' })
                                 }).catch(() => {});
                               }}
@@ -18415,7 +18415,7 @@ echo json_encode(['success' => false, 'error' => 'Unknown action']);
                   try {
                     const res = await fetch('/api/ai/product-description', {
                       method: 'POST',
-                      headers: getAdminAuthHeaders(),
+                      headers: getAdminAuthHeaders({ 'Content-Type': 'application/json' }),
                       body: JSON.stringify({
                         title: productForm.title,
                         titleBn: productForm.titleBn,

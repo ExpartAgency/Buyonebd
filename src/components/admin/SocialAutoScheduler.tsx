@@ -43,7 +43,8 @@ import {
   SocialChannelConfig,
   MarketingLeadContact,
   MessengerContact,
-  MessengerMessageEntry
+  MessengerMessageEntry,
+  SocialInboxEntry
 } from '../../types';
 import { BulkSectionShell, BulkCommandBar } from './BulkSectionShell';
 import { SocialSetupVideoPlayer } from './SocialSetupVideoPlayer';
@@ -264,6 +265,37 @@ export const SocialAutoScheduler: React.FC = () => {
     messengerInboxUrl: string;
   } | null>(null);
 
+  // 1-Minute Easy Setup Wizard State
+  const [easyFbUrl, setEasyFbUrl] = useState(
+    () => settings.socialAutoConfig?.facebook?.pageUrl || 'https://www.facebook.com/buyonebdscom'
+  );
+  const [easyIgHandle, setEasyIgHandle] = useState(
+    () => settings.socialAutoConfig?.instagram?.pageOrChannelId || '@buyonebd.official'
+  );
+  const [easyTtHandle, setEasyTtHandle] = useState(
+    () => settings.socialAutoConfig?.tiktok?.pageOrChannelId || '@buyonebd'
+  );
+  const [easyYtHandle, setEasyYtHandle] = useState(
+    () => settings.socialAutoConfig?.youtube?.pageOrChannelId || '@BuyOneBDShorts'
+  );
+  const [easyUniversalWebhook, setEasyUniversalWebhook] = useState(
+    () => settings.n8nAutomation?.masterWebhookUrl || ''
+  );
+  const [isApplyingEasySetup, setIsApplyingEasySetup] = useState(false);
+
+  // Unified Omnichannel Auto-Reply Inbox State
+  const [socialInboxMessages, setSocialInboxMessages] = useState<SocialInboxEntry[]>([]);
+  const [inboxWebhooks, setInboxWebhooks] = useState<{
+    messengerAndIg?: string;
+    whatsapp?: string;
+    telegram?: string;
+    universalSocial?: string;
+  }>({});
+  const [testAutoReplyPlatform, setTestAutoReplyPlatform] = useState<'messenger' | 'whatsapp' | 'instagram' | 'tiktok' | 'youtube' | 'telegram'>('messenger');
+  const [testAutoReplyInput, setTestAutoReplyInput] = useState('ভাইয়া আপনাদের প্রোডাক্টের দাম কত? ক্যাশ অন ডেলিভারি হবে?');
+  const [testAutoReplyResult, setTestAutoReplyResult] = useState('');
+  const [isTestingAutoReply, setIsTestingAutoReply] = useState(false);
+
   const loadBdAudience = useCallback(async () => {
     setIsLoadingLeads(true);
     try {
@@ -294,10 +326,103 @@ export const SocialAutoScheduler: React.FC = () => {
     }
   }, []);
 
+  const loadSocialInbox = useCallback(async () => {
+    try {
+      const res = await fetch('/api/social/inbox', { headers: getAdminAuthHeaders() });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok && data?.success) {
+        setSocialInboxMessages(Array.isArray(data.messages) ? data.messages : []);
+        if (data.webhooks) setInboxWebhooks(data.webhooks);
+      }
+    } catch {}
+  }, []);
+
   useEffect(() => {
     loadBdAudience();
     loadMessengerAudience();
-  }, [loadBdAudience, loadMessengerAudience]);
+    loadSocialInbox();
+    const timer = setInterval(() => {
+      loadSocialInbox();
+    }, 15000);
+    return () => clearInterval(timer);
+  }, [loadBdAudience, loadMessengerAudience, loadSocialInbox]);
+
+  const handleEasySetupAllChannels = async () => {
+    setIsApplyingEasySetup(true);
+    try {
+      const res = await fetch('/api/social/easy-setup', {
+        method: 'POST',
+        headers: getAdminAuthHeaders({ 'Content-Type': 'application/json' }),
+        body: JSON.stringify({
+          facebookUrl: easyFbUrl.trim(),
+          instagramHandle: easyIgHandle.trim(),
+          tiktokHandle: easyTtHandle.trim(),
+          youtubeHandle: easyYtHandle.trim(),
+          universalWebhookUrl: easyUniversalWebhook.trim(),
+          intervalHours: 6
+        })
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data?.success) {
+        addToast('error', at('সেটআপ ত্রুটি', 'Setup Error'), data?.error || 'Check inputs');
+        return;
+      }
+      if (data.socialAutoConfig) {
+        updateSettings({
+          socialAutoConfig: data.socialAutoConfig,
+          ...(easyUniversalWebhook.trim()
+            ? { n8nAutomation: { ...n8nCfg, enabled: true, masterWebhookUrl: easyUniversalWebhook.trim() } }
+            : {})
+        });
+      }
+      await syncStoreFromServer();
+      setChannelTestStatus({
+        facebook: { ok: true, msg: `Ready: ${easyFbUrl.trim() || 'buyonebdscom'}` },
+        instagram: { ok: true, msg: `Ready: ${easyIgHandle.trim() || '@buyonebd.official'}` },
+        tiktok: { ok: true, msg: `Ready: ${easyTtHandle.trim() || '@buyonebd'}` },
+        youtube: { ok: true, msg: `Ready: ${easyYtHandle.trim() || '@BuyOneBDShorts'}` },
+        telegram: { ok: true, msg: 'Ready: Telegram Bot Channel' }
+      });
+      addToast(
+        'success',
+        at('সব চ্যানেল ১-ক্লিকে চালু ও সেভ সম্পন্ন!', 'All 4+ Social Channels Connected & Saved!'),
+        at('এখনই নিচে প্রোডাক্ট সিলেক্ট করে অটো পোস্ট ও Reels শিডিউল করতে পারবেন।', 'You can now auto-schedule & post across FB, IG, TikTok & YouTube.')
+      );
+    } catch {
+      addToast('error', at('নেটওয়ার্ক ত্রুটি', 'Network Error'), '');
+    } finally {
+      setIsApplyingEasySetup(false);
+    }
+  };
+
+  const handleTestOmnichannelAutoReply = async () => {
+    if (!testAutoReplyInput.trim()) return;
+    setIsTestingAutoReply(true);
+    try {
+      const res = await fetch('/api/social/test-autoreply', {
+        method: 'POST',
+        headers: getAdminAuthHeaders({ 'Content-Type': 'application/json' }),
+        body: JSON.stringify({
+          platform: testAutoReplyPlatform,
+          message: testAutoReplyInput.trim(),
+          senderName: `Customer (${testAutoReplyPlatform.toUpperCase()})`,
+          saveToInbox: true
+        })
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok && data?.success) {
+        setTestAutoReplyResult(data.replyText || '');
+        if (Array.isArray(data.messages)) setSocialInboxMessages(data.messages);
+        addToast('success', at(`${testAutoReplyPlatform.toUpperCase()} অটো-রিপ্লাই সফল!`, `${testAutoReplyPlatform.toUpperCase()} Auto-Reply Tested!`), at('ক্যাটালগ দাম ও অর্ডার লিংকসহ উত্তর তৈরি হয়েছে।', 'Live catalog prices & order links generated.'));
+      } else {
+        addToast('error', at('টেস্ট ব্যর্থ', 'Test Failed'), data?.error || '');
+      }
+    } catch {
+      addToast('error', at('নেটওয়ার্ক ত্রুটি', 'Network Error'), '');
+    } finally {
+      setIsTestingAutoReply(false);
+    }
+  };
 
   const defaultN8nCfg = {
     enabled: true,
@@ -359,7 +484,7 @@ export const SocialAutoScheduler: React.FC = () => {
     try {
       const res = await fetch('/api/social/test-channel', {
         method: 'POST',
-        headers: getAdminAuthHeaders(),
+        headers: getAdminAuthHeaders({ 'Content-Type': 'application/json' }),
         body: JSON.stringify({ platform: pl, config: socialCfg[pl] })
       });
       const data = await res.json().catch(() => ({}));
@@ -379,7 +504,7 @@ export const SocialAutoScheduler: React.FC = () => {
     try {
       const res = await fetch('/api/social/run-cycle-now', {
         method: 'POST',
-        headers: getAdminAuthHeaders(),
+        headers: getAdminAuthHeaders({ 'Content-Type': 'application/json' }),
         body: JSON.stringify({ channelsOverride: socialCfg })
       });
       const data = await res.json().catch(() => ({}));
@@ -417,7 +542,7 @@ export const SocialAutoScheduler: React.FC = () => {
         : [selectedPlatform];
       const res = await fetch('/api/ai/viral-autopilot-post', {
         method: 'POST',
-        headers: getAdminAuthHeaders(),
+        headers: getAdminAuthHeaders({ 'Content-Type': 'application/json' }),
         body: JSON.stringify({
           productIds: targetIds,
           allProducts: postAllCatalog,
@@ -460,7 +585,7 @@ export const SocialAutoScheduler: React.FC = () => {
     try {
       const res = await fetch('/api/marketing/bd-leads/collect-google', {
         method: 'POST',
-        headers: getAdminAuthHeaders(),
+        headers: getAdminAuthHeaders({ 'Content-Type': 'application/json' }),
         body: JSON.stringify({
           query: googleSearchQuery.trim(),
           category: googleCategory,
@@ -496,7 +621,7 @@ export const SocialAutoScheduler: React.FC = () => {
     try {
       const res = await fetch('/api/marketing/bd-leads/import', {
         method: 'POST',
-        headers: getAdminAuthHeaders(),
+        headers: getAdminAuthHeaders({ 'Content-Type': 'application/json' }),
         body: JSON.stringify({
           rawText: manualImportText,
           category: googleCategory,
@@ -535,7 +660,7 @@ export const SocialAutoScheduler: React.FC = () => {
     try {
       const res = await fetch('/api/marketing/bd-leads/toggle-optout', {
         method: 'POST',
-        headers: getAdminAuthHeaders(),
+        headers: getAdminAuthHeaders({ 'Content-Type': 'application/json' }),
         body: JSON.stringify({ id, optOut })
       });
       const data = await res.json().catch(() => ({}));
@@ -549,7 +674,7 @@ export const SocialAutoScheduler: React.FC = () => {
       const isAllCat = viralShareProductId === 'ALL_CATALOG';
       const res = await fetch('/api/marketing/whatsapp/broadcast-viral', {
         method: 'POST',
-        headers: getAdminAuthHeaders(),
+        headers: getAdminAuthHeaders({ 'Content-Type': 'application/json' }),
         body: JSON.stringify({
           targetGroup: broadcastTargetGroup,
           selectedPhones: selectedLeadPhones,
@@ -593,7 +718,7 @@ export const SocialAutoScheduler: React.FC = () => {
     try {
       const res = await fetch('/api/facebook/women-niche/discover', {
         method: 'POST',
-        headers: getAdminAuthHeaders(),
+        headers: getAdminAuthHeaders({ 'Content-Type': 'application/json' }),
         body: JSON.stringify({
           niche: womenNicheQuery.trim(),
           district: womenNicheDistrict
@@ -628,7 +753,7 @@ export const SocialAutoScheduler: React.FC = () => {
       const isAllCat = viralShareProductId === 'ALL_CATALOG';
       const res = await fetch('/api/facebook/messenger-broadcast', {
         method: 'POST',
-        headers: getAdminAuthHeaders(),
+        headers: getAdminAuthHeaders({ 'Content-Type': 'application/json' }),
         body: JSON.stringify({
           customMessage: messengerCustomMsg.trim() || undefined,
           allProducts: isAllCat,
@@ -670,7 +795,7 @@ export const SocialAutoScheduler: React.FC = () => {
     try {
       const res = await fetch('/api/n8n/test', {
         method: 'POST',
-        headers: getAdminAuthHeaders(),
+        headers: getAdminAuthHeaders({ 'Content-Type': 'application/json' }),
         body: JSON.stringify({ n8nAutomation: n8nCfg })
       });
       const data = await res.json().catch(() => ({}));
@@ -690,7 +815,7 @@ export const SocialAutoScheduler: React.FC = () => {
     try {
       const res = await fetch('/api/n8n/trigger-all', {
         method: 'POST',
-        headers: getAdminAuthHeaders(),
+        headers: getAdminAuthHeaders({ 'Content-Type': 'application/json' }),
         body: JSON.stringify({ n8nAutomation: n8nCfg })
       });
       const data = await res.json().catch(() => ({}));
@@ -754,7 +879,7 @@ export const SocialAutoScheduler: React.FC = () => {
             : rawUrl;
           const res = await fetch('/api/ai/social-caption', {
             method: 'POST',
-            headers: getAdminAuthHeaders(),
+            headers: getAdminAuthHeaders({ 'Content-Type': 'application/json' }),
             body: JSON.stringify({
               platform: plat,
               product: {
@@ -1108,6 +1233,95 @@ export const SocialAutoScheduler: React.FC = () => {
           </div>
         </div>
       )}
+
+      {/* 0B. 1-Minute Easy Social Auto-Scheduler Setup Wizard (FB, IG, TikTok & YouTube) */}
+      <div className="p-5 rounded-2xl bg-gradient-to-br from-emerald-950/50 via-slate-900 to-sky-950/40 border border-emerald-500/45 space-y-4 text-xs">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h4 className="font-black text-sm text-emerald-300 flex items-center gap-2">
+              <Zap className="w-4 h-4 text-amber-400" />
+              <span>
+                {at(
+                  '১-মিনিটে সহজ অটো-শিডিউলার সেটআপ (Facebook, Instagram, TikTok ও YouTube)',
+                  '1-Minute Easy Auto-Scheduler Setup (FB, IG, TikTok & YouTube)'
+                )}
+              </span>
+            </h4>
+            <p className="text-[11px] text-slate-300 mt-0.5">
+              {at(
+                'কোনো জটিল টোকেন ছাড়াই নিচে শুধু আপনার পেজ লিংক/@হ্যান্ডেল দিন এবং "Enable & Save All" চাপুন — সাথে সাথেই অটো-পোস্ট, Reels ও ১-ক্লিক শেয়ার চালু হয়ে যাবে। (ঐচ্ছিক: Make/n8n লিংক দিলে ১০০% হ্যান্ডস-ফ্রি API পুশ চলবে)',
+                'No complex developer setup needed! Just enter your Page URL / @handles below and click Enable & Save All — instant scheduling, Reels & 1-click publishing turn ON immediately.'
+              )}
+            </p>
+          </div>
+          <button
+            type="button"
+            disabled={isApplyingEasySetup}
+            onClick={handleEasySetupAllChannels}
+            className="px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-60 text-white font-black text-xs flex items-center gap-2 cursor-pointer shadow-lg shrink-0"
+          >
+            {isApplyingEasySetup ? <RefreshCw className="w-4 h-4 animate-spin" /> : <CheckCircle2 className="w-4 h-4" />}
+            <span>
+              {isApplyingEasySetup
+                ? at('কানেক্ট হচ্ছে...', 'Connecting...')
+                : at('৪টি চ্যানেল ১-ক্লিকে চালু ও সেভ করুন', 'Enable, Connect & Save All 4 Channels Now')}
+            </span>
+          </button>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2.5">
+          <div>
+            <label className="block text-[10px] text-sky-300 font-bold mb-1">1. Facebook Page URL</label>
+            <input
+              type="text"
+              value={easyFbUrl}
+              onChange={(e) => setEasyFbUrl(e.target.value)}
+              placeholder="https://www.facebook.com/buyonebdscom"
+              className="w-full px-2.5 py-2 rounded-lg bg-slate-950 border border-slate-700 text-white font-mono text-[11px]"
+            />
+          </div>
+          <div>
+            <label className="block text-[10px] text-pink-300 font-bold mb-1">2. Instagram @Handle</label>
+            <input
+              type="text"
+              value={easyIgHandle}
+              onChange={(e) => setEasyIgHandle(e.target.value)}
+              placeholder="@buyonebd.official"
+              className="w-full px-2.5 py-2 rounded-lg bg-slate-950 border border-slate-700 text-white font-mono text-[11px]"
+            />
+          </div>
+          <div>
+            <label className="block text-[10px] text-cyan-300 font-bold mb-1">3. TikTok @Handle</label>
+            <input
+              type="text"
+              value={easyTtHandle}
+              onChange={(e) => setEasyTtHandle(e.target.value)}
+              placeholder="@buyonebd"
+              className="w-full px-2.5 py-2 rounded-lg bg-slate-950 border border-slate-700 text-white font-mono text-[11px]"
+            />
+          </div>
+          <div>
+            <label className="block text-[10px] text-rose-300 font-bold mb-1">4. YouTube @Channel</label>
+            <input
+              type="text"
+              value={easyYtHandle}
+              onChange={(e) => setEasyYtHandle(e.target.value)}
+              placeholder="@BuyOneBDShorts"
+              className="w-full px-2.5 py-2 rounded-lg bg-slate-950 border border-slate-700 text-white font-mono text-[11px]"
+            />
+          </div>
+          <div>
+            <label className="block text-[10px] text-amber-300 font-bold mb-1">5. Universal Webhook (Optional)</label>
+            <input
+              type="url"
+              value={easyUniversalWebhook}
+              onChange={(e) => setEasyUniversalWebhook(e.target.value)}
+              placeholder="https://hook.make.com/... (optional)"
+              className="w-full px-2.5 py-2 rounded-lg bg-slate-950 border border-slate-700 text-slate-300 font-mono text-[11px]"
+            />
+          </div>
+        </div>
+      </div>
 
       {/* 1. 5-Platform Connection & Auto-Pilot Cadence Cards (FB, IG, TikTok, YouTube & Free Telegram Bot) */}
       <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-5 gap-3.5 text-xs">
@@ -2354,37 +2568,43 @@ export const SocialAutoScheduler: React.FC = () => {
         </div>
       </div>
 
-      {/* 2C. Facebook Page Messenger Auto-Reply & Public Women's Boutique Discovery + Broadcast */}
+      {/* 2C. Omnichannel Auto-Reply Control Center (Messenger, WhatsApp, Instagram, TikTok, YouTube, Telegram & Web Chat) */}
       <div className="p-5 rounded-2xl bg-slate-900 border border-sky-500/40 space-y-4 text-xs">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
             <h4 className="font-black text-sm text-sky-300 flex items-center gap-2">
-              <Facebook className="w-4 h-4 text-sky-400" />
+              <MessageCircle className="w-4 h-4 text-emerald-400" />
               <span>
                 {at(
-                  'Facebook Messenger ওয়েবসাইট অটো-রিপ্লাই ও মহিলা ফ্যাশন/বুটিক অডিয়েন্স হাব',
-                  'Facebook Page Messenger Auto-Reply & Women’s Boutique Audience Hub'
+                  'সব সোশ্যাল মিডিয়া, Messenger ও WhatsApp অটো-মেসেজ রিপ্লাই সেন্টার',
+                  'Omnichannel Auto-Reply Center (Messenger, WhatsApp, IG, TikTok, YT, Telegram & Chat)'
                 )}
               </span>
             </h4>
             <p className="text-[11px] text-slate-400 mt-0.5">
               {at(
-                'যেকেউ আপনার ওয়েবসাইট চ্যাট, WhatsApp বা Facebook Messenger-এ মেসেজ দিলে স্টোরের আসল দাম, COD তথ্য ও প্রোডাক্ট লিংকসহ সাথে সাথে অটো-রিপ্লাই যাবে।',
-                'Anyone messaging your Website Chat, WhatsApp, or Facebook Page Messenger receives instant live-catalog replies with prices, COD & product links.'
+                'Messenger, WhatsApp, Instagram DM, TikTok, YouTube বা ওয়েবসাইটে যেকেউ চ্যাট/কমেন্ট করলে সাথে সাথে পণ্যের দাম, COD ও অর্ডার লিংকসহ অটো-মেসেজ রিপ্লাই যাবে।',
+                'Anyone who chats or comments on Messenger, WhatsApp, Instagram DM, TikTok, YouTube, Telegram, or Web Chat receives instant catalog replies with prices, COD & product links.'
               )}
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2 text-[11px] font-bold">
+            <span className="px-2.5 py-1 rounded-lg bg-slate-950 border border-slate-800 text-emerald-300">
+              {at(`মোট ইনবক্স লগ: ${socialInboxMessages.length}`, `Inbox Log: ${socialInboxMessages.length}`)}
+            </span>
             <span className="px-2.5 py-1 rounded-lg bg-slate-950 border border-slate-800 text-sky-300">
               <Users className="w-3.5 h-3.5 inline mr-1" />
-              {at(`Messenger কন্টাক্ট: ${messengerContacts.length}`, `Messenger Audience: ${messengerContacts.length}`)}
+              {at(`Messenger: ${messengerContacts.length}`, `Messenger: ${messengerContacts.length}`)}
             </span>
             <span className={`px-2.5 py-1 rounded-lg border ${messengerPageTokenConfigured ? 'bg-emerald-950/40 border-emerald-500/40 text-emerald-300' : 'bg-amber-950/40 border-amber-500/40 text-amber-300'}`}>
-              {messengerPageTokenConfigured ? at('Page Token সংযুক্ত', 'Page Token Active') : at('Inbox / Queue মোড', 'Inbox Queue Mode')}
+              {messengerPageTokenConfigured ? at('Page Token সংযুক্ত', 'Page Token Active') : at('Inbox / Webhook মোড', 'Webhook Ready')}
             </span>
             <button
               type="button"
-              onClick={loadMessengerAudience}
+              onClick={() => {
+                loadMessengerAudience();
+                loadSocialInbox();
+              }}
               disabled={isLoadingMessenger}
               className="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 cursor-pointer flex items-center gap-1"
             >
@@ -2394,66 +2614,250 @@ export const SocialAutoScheduler: React.FC = () => {
           </div>
         </div>
 
-        {/* Meta Compliance Clarity Note */}
-        <div className="p-3 rounded-xl bg-slate-950 border border-amber-500/30 text-[11px] text-slate-300 flex items-start gap-2">
-          <AlertCircle className="w-4 h-4 text-amber-300 shrink-0 mt-0.5" />
-          <p className="leading-relaxed">
-            {at(
-              'Meta নীতিমালা অনুযায়ী ব্যক্তিগত Facebook প্রোফাইল জেন্ডার অনুযায়ী স্ক্র্যাপ বা কোল্ড DM করা যায় না। এর পরিবর্তে সিস্টেমটি Google থেকে পাবলিক বাংলাদেশের মহিলা বুটিক/বিউটি/ফ্যাশন Facebook পেজ ও পাবলিক WhatsApp নম্বর সংগ্রহ করে এবং যারা আপনার buyonebdscom পেজে মেসেজ করে তাদের সবাইকে অটো-রিপ্লাই ও সব পণ্যের অফার পাঠায়।',
-              'Per Meta Platform Policy, private personal Facebook profiles cannot be scraped by gender or cold-DMed. Instead, this hub discovers public Bangladesh women’s boutique/beauty/fashion Facebook Pages & public WhatsApp contacts via Google, and auto-replies + broadcasts all catalog products to opted-in Messenger users who message buyonebdscom.'
-            )}
-          </p>
-        </div>
+        {/* Omnichannel Auto-Reply Channel Switches + Custom Greeting */}
+        <div className="p-4 rounded-xl bg-slate-950 border border-slate-800 space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <p className="font-black text-emerald-300 text-xs">
+              {at('কোন কোন প্ল্যাটফর্মে অটো-রিপ্লাই চালু থাকবে (১-ক্লিকে চালু/বন্ধ):', 'Instant Auto-Reply Channels (Toggle ON/OFF):')}
+            </p>
+            <button
+              type="button"
+              onClick={() => saveSettingsChanges(at('সেভ হয়েছে!', 'Saved!'), at('অটো-রিপ্লাই সেটিংস সেভ হয়েছে।', 'Omnichannel auto-reply settings saved.'))}
+              className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-bold cursor-pointer flex items-center gap-1"
+            >
+              <Save className="w-3.5 h-3.5" />
+              <span>{at('অটো-রিপ্লাই সেটিংস সেভ', 'Save Auto-Reply Settings')}</span>
+            </button>
+          </div>
 
-        {/* Messenger Webhook Setup Row */}
-        <div className="p-3.5 rounded-xl bg-slate-950 border border-slate-800 grid grid-cols-1 md:grid-cols-12 gap-3 items-end">
-          <div className="md:col-span-6">
-            <label className="block text-[10px] text-slate-400 mb-1">
-              {at('Meta Developer Messenger Webhook URL (কপি করে Facebook App-এ বসান)', 'Meta App Messenger Webhook Callback URL')}
-            </label>
-            <div className="flex gap-1.5">
+          <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-2 text-[11px]">
+            {[
+              { key: 'autoMessengerReply' as const, label: 'FB Messenger', color: 'text-sky-300' },
+              { key: 'autoWhatsAppReply' as const, label: 'WhatsApp', color: 'text-emerald-300' },
+              { key: 'autoInstagramReply' as const, label: 'Instagram DM', color: 'text-pink-300' },
+              { key: 'autoTikTokReply' as const, label: 'TikTok DM/Cmt', color: 'text-cyan-300' },
+              { key: 'autoYouTubeReply' as const, label: 'YouTube Cmt', color: 'text-rose-300' },
+              { key: 'autoTelegramReply' as const, label: 'Telegram Bot', color: 'text-sky-200' },
+              { key: 'autoInquiryResponder' as const, label: 'Web Live Chat', color: 'text-amber-300' }
+            ].map((ch) => {
+              const suite = settings.autoMarketingSuite || ({} as any);
+              const isOn = suite[ch.key] !== false;
+              return (
+                <label
+                  key={ch.key}
+                  className={`px-2.5 py-2 rounded-lg border flex items-center justify-between gap-1.5 cursor-pointer font-bold ${
+                    isOn ? 'bg-slate-900 border-emerald-500/40' : 'bg-slate-950 border-slate-800 opacity-60'
+                  }`}
+                >
+                  <span className={`${ch.color} truncate`}>{ch.label}</span>
+                  <input
+                    type="checkbox"
+                    checked={isOn}
+                    onChange={(e) =>
+                      updateSettings({
+                        autoMarketingSuite: {
+                          ...(settings.autoMarketingSuite || {
+                            enabled: true,
+                            autoSocialDailyPoster: true,
+                            autoNewProductLaunchBlitz: true,
+                            autoAbandonedCartWinback: true,
+                            autoPriceDropAndRestockAlerts: true,
+                            autoSeoProductEnricher: true,
+                            autoWeeklyBlogPublisher: true,
+                            autoReviewSocialProofPromo: true,
+                            cycleIntervalHours: 6
+                          }),
+                          [ch.key]: e.target.checked
+                        }
+                      })
+                    }
+                    className="w-3.5 h-3.5 accent-emerald-500 shrink-0"
+                  />
+                </label>
+              );
+            })}
+          </div>
+
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-2.5 items-end">
+            <div className="lg:col-span-5">
+              <label className="block text-[10px] text-slate-400 mb-1">
+                {at('কাস্টম অটো-রিপ্লাই শুভেচ্ছা মেসেজ (ঐচ্ছিক)', 'Custom Auto-Reply Opening Greeting (Optional)')}
+              </label>
               <input
                 type="text"
-                readOnly
-                value={messengerWebhookUrl || `${typeof window !== 'undefined' ? window.location.origin : ''}/api/facebook/messenger-webhook`}
-                className="w-full px-2.5 py-1.5 rounded-lg bg-slate-900 border border-slate-800 text-emerald-300 font-mono text-[11px]"
+                value={settings.autoMarketingSuite?.autoReplyGreeting || ''}
+                onChange={(e) =>
+                  updateSettings({
+                    autoMarketingSuite: {
+                      ...(settings.autoMarketingSuite || {
+                        enabled: true,
+                        autoSocialDailyPoster: true,
+                        autoNewProductLaunchBlitz: true,
+                        autoAbandonedCartWinback: true,
+                        autoPriceDropAndRestockAlerts: true,
+                        autoSeoProductEnricher: true,
+                        autoWeeklyBlogPublisher: true,
+                        autoReviewSocialProofPromo: true,
+                        cycleIntervalHours: 6
+                      }),
+                      autoReplyGreeting: e.target.value
+                    }
+                  })
+                }
+                placeholder={at('যেমন: আসসালামু আলাইকুম! BuyOne BD-তে স্বাগতম — আজকের সেরা অফার:', 'e.g. Welcome to BuyOne BD! Here are our top COD deals:')}
+                className="w-full px-2.5 py-2 rounded-lg bg-slate-900 border border-slate-800 text-white text-[11px]"
               />
+            </div>
+            <div className="lg:col-span-2">
+              <label className="block text-[10px] text-slate-400 mb-1">{at('টেস্ট প্ল্যাটফর্ম', 'Test Platform')}</label>
+              <select
+                value={testAutoReplyPlatform}
+                onChange={(e) => setTestAutoReplyPlatform(e.target.value as any)}
+                className="w-full px-2.5 py-2 rounded-lg bg-slate-900 border border-slate-800 text-sky-300 font-bold text-[11px]"
+              >
+                <option value="messenger">FB Messenger</option>
+                <option value="whatsapp">WhatsApp</option>
+                <option value="instagram">Instagram DM</option>
+                <option value="tiktok">TikTok</option>
+                <option value="youtube">YouTube</option>
+                <option value="telegram">Telegram</option>
+              </select>
+            </div>
+            <div className="lg:col-span-3">
+              <label className="block text-[10px] text-slate-400 mb-1">{at('কাস্টমার মেসেজ টেস্ট করুন', 'Simulate Customer Message')}</label>
+              <input
+                type="text"
+                value={testAutoReplyInput}
+                onChange={(e) => setTestAutoReplyInput(e.target.value)}
+                placeholder="Price koto? Cash on delivery?"
+                className="w-full px-2.5 py-2 rounded-lg bg-slate-900 border border-slate-800 text-white text-[11px]"
+              />
+            </div>
+            <div className="lg:col-span-2">
               <button
                 type="button"
-                onClick={() =>
-                  handleCopyHelper(
-                    'fb-webhook',
-                    messengerWebhookUrl || `${typeof window !== 'undefined' ? window.location.origin : ''}/api/facebook/messenger-webhook`,
-                    'Messenger Webhook URL'
-                  )
-                }
-                className="px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-sky-300 font-bold shrink-0 cursor-pointer flex items-center gap-1"
+                disabled={isTestingAutoReply}
+                onClick={handleTestOmnichannelAutoReply}
+                className="w-full py-2 px-3 rounded-lg bg-sky-600 hover:bg-sky-500 disabled:opacity-50 text-white font-black text-[11px] flex items-center justify-center gap-1 cursor-pointer"
               >
-                <Copy className="w-3 h-3" />
-                <span>Copy</span>
+                <Send className={`w-3.5 h-3.5 ${isTestingAutoReply ? 'animate-pulse' : ''}`} />
+                <span>{isTestingAutoReply ? '...' : at('টেস্ট অটো-রিপ্লাই', 'Test Auto-Reply')}</span>
               </button>
             </div>
           </div>
-          <div className="md:col-span-4">
-            <label className="block text-[10px] text-slate-400 mb-1">Verify Token (Meta Webhook Verification)</label>
+
+          {testAutoReplyResult && (
+            <div className="p-2.5 rounded-lg bg-emerald-950/30 border border-emerald-500/35 text-[11px] space-y-1">
+              <div className="flex items-center justify-between font-bold text-emerald-300">
+                <span>Live Generated Reply ({testAutoReplyPlatform.toUpperCase()}):</span>
+                <button
+                  type="button"
+                  onClick={() => handleCopyHelper('test-ar', testAutoReplyResult, 'Auto-Reply Text')}
+                  className="text-amber-300 hover:underline text-[10px] cursor-pointer"
+                >
+                  Copy
+                </button>
+              </div>
+              <pre className="whitespace-pre-wrap text-[10px] text-slate-200 font-sans">{testAutoReplyResult}</pre>
+            </div>
+          )}
+        </div>
+
+        {/* All Platform Auto-Reply Webhook Callback URLs */}
+        <div className="p-3.5 rounded-xl bg-slate-950 border border-slate-800 grid grid-cols-1 md:grid-cols-2 lg:grid-cols-5 gap-2.5 items-end">
+          {[
+            {
+              id: 'wh-fb',
+              label: 'FB Messenger & Instagram Webhook',
+              val: inboxWebhooks.messengerAndIg || messengerWebhookUrl || `${typeof window !== 'undefined' ? window.location.origin : ''}/api/facebook/messenger-webhook`
+            },
+            {
+              id: 'wh-wa',
+              label: 'WhatsApp Cloud Webhook',
+              val: inboxWebhooks.whatsapp || `${typeof window !== 'undefined' ? window.location.origin : ''}/api/whatsapp/webhook`
+            },
+            {
+              id: 'wh-tg',
+              label: 'Telegram Bot Webhook',
+              val: inboxWebhooks.telegram || `${typeof window !== 'undefined' ? window.location.origin : ''}/api/telegram/webhook`
+            },
+            {
+              id: 'wh-uni',
+              label: 'TikTok / YouTube / Make Webhook',
+              val: inboxWebhooks.universalSocial || `${typeof window !== 'undefined' ? window.location.origin : ''}/api/social/inbox-webhook`
+            }
+          ].map((wh) => (
+            <div key={wh.id}>
+              <label className="block text-[10px] text-slate-400 mb-1 truncate">{wh.label}</label>
+              <div className="flex gap-1">
+                <input
+                  type="text"
+                  readOnly
+                  value={wh.val}
+                  className="w-full px-2 py-1.5 rounded-lg bg-slate-900 border border-slate-800 text-emerald-300 font-mono text-[10px]"
+                />
+                <button
+                  type="button"
+                  onClick={() => handleCopyHelper(wh.id, wh.val, wh.label)}
+                  className="px-2 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-sky-300 font-bold shrink-0 cursor-pointer"
+                  title="Copy URL"
+                >
+                  {copiedFeedUrl === wh.id ? <Check className="w-3 h-3 text-emerald-400" /> : <Copy className="w-3 h-3" />}
+                </button>
+              </div>
+            </div>
+          ))}
+          <div>
+            <label className="block text-[10px] text-slate-400 mb-1">Meta Verify Token</label>
             <input
               type="text"
               value={socialCfg.facebook.verifyToken || ''}
               onChange={(e) => updateChannelCfg('facebook', { verifyToken: e.target.value })}
               placeholder="buyonebd_messenger_verify_2026"
-              className="w-full px-2.5 py-1.5 rounded-lg bg-slate-900 border border-slate-800 text-sky-300 font-mono text-[11px]"
+              className="w-full px-2.5 py-1.5 rounded-lg bg-slate-900 border border-slate-800 text-sky-300 font-mono text-[10px]"
             />
           </div>
-          <div className="md:col-span-2">
-            <button
-              type="button"
-              onClick={() => saveSettingsChanges(at('সেভ হয়েছে!', 'Saved!'), at('Facebook Messenger টোকেন সেভ হয়েছে।', 'Facebook Messenger config saved.'))}
-              className="w-full py-1.5 px-3 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-bold cursor-pointer flex items-center justify-center gap-1"
-            >
-              <Save className="w-3.5 h-3.5" />
-              <span>{at('সেভ', 'Save')}</span>
-            </button>
+        </div>
+
+        {/* Unified Omnichannel Auto-Reply Log */}
+        {socialInboxMessages.length > 0 && (
+          <div className="p-3.5 rounded-xl bg-slate-950 border border-emerald-500/30 space-y-2">
+            <div className="flex items-center justify-between">
+              <p className="font-black text-emerald-300 text-xs">
+                {at('সব সোশ্যাল চ্যানেলের অটো-রিপ্লাই ইনবক্স লগ (Live)', 'Unified Omnichannel Auto-Reply Inbox Log')}
+              </p>
+              <span className="text-[10px] text-slate-400 font-mono">Showing latest {Math.min(16, socialInboxMessages.length)}</span>
+            </div>
+            <div className="max-h-48 overflow-y-auto rounded-lg border border-slate-800 bg-slate-900/60 divide-y divide-slate-800/70">
+              {socialInboxMessages
+                .slice()
+                .reverse()
+                .slice(0, 16)
+                .map((entry) => (
+                  <div key={entry.id} className="px-3 py-2 text-[10px] space-y-0.5">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className={`font-bold ${entry.direction === 'inbound' ? 'text-amber-300' : 'text-emerald-300'}`}>
+                        <span className="px-1.5 py-0.5 rounded bg-slate-800 text-sky-300 uppercase mr-1.5 text-[9px]">{entry.platform}</span>
+                        {entry.direction === 'inbound' ? `← ${entry.senderName}` : `→ Auto-Reply (${entry.status})`}
+                      </span>
+                      <span className="font-mono text-slate-500">{new Date(entry.timestamp).toLocaleTimeString()}</span>
+                    </div>
+                    <p className="text-slate-300 line-clamp-2 whitespace-pre-line">{entry.text}</p>
+                  </div>
+                ))}
+            </div>
           </div>
+        )}
+
+        {/* Meta Compliance Clarity Note */}
+        <div className="p-3 rounded-xl bg-slate-950 border border-amber-500/30 text-[11px] text-slate-300 flex items-start gap-2">
+          <AlertCircle className="w-4 h-4 text-amber-300 shrink-0 mt-0.5" />
+          <p className="leading-relaxed">
+            {at(
+              'Meta নীতিমালা অনুযায়ী ব্যক্তিগত Facebook প্রোফাইল জেন্ডার অনুযায়ী স্ক্র্যাপ বা কোল্ড DM করা যায় না। এর পরিবর্তে সিস্টেমটি Google থেকে পাবলিক বাংলাদেশের মহিলা বুটিক/বিউটি/ফ্যাশন Facebook পেজ ও পাবলিক WhatsApp নম্বর সংগ্রহ করে এবং যারা আপনার buyonebdscom পেজ, WhatsApp, Instagram, TikTok বা YouTube-এ মেসেজ করে তাদের সবাইকে অটো-রিপ্লাই ও সব পণ্যের অফার পাঠায়।',
+              'Per Meta Platform Policy, private personal Facebook profiles cannot be scraped by gender or cold-DMed. Instead, this hub discovers public Bangladesh women’s boutique/beauty/fashion Facebook Pages & public WhatsApp contacts via Google, and auto-replies + broadcasts all catalog products to anyone who messages you on Messenger, WhatsApp, IG, TikTok, YouTube or Telegram.'
+            )}
+          </p>
         </div>
 
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">

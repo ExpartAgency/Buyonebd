@@ -377,7 +377,7 @@ interface StoreContextType {
     amount: number;
     senderNumber: string;
     trxId: string;
-  }) => Promise<{ success: boolean; status: 'pending' }>;
+  }) => Promise<{ success: boolean; status: 'pending'; error?: string }>;
   approveWalletTopUp: (requestId: string) => Promise<void>;
   rejectWalletTopUp: (requestId: string, note?: string) => Promise<void>;
   hydrateCustomerAccountData: (phoneOverride?: string) => Promise<void>;
@@ -2519,7 +2519,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   isFirebaseAdminConnectedRef.current = isFirebaseAdminConnected;
 
   const syncAllDashboardToFirebase = async (silent = false): Promise<{ ok: boolean; errors: string[] }> => {
-    if (!auth.currentUser) {
+    if (!isFirebaseAdminConnectedRef.current || !auth.currentUser) {
       const msg = t(
         'প্রথমে buyonebd@gmail.com দিয়ে Firebase Admin কানেক্ট করুন।',
         'Please connect Firebase Admin (buyonebd@gmail.com) first.'
@@ -2589,7 +2589,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     try {
       const pubCfg = await fetchStorefrontSettingsFromFirestore();
       let privCfg: Record<string, any> | null = null;
-      if (auth.currentUser) {
+      if (isFirebaseAdminConnectedRef.current && auth.currentUser) {
         privCfg = await fetchAdminPrivateConfigFromFirestore().catch(() => null);
       }
 
@@ -2618,7 +2618,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       if (fsProducts.length > 0) {
         fsProducts.filter((p) => isRemovedTestProduct(p)).forEach((tp) => {
           deletedProductIdsRef.current.add(tp.id);
-          if (auth.currentUser) deleteProductFromFirestore(tp.id).catch(() => {});
+          if (isFirebaseAdminConnectedRef.current && auth.currentUser) deleteProductFromFirestore(tp.id).catch(() => {});
         });
         const cleanFs = fsProducts.filter((p) => !deletedProductIdsRef.current.has(p.id) && !isRemovedTestProduct(p));
         if (cleanFs.length > 0) setProducts(cleanFs);
@@ -2634,7 +2634,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         });
       }
 
-      if (auth.currentUser) {
+      if (isFirebaseAdminConnectedRef.current && auth.currentUser) {
         const [
           fsOrders,
           fsReviews,
@@ -2832,7 +2832,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         }).catch(() => {});
       }
 
-      if (pushToCloud && auth.currentUser) {
+      if (pushToCloud && isFirebaseAdminConnectedRef.current && auth.currentUser) {
         setIsSyncingCloudAll(true);
         try {
           const res = await syncAllAdminDataToFirestore({
@@ -4596,53 +4596,42 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     amount: number;
     senderNumber: string;
     trxId: string;
-  }): Promise<{ success: boolean; status: 'pending' }> => {
+  }): Promise<{ success: boolean; status: 'pending'; error?: string }> => {
     const wCfg = settings.walletSettings;
     if (wCfg && !wCfg.enabled) {
-      addToast('error', t('ওয়ালেট রিচার্জ বন্ধ আছে', 'Top-Up Disabled'), t('অ্যাডমিন প্যানেল থেকে ব্যালেন্স অ্যাড অপশন বন্ধ রয়েছে।', 'Balance top-up is currently disabled by admin.'));
-      return { success: false, status: 'pending' };
+      const msg = t('অ্যাডমিন প্যানেল থেকে ব্যালেন্স অ্যাড অপশন বন্ধ রয়েছে।', 'Balance top-up is currently disabled by admin.');
+      addToast('error', t('ওয়ালেট রিচার্জ বন্ধ আছে', 'Top-Up Disabled'), msg);
+      return { success: false, status: 'pending', error: msg };
     }
     const minAmt = wCfg?.minTopUp ?? 50;
     const maxAmt = wCfg?.maxTopUp ?? 50000;
-    if (payload.amount < minAmt || payload.amount > maxAmt) {
-      addToast(
-        'warning',
-        t('অবৈধ পরিমাণ', 'Invalid Amount'),
-        t(`৳${minAmt} থেকে ৳${maxAmt}-এর মধ্যে পরিমাণ দিন।`, `Enter an amount between ৳${minAmt} and ৳${maxAmt}.`)
-      );
-      return { success: false, status: 'pending' };
+    if (!Number.isFinite(payload.amount) || payload.amount < minAmt || payload.amount > maxAmt) {
+      const msg = t(`৳${minAmt} থেকে ৳${maxAmt}-এর মধ্যে পরিমাণ দিন।`, `Enter an amount between ৳${minAmt} and ৳${maxAmt}.`);
+      addToast('warning', t('অবৈধ পরিমাণ', 'Invalid Amount'), msg);
+      return { success: false, status: 'pending', error: msg };
     }
 
-    const customerPhone = customerProfile.phone || payload.senderNumber.trim();
-    const customerName = customerProfile.name || t('গ্রাহক', 'Customer');
-    try {
-      const res = await fetch('/api/wallet/topup', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          customerPhone,
-          customerName,
-          method: payload.method,
-          amount: payload.amount,
-          senderNumber: payload.senderNumber.trim(),
-          trxId: payload.trxId.trim()
-        })
-      });
-      const json = await safeParseJson<{ success?: boolean; topUp?: WalletTopUpRequest; error?: string }>(res);
-      if (!res.ok || !json?.success || !json.topUp) {
-        addToast(
-          'error',
-          t('রিকোয়েস্ট জমা হয়নি', 'Top-Up Request Rejected'),
-          json?.error || t('দয়া করে সঠিক TrxID ও তথ্য দিয়ে আবার চেষ্টা করুন।', 'Please check your TrxID and sender number.')
-        );
-        return { success: false, status: 'pending' };
-      }
+    const cleanSender = String(payload.senderNumber || '').trim();
+    const cleanTrxId = String(payload.trxId || '').trim().toUpperCase();
+    const customerPhone = (customerProfile.phone || '').trim() || cleanSender;
+    const customerName = (customerProfile.name || '').trim() || t('গ্রাহক', 'Customer');
 
-      const newReq: WalletTopUpRequest = { ...json.topUp, status: 'pending' };
+    if (cleanSender.replace(/[^0-9]/g, '').length < 10) {
+      const msg = t('সঠিক প্রেরক মোবাইল নম্বর লিখুন (যেমন 01XXXXXXXXX)।', 'Enter a valid sender mobile number.');
+      addToast('warning', t('অবৈধ মোবাইল নম্বর', 'Invalid Sender Number'), msg);
+      return { success: false, status: 'pending', error: msg };
+    }
+    if (cleanTrxId.length < 4) {
+      const msg = t('কমপক্ষে ৪ অক্ষরের সঠিক TrxID দিন।', 'Transaction ID (TrxID) must be at least 4 characters.');
+      addToast('warning', t('অবৈধ TrxID', 'Invalid TrxID'), msg);
+      return { success: false, status: 'pending', error: msg };
+    }
+
+    const commitLocalAndFirestore = async (reqObj: WalletTopUpRequest) => {
+      const newReq: WalletTopUpRequest = { ...reqObj, status: 'pending' };
       lastLocalMutationAtRef.current = Date.now();
       setWalletTopUps((prev) => [newReq, ...prev.filter((r) => r.id !== newReq.id)]);
-      saveWalletTopUpToFirestore(newReq).catch(() => {});
-
+      await saveWalletTopUpToFirestore(newReq);
       addToast(
         'info',
         t('ব্যালেন্স রিকোয়েস্ট জমা হয়েছে!', 'Top-Up Request Submitted!'),
@@ -4651,10 +4640,100 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
           `Your ৳${payload.amount} (${newReq.trxId}) request is awaiting manual admin verification.`
         )
       );
-      return { success: true, status: 'pending' };
+      return { success: true, status: 'pending' as const };
+    };
+
+    try {
+      const res = await fetch('/api/wallet/topup', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          customerPhone,
+          customerName,
+          method: payload.method,
+          amount: Math.round(payload.amount),
+          senderNumber: cleanSender,
+          trxId: cleanTrxId
+        })
+      });
+      const json = await safeParseJson<{ success?: boolean; topUp?: WalletTopUpRequest; error?: string }>(res);
+      if (res.ok && json?.success && json.topUp) {
+        try {
+          return await commitLocalAndFirestore(json.topUp);
+        } catch {
+          addToast(
+            'info',
+            t('ব্যালেন্স রিকোয়েস্ট জমা হয়েছে!', 'Top-Up Request Submitted!'),
+            t(
+              `TrxID: ${json.topUp.trxId} যাচাইয়ের পর অনুমোদন করা হবে।`,
+              `Your ৳${payload.amount} (${json.topUp.trxId}) request is awaiting admin approval.`
+            )
+          );
+          return { success: true, status: 'pending' };
+        }
+      }
+
+      // If backend explicitly rejected with structured validation/duplicate JSON error, surface exact error
+      if (json && typeof json.error === 'string' && json.error.trim() && res.status >= 400 && res.status < 500) {
+        addToast('error', t('রিকোয়েস্ট জমা হয়নি', 'Top-Up Request Rejected'), json.error);
+        return { success: false, status: 'pending', error: json.error };
+      }
+
+      // Otherwise (static preview / non-JSON response / transient 5xx): verify uniqueness locally and persist to Firestore directly
+      const dupLocal = walletTopUpsRef.current.find(
+        (w) => w && String(w.trxId || '').trim().toUpperCase() === cleanTrxId && w.status !== 'rejected'
+      );
+      if (dupLocal) {
+        const msg = t('এই ট্রানজেকশন আইডি (TrxID) ইতিমধ্যে জমা দেওয়া হয়েছে।', 'This Transaction ID has already been submitted.');
+        addToast('error', t('রিকোয়েস্ট জমা হয়নি', 'Top-Up Request Rejected'), msg);
+        return { success: false, status: 'pending', error: msg };
+      }
+
+      const fallbackReq: WalletTopUpRequest = {
+        id: `mfs-${Date.now()}-${Math.floor(100 + Math.random() * 899)}`,
+        customerPhone,
+        customerName,
+        method: payload.method,
+        amount: Math.round(payload.amount),
+        senderNumber: cleanSender,
+        trxId: cleanTrxId,
+        status: 'pending',
+        createdAt: new Date().toISOString()
+      };
+      try {
+        return await commitLocalAndFirestore(fallbackReq);
+      } catch {
+        const msg = t('রিকোয়েস্ট পাঠানো যায়নি। দয়া করে আবার চেষ্টা করুন।', 'Could not submit top-up request. Please try again.');
+        addToast('error', t('রিকোয়েস্ট জমা হয়নি', 'Top-Up Request Rejected'), msg);
+        return { success: false, status: 'pending', error: msg };
+      }
     } catch {
-      addToast('error', t('নেটওয়ার্ক ত্রুটি', 'Network Error'), t('সার্ভারের সাথে সংযোগ স্থাপন করা যায়নি।', 'Could not reach server.'));
-      return { success: false, status: 'pending' };
+      const dupLocal = walletTopUpsRef.current.find(
+        (w) => w && String(w.trxId || '').trim().toUpperCase() === cleanTrxId && w.status !== 'rejected'
+      );
+      if (dupLocal) {
+        const msg = t('এই ট্রানজেকশন আইডি (TrxID) ইতিমধ্যে জমা দেওয়া হয়েছে।', 'This Transaction ID has already been submitted.');
+        addToast('error', t('রিকোয়েস্ট জমা হয়নি', 'Top-Up Request Rejected'), msg);
+        return { success: false, status: 'pending', error: msg };
+      }
+      const fallbackReq: WalletTopUpRequest = {
+        id: `mfs-${Date.now()}-${Math.floor(100 + Math.random() * 899)}`,
+        customerPhone,
+        customerName,
+        method: payload.method,
+        amount: Math.round(payload.amount),
+        senderNumber: cleanSender,
+        trxId: cleanTrxId,
+        status: 'pending',
+        createdAt: new Date().toISOString()
+      };
+      try {
+        return await commitLocalAndFirestore(fallbackReq);
+      } catch {
+        const msg = t('সার্ভারের সাথে সংযোগ স্থাপন করা যায়নি।', 'Could not reach server or database.');
+        addToast('error', t('নেটওয়ার্ক ত্রুটি', 'Network Error'), msg);
+        return { success: false, status: 'pending', error: msg };
+      }
     }
   };
 
@@ -6951,7 +7030,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
             .filter((p) => isRemovedTestProduct(p))
             .forEach((tp) => {
               deletedProductIdsRef.current.add(tp.id);
-              if (auth.currentUser) deleteProductFromFirestore(tp.id).catch(() => {});
+              if (isFirebaseAdminConnectedRef.current && auth.currentUser) deleteProductFromFirestore(tp.id).catch(() => {});
             });
           setProducts((prev) => {
             const map = new Map(
@@ -9781,7 +9860,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
           .reduce((acc, i) => acc + i.quantity, 0);
         if (orderedQty > 0) {
           const updatedProd = { ...prod, stock: Math.max(0, prod.stock - orderedQty) };
-          if (auth.currentUser) {
+          if (isFirebaseAdminConnectedRef.current && auth.currentUser) {
             saveProductToFirestore(updatedProd).catch(() => {});
           }
           return updatedProd;

@@ -827,7 +827,7 @@ export const INITIAL_SETTINGS: StoreSettings = {
     openaiApiKey: '',
     claudeApiKey: '',
     selectedProvider: 'gemini',
-    selectedModel: 'gemini-3.8-flash',
+    selectedModel: 'gemini-4-hydrogen',
     autonomousAgentEnabled: true,
     autoRestockAlert: true,
     autoFraudDetection: true
