@@ -53,7 +53,7 @@ import {
   UserNotification,
   UserNotificationCategory
 } from '../types';
-import { speakClearText, stopAllVoicePlayback } from '../utils/voiceAudio';
+import { clearStudioTtsCooldown, speakClearText, stopAllVoicePlayback, unlockVoiceAudio } from '../utils/voiceAudio';
 import { audioEngine } from '../utils/soundEffects';
 import { purgeStaleBrowserCaches, syncWithServerDataVersion } from '../utils/cacheBuster';
 import {
@@ -757,7 +757,7 @@ interface StoreContextType {
   declineAICall: () => void;
   finishAICall: (confirmed: boolean, transcriptLog?: { speaker: 'ai' | 'customer'; text: string; textBn: string; time: string }[]) => void;
   closeCallModal: () => void;
-  playVoiceSample: () => Promise<void>;
+  playVoiceSample: (sampleLang?: 'bn' | 'en') => Promise<'studio' | 'speech' | 'none'>;
   isPlayingVoiceSample: boolean;
 
   // Store Settings & Manual Save Staging (No auto-save or noisy keystroke toasts)
@@ -10894,39 +10894,50 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   };
 
   // Play crystal-clear human neural voice sample using unified RIFF WAV + mobile unlock
-  const playVoiceSample = async () => {
+  const playVoiceSample = async (sampleLang: 'bn' | 'en' = 'bn'): Promise<'studio' | 'speech' | 'none'> => {
     if (isPlayingVoiceSample) {
       stopAllVoicePlayback();
       sampleAudioRef.current = null;
       setIsPlayingVoiceSample(false);
-      return;
+      return 'none';
     }
 
+    unlockVoiceAudio();
+    clearStudioTtsCooldown();
+
+    const defaultBn =
+      'আসসালামু আলাইকুম {customer_name}! বাইওয়ান বিডি থেকে আমি সুহানা বলছি। আশা করি আপনি ভালো আছেন। আপনার অর্ডারটি নিশ্চিত করতে অনুগ্রহ করে এক চাপুন।';
+    const defaultEn = `Assalamu Alaikum! This is ${settings.aiCallSettings.agentName || 'Suhana'} from ${settings.storeName || 'BuyOne BD'}. Hope you are doing great today! Press 1 to confirm your order anytime.`;
+
     const rawScript =
-      settings.aiCallSettings.banglaScript ||
-      'আসসালামু আলাইকুম! বাইওয়ান বিডি থেকে আমি সুমনা বলছি। আপনার অর্ডারটি নিশ্চিত করতে অনুগ্রহ করে এক চাপুন।';
+      sampleLang === 'en'
+        ? defaultEn
+        : settings.aiCallSettings.banglaScript || defaultBn;
 
     const sampleScript = rawScript
-      .replace(/\{customer_name\}/gi, 'তানভীর')
-      .replace(/\{product_name\}/gi, 'স্মার্টওয়াচ ও ইয়ারবাডস')
-      .replace(/\{total_amount\}/gi, '১৯৫০')
-      .replace(/\{customer_address\}/gi, 'মিরপুর ১০, ঢাকা')
-      .replace(/\{store_name\}/gi, settings.storeNameBn || settings.storeName || 'বাইওয়ান বিডি');
+      .replace(/\{customer_name\}/gi, sampleLang === 'en' ? 'Tanvir' : 'তানভীর')
+      .replace(/\{product_name\}/gi, sampleLang === 'en' ? 'Smart Watch & Earbuds' : 'স্মার্টওয়াচ ও ইয়ারবাডস')
+      .replace(/\{total_amount\}/gi, sampleLang === 'en' ? '1950' : '১৯৫০')
+      .replace(/\{customer_address\}/gi, sampleLang === 'en' ? 'Mirpur 10, Dhaka' : 'মিরপুর ১০, ঢাকা')
+      .replace(/\{store_name\}/gi, sampleLang === 'en' ? settings.storeName || 'BuyOne BD' : settings.storeNameBn || settings.storeName || 'বাইওয়ান বিডি');
 
     setIsPlayingVoiceSample(true);
     try {
-      await speakClearText(sampleScript, {
+      const mode = await speakClearText(sampleScript, {
         voice: settings.aiCallSettings.voiceName || 'Kore',
         style: settings.aiCallSettings.humanTone,
         speed: settings.aiCallSettings.voiceSpeed || 0.98,
-        lang: 'bn',
+        lang: sampleLang,
         preferStudioTts: true,
-        fastStartMs: 12000,
+        bypassCooldown: true,
+        fastStartMs: 14000,
         onStart: () => setIsPlayingVoiceSample(true),
         onEnd: () => setIsPlayingVoiceSample(false)
       });
+      return mode;
     } catch {
       setIsPlayingVoiceSample(false);
+      return 'none';
     }
   };
 

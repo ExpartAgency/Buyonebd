@@ -138,7 +138,8 @@ import { AffiliateAdminView } from './AffiliateAdminView';
 import { SocialAutoScheduler } from './SocialAutoScheduler';
 import { AITeamWorkspace } from './AITeamWorkspace';
 import { getAdminAuthHeaders } from '../../utils/adminAuth';
-import { speakClearText, stopAllVoicePlayback, unlockVoiceAudio } from '../../utils/voiceAudio';
+import { clearStudioTtsCooldown, speakClearText, stopAllVoicePlayback, unlockVoiceAudio } from '../../utils/voiceAudio';
+import { audioEngine } from '../../utils/soundEffects';
 import {
   DEFAULT_SHOP_ASSISTANT_AVATAR,
   DEFAULT_PRODUCT_IMAGE,
@@ -1603,7 +1604,17 @@ export const AdminDashboard: React.FC = () => {
           sendAssistantVoiceSpeech(activeCallObj.id, spoken);
         }
       };
-      rec.onerror = () => setIsMicListening(false);
+      rec.onerror = (ev: any) => {
+        setIsMicListening(false);
+        const errCode = String(ev?.error || '');
+        if (errCode === 'not-allowed' || errCode === 'service-not-allowed') {
+          addToast(
+            'warning',
+            at('মাইক্রোফোন অনুমতি প্রয়োজন', 'Microphone Permission Needed'),
+            at('ব্রাউজারে মাইক্রোফোন Allow করুন অথবা নিচের বক্সে লিখুন।', 'Allow microphone access in browser settings or type below.')
+          );
+        }
+      };
       rec.onend = () => setIsMicListening(false);
       speechRecognitionRef.current = rec;
       rec.start();
@@ -11235,6 +11246,8 @@ export const AdminDashboard: React.FC = () => {
                         onChange={(e) => {
                           const v = e.target.value;
                           const isMale = v === 'Puck' || v === 'Charon' || v === 'Fenrir';
+                          stopAllVoicePlayback();
+                          clearStudioTtsCooldown();
                           updateSettings(
                             {
                               aiCallSettings: {
@@ -11297,17 +11310,18 @@ export const AdminDashboard: React.FC = () => {
                           }
                         })
                       }
+                      onBlur={() => updateSettings({ aiCallSettings: settings.aiCallSettings }, { commit: true })}
                       placeholder="Warm, smiling, natural native Bangladeshi speaker on a friendly phone call..."
                       className="w-full px-3 py-2 bg-slate-950 border border-slate-800 rounded-xl text-xs text-slate-200"
                     />
                   </div>
 
-                  {/* Shop Assistant Picture & Floating Voice Suggestion Setup */}
+                  {/* Shop Assistant Picture & Display Name Setup */}
                   <div className="p-3.5 rounded-xl bg-slate-950 border border-emerald-500/30 space-y-3">
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <span className="text-xs font-bold text-emerald-300 flex items-center gap-1.5">
                         <ImageIcon className="w-3.5 h-3.5" />
-                        <span>{at('শপ অ্যাসিস্ট্যান্টের ছবি ও ভয়েস সাজেশন সেটআপ', 'Shop Assistant Picture & Voice Suggestion')}</span>
+                        <span>{at('শপ অ্যাসিস্ট্যান্টের ছবি ও নাম সেটআপ', 'Shop Assistant Picture & Name Setup')}</span>
                       </span>
                       <button
                         type="button"
@@ -11424,6 +11438,7 @@ export const AdminDashboard: React.FC = () => {
                               }
                             })
                           }
+                          onBlur={() => updateSettings({ aiCallSettings: settings.aiCallSettings }, { commit: true })}
                           placeholder={at('অথবা ছবির সরাসরি URL পেস্ট করুন...', 'Or paste custom photo URL (https://...)')}
                           className="w-full px-2.5 py-1.5 rounded-lg bg-slate-900 border border-slate-800 text-[11px] text-slate-200 font-mono"
                         />
@@ -11446,63 +11461,112 @@ export const AdminDashboard: React.FC = () => {
                               }
                             })
                           }
+                          onBlur={() => updateSettings({ aiCallSettings: settings.aiCallSettings }, { commit: true })}
                           placeholder="Suhana (সুহানা)"
                           className="w-full px-2.5 py-1.5 rounded-lg bg-slate-900 border border-slate-800 text-xs text-white"
                         />
                       </div>
                       <div>
                         <label className="block text-[10.5px] font-bold text-slate-300 mb-1">
-                          {at('চ্যাট বাটনে ভয়েস সাজেশন টেক্সট', 'Floating Button Voice Suggestion')}
+                          {at('অটো কল শুরু হওয়ার বিলম্ব (সেকেন্ড)', 'Auto-Call Ring Delay (Seconds)')}
                         </label>
                         <input
-                          type="text"
-                          value={settings.aiCallSettings?.assistantSuggestionBn || ''}
+                          type="number"
+                          min={0}
+                          max={30}
+                          value={settings.aiCallSettings?.delaySeconds ?? 3}
                           onChange={(e) =>
-                            updateSettings({
-                              aiCallSettings: {
-                                ...settings.aiCallSettings,
-                                assistantSuggestionBn: e.target.value
-                              }
-                            })
+                            updateSettings(
+                              {
+                                aiCallSettings: {
+                                  ...settings.aiCallSettings,
+                                  delaySeconds: Math.max(0, Math.min(30, Number(e.target.value) || 0))
+                                }
+                              },
+                              { commit: true }
+                            )
                           }
-                          placeholder="পণ্য, দাম ও ডেলিভারি জানতে ভয়েসে বলুন"
-                          className="w-full px-2.5 py-1.5 rounded-lg bg-slate-900 border border-slate-800 text-xs text-white"
+                          className="w-full px-2.5 py-1.5 rounded-lg bg-slate-900 border border-slate-800 text-xs text-white font-mono"
                         />
                       </div>
                     </div>
                   </div>
 
-                  <button
-                    onClick={async () => {
-                      unlockVoiceAudio();
-                      if (isPlayingVoiceSample) {
-                        stopAllVoicePlayback();
-                        return;
-                      }
-                      addToast('info', t('মানবীয় ভয়েস প্লে হচ্ছে...', 'Playing Human Voice...'), t('জেনুইন বাংলা হিউম্যান ভয়েস অডিও প্লে হচ্ছে।', 'Streaming Gemini 3.8 human Bengali voice.'));
-                      await playVoiceSample();
-                    }}
-                    className="w-full py-3 px-4 bg-gradient-to-r from-teal-600 to-emerald-600 hover:from-teal-500 hover:to-emerald-500 text-white font-bold text-xs rounded-xl flex items-center justify-center gap-2 shadow-lg shadow-teal-600/20 cursor-pointer"
-                  >
-                    <PhoneCall className="w-4 h-4 text-amber-300" />
-                    <span>{isPlayingVoiceSample ? t('⏹ থামান / প্লে হচ্ছে...', '⏹ Stop / Playing Human Voice...') : t('🎧 প্রাকৃতিক বাংলাদেশী হিউম্যান ভয়েস শুনুন', 'Listen Natural Human Call Voice Sample')}</span>
-                  </button>
+                  {/* Multi-button Voice & Ringtone Test Controls */}
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        unlockVoiceAudio();
+                        if (isPlayingVoiceSample) {
+                          await playVoiceSample('bn');
+                          return;
+                        }
+                        const mode = await playVoiceSample('bn');
+                        if (mode === 'speech') {
+                          addToast('info', at('ব্রাউজার বাংলা ভয়েস সক্রিয়', 'Browser Voice Fallback Active'), at('হাই-প্রায়োরিটি বাংলা হিউম্যান ভয়েসে প্লে হয়েছে।', 'Played using natural browser voice fallback.'));
+                        } else if (mode === 'studio') {
+                          addToast('success', at('বাংলা নিউরাল ভয়েস প্লে হয়েছে', 'Human Neural Voice Played'), '');
+                        }
+                      }}
+                      className="sm:col-span-2 py-2.5 px-3 bg-gradient-to-r from-teal-600 to-emerald-600 hover:from-teal-500 hover:to-emerald-500 text-white font-bold text-xs rounded-xl flex items-center justify-center gap-2 shadow-lg shadow-teal-600/20 cursor-pointer"
+                    >
+                      <PhoneCall className="w-4 h-4 text-amber-300 shrink-0" />
+                      <span>
+                        {isPlayingVoiceSample
+                          ? t('⏹ থামান / প্লে হচ্ছে...', '⏹ Stop Voice Sample')
+                          : t('🎧 প্রাকৃতিক বাংলা ভয়েস শুনুন', 'Test Bangla Human Voice')}
+                      </span>
+                    </button>
+
+                    <div className="grid grid-cols-2 gap-2">
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          unlockVoiceAudio();
+                          await playVoiceSample('en');
+                        }}
+                        className="py-2.5 px-2 bg-slate-800 hover:bg-slate-700 text-emerald-300 border border-slate-700 font-bold text-[11px] rounded-xl flex items-center justify-center gap-1 cursor-pointer"
+                        title={at('ইংরেজি ভয়েস স্যাম্পল শুনুন', 'Test English Voice Sample')}
+                      >
+                        <Volume2 className="w-3.5 h-3.5 shrink-0" />
+                        <span>EN Test</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => {
+                          unlockVoiceAudio();
+                          audioEngine.playCallConnectedTone();
+                          setTimeout(() => audioEngine.playDtmfTone('1'), 240);
+                        }}
+                        className="py-2.5 px-2 bg-slate-800 hover:bg-slate-700 text-amber-300 border border-slate-700 font-bold text-[11px] rounded-xl flex items-center justify-center gap-1 cursor-pointer"
+                        title={at('কল রিসিভ টোন ও ডায়াল টোন টেস্ট করুন', 'Test Call Pickup & Keypad Tone')}
+                      >
+                        <Headphones className="w-3.5 h-3.5 shrink-0" />
+                        <span>Tone</span>
+                      </button>
+                    </div>
+                  </div>
 
                   <div className="space-y-2 pt-2">
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <label className="block text-xs font-bold text-slate-300">{t('কল স্ক্রিপ্ট (Bengali Call Script)', 'Call Script')}</label>
                       <div className="flex flex-wrap gap-1">
-                        {['{customer_name}', '{product_name}', '{total_amount}', '{store_name}'].map((chip) => (
+                        {['{customer_name}', '{product_name}', '{total_amount}', '{customer_address}', '{store_name}'].map((chip) => (
                           <button
                             key={chip}
                             type="button"
                             onClick={() =>
-                              updateSettings({
-                                aiCallSettings: {
-                                  ...settings.aiCallSettings,
-                                  banglaScript: `${settings.aiCallSettings?.banglaScript || ''} ${chip}`.trim()
-                                }
-                              })
+                              updateSettings(
+                                {
+                                  aiCallSettings: {
+                                    ...settings.aiCallSettings,
+                                    banglaScript: `${settings.aiCallSettings?.banglaScript || ''} ${chip}`.trim()
+                                  }
+                                },
+                                { commit: true }
+                              )
                             }
                             className="px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-emerald-300 text-[10px] font-mono cursor-pointer"
                           >
@@ -11522,8 +11586,23 @@ export const AdminDashboard: React.FC = () => {
                           }
                         });
                       }}
+                      onBlur={() => updateSettings({ aiCallSettings: settings.aiCallSettings }, { commit: true })}
                       className="w-full px-3 py-2 bg-slate-950 border border-slate-800 rounded-xl text-xs text-white"
                     />
+                    <div className="flex justify-end pt-1">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          clearStudioTtsCooldown();
+                          updateSettings({ aiCallSettings: settings.aiCallSettings }, { commit: true });
+                          addToast('success', at('ভয়েস ও কল সেটআপ সেভ হয়েছে!', 'Voice & Call Setup Saved!'), '');
+                        }}
+                        className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs flex items-center gap-1.5 cursor-pointer shadow"
+                      >
+                        <Save className="w-3.5 h-3.5" />
+                        <span>{at('ভয়েস সেটআপ সেভ করুন', 'Save Voice Setup')}</span>
+                      </button>
+                    </div>
                   </div>
                 </div>
               </div>

@@ -1,4 +1,5 @@
-// Unified crystal-clear human studio voice playback + mobile autoplay unlock + emergency speech fallback
+// Unified crystal-clear human studio voice playback + mobile autoplay unlock + smart browser speech fallback
+import { audioEngine } from './soundEffects';
 
 // 44-byte 1-sample silent RIFF WAV so mobile browsers unlock persistent <audio> inside tap gestures
 const SILENT_WAV_DATA_URI =
@@ -8,6 +9,8 @@ let sharedAudioEl: HTMLAudioElement | null = null;
 let sharedAudioCtx: AudioContext | null = null;
 let activeBufferSource: AudioBufferSourceNode | null = null;
 let activePlaybackToken = 0;
+let activeStopCleanup: (() => void) | null = null;
+let speechKeepAliveTimer: ReturnType<typeof setInterval> | null = null;
 let audioUnlocked = false;
 
 // In-memory LRU cache of generated WAV data URIs so preloaded & repeat lines start instantaneously
@@ -16,6 +19,11 @@ const inflightTtsRequests = new Map<string, Promise<string | null>>();
 let studioTtsCooldownUntil = 0;
 
 export function clearStudioTtsCooldown() {
+  studioTtsCooldownUntil = 0;
+}
+
+export function clearAllClientTtsCache() {
+  clientTtsCache.clear();
   studioTtsCooldownUntil = 0;
 }
 
@@ -41,11 +49,29 @@ function getOrCreateSharedAudioEl(): HTMLAudioElement | null {
   return sharedAudioEl;
 }
 
+function clearSpeechKeepAlive() {
+  if (speechKeepAliveTimer) {
+    clearInterval(speechKeepAliveTimer);
+    speechKeepAliveTimer = null;
+  }
+}
+
 export function stopAllVoicePlayback() {
   activePlaybackToken += 1;
+  clearSpeechKeepAlive();
+
+  const stopCb = activeStopCleanup;
+  activeStopCleanup = null;
+  if (stopCb) {
+    try {
+      stopCb();
+    } catch {}
+  }
+
   try {
     if (sharedAudioEl) {
       sharedAudioEl.onplay = null;
+      sharedAudioEl.onloadedmetadata = null;
       sharedAudioEl.onended = null;
       sharedAudioEl.onerror = null;
       sharedAudioEl.pause();
@@ -70,7 +96,7 @@ export function cleanTextForClearSpeech(raw: string): string {
   return String(raw || '')
     .replace(/https?:\/\/\S+/g, ' ')
     .replace(/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]/gu, ' ')
-    .replace(/[#*_`~•👉📘🛒🚚💬✅❌🔊🎧]/g, ' ')
+    .replace(/[#*_`~•👉📘🛒🚚💬✅❌🔊🎧⏹]/g, ' ')
     .replace(/[()[\]{}|]/g, ', ')
     .replace(/৳\s*([\d,]+(?:\.\d+)?)/g, (_m, amt) => `${String(amt).replace(/,/g, '')} টাকা`)
     .replace(/buyonebd\.com/gi, 'বাইওয়ান বিডি ডট কম')
@@ -83,30 +109,87 @@ export function cleanTextForClearSpeech(raw: string): string {
     .trim();
 }
 
-export function pickBestBrowserVoice(isBangla: boolean): SpeechSynthesisVoice | null {
+export function isMalePersonaVoice(voice?: string): boolean {
+  const v = String(voice || '').trim();
+  return v === 'Puck' || v === 'Charon' || v === 'Fenrir';
+}
+
+async function waitForBrowserVoices(maxWaitMs = 350): Promise<SpeechSynthesisVoice[]> {
+  if (typeof window === 'undefined' || !('speechSynthesis' in window)) return [];
+  const immediate = window.speechSynthesis.getVoices() || [];
+  if (immediate.length > 0) return immediate;
+
+  return new Promise((resolve) => {
+    let settled = false;
+    const finish = () => {
+      if (settled) return;
+      settled = true;
+      try {
+        window.speechSynthesis.removeEventListener('voiceschanged', finish);
+      } catch {}
+      resolve(window.speechSynthesis.getVoices() || []);
+    };
+    try {
+      window.speechSynthesis.addEventListener('voiceschanged', finish);
+    } catch {}
+    setTimeout(finish, maxWaitMs);
+  });
+}
+
+export function pickBestBrowserVoice(isBangla: boolean, preferMale = false): SpeechSynthesisVoice | null {
   if (typeof window === 'undefined' || !('speechSynthesis' in window)) return null;
   const voices = window.speechSynthesis.getVoices() || [];
   if (voices.length === 0) return null;
 
+  const femaleHint = /nabanita|tanisha|aria|jenny|ava|emma|samantha|zira|susan|heera|kalpana|priya|female|woman/i;
+  const maleHint = /pradeep|bashkar|david|mark|george|daniel|rishi|male|man/i;
+
   if (isBangla) {
+    const bnVoices = voices.filter((v) => /^bn/i.test(v.lang));
+    if (bnVoices.length > 0) {
+      if (preferMale) {
+        return (
+          bnVoices.find((v) => /bn-BD/i.test(v.lang) && maleHint.test(v.name)) ||
+          bnVoices.find((v) => maleHint.test(v.name)) ||
+          bnVoices.find((v) => /bn-BD/i.test(v.lang)) ||
+          bnVoices[0]
+        );
+      }
+      return (
+        bnVoices.find((v) => /bn-BD/i.test(v.lang) && femaleHint.test(v.name)) ||
+        bnVoices.find((v) => /bn-BD/i.test(v.lang) && /natural|google|microsoft/i.test(v.name)) ||
+        bnVoices.find((v) => femaleHint.test(v.name)) ||
+        bnVoices.find((v) => /^bn/i.test(v.lang) && /natural|google|microsoft/i.test(v.name)) ||
+        bnVoices.find((v) => /bn-BD/i.test(v.lang)) ||
+        bnVoices[0]
+      );
+    }
+    return null;
+  }
+
+  const enVoices = voices.filter((v) => /^en/i.test(v.lang));
+  if (enVoices.length > 0) {
+    if (preferMale) {
+      return (
+        enVoices.find((v) => maleHint.test(v.name) && /natural|google|microsoft/i.test(v.name)) ||
+        enVoices.find((v) => maleHint.test(v.name)) ||
+        enVoices[0]
+      );
+    }
     return (
-      voices.find((v) => /bn-BD/i.test(v.lang) && /natural|google|microsoft|nabanita|tanisha/i.test(v.name)) ||
-      voices.find((v) => /^bn/i.test(v.lang) && /natural|google|microsoft/i.test(v.name)) ||
-      voices.find((v) => /^bn/i.test(v.lang)) ||
-      voices.find((v) => /en-IN|en-GB/i.test(v.lang)) ||
-      voices[0]
+      enVoices.find((v) => /en-(US|GB|IN)/i.test(v.lang) && femaleHint.test(v.name)) ||
+      enVoices.find((v) => /en-(US|GB)/i.test(v.lang) && /natural|google|microsoft/i.test(v.name)) ||
+      enVoices.find((v) => femaleHint.test(v.name)) ||
+      enVoices[0]
     );
   }
-  return (
-    voices.find((v) => /en-(US|GB)/i.test(v.lang) && /natural|google|aria|jenny|ava|emma|samantha/i.test(v.name)) ||
-    voices.find((v) => /^en/i.test(v.lang)) ||
-    voices[0]
-  );
+  return voices[0] || null;
 }
 
 export function unlockVoiceAudio() {
   try {
     if (typeof window === 'undefined') return;
+    audioEngine.unlock();
 
     const Ctx = (window as any).AudioContext || (window as any).webkitAudioContext;
     if (Ctx) {
@@ -182,18 +265,19 @@ export async function fetchStudioTtsAudioUrl(
           text: clean.slice(0, 1200),
           voice,
           style: options?.style,
-          lang: langCode
+          lang: langCode,
+          forceRetry: Boolean(options?.bypassCooldown)
         }),
         signal: controller.signal
       });
       if (resp.status === 429) {
-        studioTtsCooldownUntil = Date.now() + 3 * 60 * 1000;
+        studioTtsCooldownUntil = Date.now() + 90 * 1000;
         return null;
       }
       if (!resp.ok) return null;
       const data = await resp.json().catch(() => null);
-      if (data?.quotaExceeded) {
-        const secs = Math.min(300, Math.max(90, Number(data.retryAfterSeconds || 180)));
+      if (data?.quotaExceeded && !options?.bypassCooldown) {
+        const secs = Math.min(240, Math.max(60, Number(data.retryAfterSeconds || 120)));
         studioTtsCooldownUntil = Date.now() + secs * 1000;
       }
       if (data?.audioUrl) {
@@ -259,11 +343,17 @@ async function playWavDataUriViaWebAudio(
     activeBufferSource = source;
 
     await new Promise<void>((resolve) => {
-      source.onended = () => {
+      let done = false;
+      const finalize = () => {
+        if (done) return;
+        done = true;
+        if (activeStopCleanup === finalize) activeStopCleanup = null;
         if (activeBufferSource === source) activeBufferSource = null;
-        if (token === activePlaybackToken) onEnd?.();
+        onEnd?.();
         resolve();
       };
+      activeStopCleanup = finalize;
+      source.onended = finalize;
       onStart?.();
       source.start(0);
     });
@@ -282,25 +372,59 @@ async function playAudioDataUri(
 ): Promise<boolean> {
   if (token !== activePlaybackToken) return true;
   const audioEl = getOrCreateSharedAudioEl();
+  const safeSpeed = Math.min(1.25, Math.max(0.8, speed || 1));
 
   if (audioEl) {
     try {
       await new Promise<void>((resolve, reject) => {
+        let settled = false;
+        const cleanup = () => {
+          if (settled) return;
+          settled = true;
+          if (activeStopCleanup === stopAndResolve) activeStopCleanup = null;
+          audioEl.onplay = null;
+          audioEl.onloadedmetadata = null;
+          audioEl.onended = null;
+          audioEl.onerror = null;
+        };
+        const stopAndResolve = () => {
+          cleanup();
+          onEnd?.();
+          resolve();
+        };
+
+        activeStopCleanup = stopAndResolve;
         audioEl.pause();
         audioEl.muted = false;
         audioEl.src = dataUri;
-        audioEl.playbackRate = Math.min(1.25, Math.max(0.8, speed || 1));
+        audioEl.defaultPlaybackRate = safeSpeed;
+        audioEl.playbackRate = safeSpeed;
+        audioEl.onloadedmetadata = () => {
+          try {
+            audioEl.playbackRate = safeSpeed;
+          } catch {}
+        };
         audioEl.onplay = () => {
+          try {
+            audioEl.playbackRate = safeSpeed;
+          } catch {}
           if (token === activePlaybackToken) onStart?.();
         };
         audioEl.onended = () => {
-          if (token === activePlaybackToken) onEnd?.();
+          cleanup();
+          onEnd?.();
           resolve();
         };
-        audioEl.onerror = () => reject(new Error('Audio element playback error'));
+        audioEl.onerror = () => {
+          cleanup();
+          reject(new Error('Audio element playback error'));
+        };
         const playProm = audioEl.play();
         if (playProm && typeof playProm.catch === 'function') {
-          playProm.catch(reject);
+          playProm.catch((err) => {
+            cleanup();
+            reject(err);
+          });
         }
       });
       return true;
@@ -309,7 +433,29 @@ async function playAudioDataUri(
     }
   }
 
-  return playWavDataUriViaWebAudio(dataUri, speed, token, onStart, onEnd);
+  return playWavDataUriViaWebAudio(dataUri, safeSpeed, token, onStart, onEnd);
+}
+
+function splitTextForBrowserSpeech(text: string): string[] {
+  const parts = text
+    .split(/(?<=[।.!?])\s+/)
+    .map((s) => s.trim())
+    .filter(Boolean);
+  if (parts.length <= 1) return [text];
+  const merged: string[] = [];
+  let buf = '';
+  for (const part of parts) {
+    if (!buf) {
+      buf = part;
+    } else if ((buf + ' ' + part).length <= 165) {
+      buf = buf + ' ' + part;
+    } else {
+      merged.push(buf);
+      buf = part;
+    }
+  }
+  if (buf) merged.push(buf);
+  return merged;
 }
 
 export async function speakClearText(
@@ -321,6 +467,7 @@ export async function speakClearText(
     lang?: 'bn' | 'en';
     preferStudioTts?: boolean;
     fastStartMs?: number;
+    bypassCooldown?: boolean;
     onStart?: () => void;
     onEnd?: () => void;
   }
@@ -336,6 +483,7 @@ export async function speakClearText(
   const isBangla =
     options?.lang === 'bn' || (options?.lang !== 'en' && /[\u0980-\u09FF]/.test(clean));
   const targetSpeed = Math.min(1.2, Math.max(0.82, options?.speed || 0.96));
+  const preferMale = isMalePersonaVoice(options?.voice);
 
   if (options?.preferStudioTts !== false) {
     const timeoutMs = Math.max(8000, options?.fastStartMs ?? 20000);
@@ -343,10 +491,12 @@ export async function speakClearText(
       voice: options?.voice || 'Kore',
       style: options?.style,
       lang: isBangla ? 'bn' : 'en',
-      timeoutMs
+      timeoutMs,
+      bypassCooldown: options?.bypassCooldown
     });
 
     if (token !== activePlaybackToken) {
+      options?.onEnd?.();
       return 'none';
     }
 
@@ -363,35 +513,84 @@ export async function speakClearText(
   }
 
   if (token !== activePlaybackToken) {
+    options?.onEnd?.();
     return 'none';
   }
 
-  // Last-resort offline browser synthesis only if neural TTS could not be reached/played
+  // Last-resort offline/fallback browser synthesis with voice load await + sentence chunking
   if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+    await waitForBrowserVoices(350);
+    if (token !== activePlaybackToken) {
+      options?.onEnd?.();
+      return 'none';
+    }
+
+    const bestVoice = pickBestBrowserVoice(isBangla, preferMale);
+    const chunks = splitTextForBrowserSpeech(clean);
+
     return new Promise<'speech'>((resolve) => {
-      try {
-        window.speechSynthesis.cancel();
-        const utter = new SpeechSynthesisUtterance(clean);
-        utter.lang = isBangla ? 'bn-BD' : 'en-US';
-        utter.rate = Math.min(1.12, Math.max(0.85, targetSpeed));
-        utter.pitch = 1.03;
-        const bestVoice = pickBestBrowserVoice(isBangla);
-        if (bestVoice) utter.voice = bestVoice;
-        utter.onstart = () => {
-          if (token === activePlaybackToken) options?.onStart?.();
-        };
-        utter.onend = () => {
-          if (token === activePlaybackToken) options?.onEnd?.();
-          resolve('speech');
-        };
-        utter.onerror = () => {
-          if (token === activePlaybackToken) options?.onEnd?.();
-          resolve('speech');
-        };
-        window.speechSynthesis.speak(utter);
-      } catch {
+      let finished = false;
+      let startedNotified = false;
+
+      const finalize = () => {
+        if (finished) return;
+        finished = true;
+        clearSpeechKeepAlive();
+        if (activeStopCleanup === finalize) activeStopCleanup = null;
         options?.onEnd?.();
         resolve('speech');
+      };
+
+      activeStopCleanup = finalize;
+
+      try {
+        window.speechSynthesis.cancel();
+
+        // Chrome Android/Desktop keepalive so speechSynthesis never freezes on longer replies
+        clearSpeechKeepAlive();
+        speechKeepAliveTimer = setInterval(() => {
+          try {
+            if (window.speechSynthesis.paused) {
+              window.speechSynthesis.resume();
+            }
+          } catch {}
+        }, 3500);
+
+        let idx = 0;
+        const speakNext = () => {
+          if (finished || token !== activePlaybackToken || idx >= chunks.length) {
+            finalize();
+            return;
+          }
+          const utter = new SpeechSynthesisUtterance(chunks[idx]);
+          idx += 1;
+          utter.lang = isBangla ? 'bn-BD' : 'en-US';
+          utter.rate = Math.min(1.12, Math.max(0.85, targetSpeed));
+          utter.pitch = preferMale ? 0.92 : 1.04;
+          if (bestVoice) utter.voice = bestVoice;
+
+          utter.onstart = () => {
+            if (!startedNotified && token === activePlaybackToken) {
+              startedNotified = true;
+              options?.onStart?.();
+            }
+          };
+          utter.onend = () => {
+            if (finished || token !== activePlaybackToken) {
+              finalize();
+            } else {
+              speakNext();
+            }
+          };
+          utter.onerror = () => {
+            finalize();
+          };
+          window.speechSynthesis.speak(utter);
+        };
+
+        speakNext();
+      } catch {
+        finalize();
       }
     });
   }
@@ -399,4 +598,3 @@ export async function speakClearText(
   options?.onEnd?.();
   return 'none';
 }
-

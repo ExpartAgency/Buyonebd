@@ -61,9 +61,11 @@ export const AIVoiceCallModal: React.FC = () => {
 
   const timerRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const browserTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
-  const lastSpokenTranscriptIdxRef = useRef<number>(-1);
+  const lastSpokenMessageIdRef = useRef<string>('');
   const recognitionRef = useRef<any>(null);
   const hasSubmittedDecisionRef = useRef(false);
+  const isSpeakerOnRef = useRef<boolean>(true);
+  isSpeakerOnRef.current = isSpeakerOn;
 
   const preferredVoiceName =
     settings.aiCallSettings.voiceName ||
@@ -118,7 +120,7 @@ export const AIVoiceCallModal: React.FC = () => {
     }
 
     setCallDuration(0);
-    lastSpokenTranscriptIdxRef.current = -1;
+    lastSpokenMessageIdRef.current = '';
     browserTimerRef.current = setInterval(() => {
       setCallDuration((prev) => prev + 1);
     }, 1000);
@@ -141,12 +143,11 @@ export const AIVoiceCallModal: React.FC = () => {
     if (!isBackendBrowserCall || activeBrowserCall?.status !== 'connected') return;
     const list = activeBrowserCall.transcript || [];
     if (list.length === 0) return;
-    const latestIdx = list.length - 1;
-    if (latestIdx <= lastSpokenTranscriptIdxRef.current) return;
-    lastSpokenTranscriptIdxRef.current = latestIdx;
-    const latestMsg = list[latestIdx];
-    if (latestMsg && (latestMsg.speaker === 'assistant' || latestMsg.speaker === 'ai')) {
-      speakText(lang === 'bn' ? latestMsg.textBn || latestMsg.text : latestMsg.text);
+    const latestMsg = list[list.length - 1];
+    if (!latestMsg || latestMsg.id === lastSpokenMessageIdRef.current) return;
+    lastSpokenMessageIdRef.current = latestMsg.id || `${list.length}`;
+    if (latestMsg.speaker === 'assistant' || latestMsg.speaker === 'ai') {
+      void speakText(lang === 'bn' ? latestMsg.textBn || latestMsg.text : latestMsg.text);
     }
   }, [isBackendBrowserCall, activeBrowserCall?.status, activeBrowserCall?.transcript?.length, lang]);
 
@@ -168,10 +169,20 @@ export const AIVoiceCallModal: React.FC = () => {
     const itemTitleEn = firstItem?.productTitle || 'product';
     const totalAmount = activeCallOrder.pricing.total;
     const district = activeCallOrder.customer.district;
+    const fullAddr = [activeCallOrder.customer.address, district].filter(Boolean).join(', ');
+    const customBn = settings.aiCallSettings?.banglaScript?.trim();
+    const resolvedBn = customBn
+      ? customBn
+          .replace(/\{customer_name\}/gi, customerName)
+          .replace(/\{product_name\}/gi, `${totalItemsCount} টি ${itemTitleBn}`)
+          .replace(/\{total_amount\}/gi, String(totalAmount))
+          .replace(/\{customer_address\}/gi, fullAddr)
+          .replace(/\{store_name\}/gi, settings.storeNameBn || settings.storeName || 'বাইওয়ান বিডি')
+      : `আসসালামু আলাইকুম ${customerName}! বাইওয়ান বিডি থেকে আমি ${settings.aiCallSettings.agentName || 'সুমনা'} বলছি। আপনি আমাদের শপ থেকে ${totalItemsCount} টি পণ্য (${itemTitleBn}) অর্ডার করেছেন, ডেলিভারি চার্জসহ মোট ${totalAmount} টাকা। আপনার ডেলিভারি ঠিকানা ${fullAddr}। অর্ডারটি নিশ্চিত করতে এক চাপুন, বাতিল করতে দুই চাপুন।`;
 
     return {
-      bn: `আসসালামু আলাইকুম ${customerName}! বাইওয়ান বিডি থেকে আমি ${settings.aiCallSettings.agentName || 'সুমনা'} বলছি। আপনি আমাদের শপ থেকে ${totalItemsCount} টি পণ্য (${itemTitleBn}) অর্ডার করেছেন, ডেলিভারি চার্জসহ মোট ${totalAmount} টাকা। আপনার ডেলিভারি ঠিকানা ${activeCallOrder.customer.address}, ${district}। অর্ডারটি নিশ্চিত করতে এক চাপুন, বাতিল করতে দুই চাপুন।`,
-      en: `Assalamu Alaikum ${customerName}, this is ${settings.aiCallSettings.agentName || 'Sumana'} from BuyOne BD. You placed an order for ${totalItemsCount} item(s) including ${itemTitleEn}, totaling ${totalAmount} BDT to ${activeCallOrder.customer.address}, ${district}. Press 1 to confirm or 2 to cancel.`
+      bn: resolvedBn,
+      en: `Assalamu Alaikum ${customerName}, this is ${settings.aiCallSettings.agentName || 'Sumana'} from BuyOne BD. You placed an order for ${totalItemsCount} item(s) including ${itemTitleEn}, totaling ${totalAmount} BDT to ${fullAddr}. Press 1 to confirm or 2 to cancel.`
     };
   };
 
@@ -238,7 +249,7 @@ export const AIVoiceCallModal: React.FC = () => {
   }, [isCallActive, activeCallOrder?.id, isBackendBrowserCall]);
 
   const speakText = async (text: string): Promise<void> => {
-    if (!isSpeakerOn || !text.trim()) return;
+    if (!isSpeakerOnRef.current || !text.trim()) return;
     setAiSpeaking(true);
     try {
       await speakClearText(text, {
@@ -247,8 +258,10 @@ export const AIVoiceCallModal: React.FC = () => {
         speed: settings.aiCallSettings.voiceSpeed || 0.98,
         lang: lang === 'en' ? 'en' : 'bn',
         preferStudioTts: true,
-        fastStartMs: 12000,
-        onStart: () => setAiSpeaking(true),
+        fastStartMs: 14000,
+        onStart: () => {
+          if (isSpeakerOnRef.current) setAiSpeaking(true);
+        },
         onEnd: () => setAiSpeaking(false)
       });
     } catch {

@@ -10,12 +10,21 @@ class AudioEngine {
   private getContext(): AudioContext {
     if (!this.ctx) {
       const AudioCtx = window.AudioContext || (window as any).webkitAudioContext;
+      if (!AudioCtx) throw new Error('AudioContext unsupported');
       this.ctx = new AudioCtx();
     }
     if (this.ctx.state === 'suspended') {
-      this.ctx.resume();
+      this.ctx.resume().catch(() => {});
     }
     return this.ctx;
+  }
+
+  unlock() {
+    try {
+      this.getContext();
+    } catch {
+      // ignore on unsupported environments
+    }
   }
 
   // Play standard telephone dual-tone ring cadence

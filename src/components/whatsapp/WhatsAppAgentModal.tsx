@@ -358,6 +358,10 @@ export const WhatsAppAgentModal: React.FC = () => {
     setIsAssistantListening(false);
   };
 
+  const resolvedAssistantTone = settings.aiCallSettings?.humanTone?.trim()
+    ? `${settings.aiCallSettings.humanTone.trim()} — ${SMART_BD_GIRL_STYLE}`
+    : SMART_BD_GIRL_STYLE;
+
   const speakAssistantVoice = async (text: string, allowAutoListenAfter = false) => {
     if (!assistantSpeakerRef.current || !text.trim()) return;
     stopAssistantMic();
@@ -366,7 +370,7 @@ export const WhatsAppAgentModal: React.FC = () => {
       const isEn = !/[\u0980-\u09FF]/.test(text) && lang === 'en';
       await speakClearText(text, {
         voice: assistantFemaleVoice,
-        style: SMART_BD_GIRL_STYLE,
+        style: resolvedAssistantTone,
         speed: settings.aiCallSettings?.voiceSpeed || 0.96,
         lang: isEn ? 'en' : 'bn',
         preferStudioTts: true,
@@ -502,7 +506,23 @@ export const WhatsAppAgentModal: React.FC = () => {
 
       recognition.onstart = () => setIsAssistantListening(true);
       recognition.onend = () => setIsAssistantListening(false);
-      recognition.onerror = () => setIsAssistantListening(false);
+      recognition.onerror = (ev: any) => {
+        setIsAssistantListening(false);
+        const errCode = String(ev?.error || '');
+        if (errCode === 'not-allowed' || errCode === 'service-not-allowed') {
+          addToast(
+            'warning',
+            t('মাইক্রোফোন অনুমতি প্রয়োজন', 'Microphone Permission Needed'),
+            t('ব্রাউজারে মাইক্রোফোন Allow করুন অথবা নিচের বক্সে লিখে প্রশ্ন করুন।', 'Please allow microphone access in your browser or type your question below.')
+          );
+        } else if (errCode === 'audio-capture') {
+          addToast(
+            'warning',
+            t('মাইক্রোফোন পাওয়া যায়নি', 'No Microphone Detected'),
+            t('অনুগ্রহ করে ডিভাইসের মাইক্রোফোন চেক করুন অথবা লিখে প্রশ্ন করুন।', 'Check your device microphone or type your question below.')
+          );
+        }
+      };
       recognition.onresult = (event: any) => {
         const spokenTranscript = String(event.results?.[0]?.[0]?.transcript || '').trim();
         if (spokenTranscript) {

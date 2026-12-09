@@ -580,6 +580,7 @@ function cleanBanglaForTTS(rawText: string): string {
 
 const VALID_GEMINI_VOICES = new Set(['Kore', 'Puck', 'Charon', 'Fenrir', 'Zephyr', 'Aoede']);
 const ttsModelCooldownUntil = new Map<string, number>();
+const ttsModelLastFailAt = new Map<string, number>();
 let lastTtsQuotaWarnAt = 0;
 
 function isTtsQuotaOrRateLimitError(err: any): boolean {
@@ -592,9 +593,14 @@ function isTtsQuotaOrRateLimitError(err: any): boolean {
 function extractRetryDelaySeconds(err: any): number {
   const msg = String(err?.message || err || '');
   const match = msg.match(/"retryDelay"\s*:\s*"(\d+)s"/i) || msg.match(/retry in\s+(\d+)s/i);
-  const parsed = match ? Number(match[1]) : 900;
-  if (!Number.isFinite(parsed) || parsed <= 0) return 900;
-  return Math.min(3600, Math.max(120, parsed));
+  const isDailyExhausted = /RequestsPerDay|PerDayPerProject/i.test(msg);
+  if (match) {
+    const parsed = Number(match[1]);
+    if (Number.isFinite(parsed) && parsed > 0) {
+      return isDailyExhausted ? Math.min(1800, Math.max(120, parsed)) : Math.min(180, Math.max(60, parsed));
+    }
+  }
+  return isDailyExhausted ? 900 : 65;
 }
 
 async function synthesizeHumanVoiceAudio(params: {
@@ -602,6 +608,7 @@ async function synthesizeHumanVoiceAudio(params: {
   voice?: string;
   style?: string;
   lang?: 'bn' | 'en';
+  forceRetry?: boolean;
 }): Promise<{
   audioUrl: string | null;
   model: string;
@@ -647,8 +654,10 @@ async function synthesizeHumanVoiceAudio(params: {
 
   for (const modelName of candidateModels) {
     const cooldownUntil = ttsModelCooldownUntil.get(modelName) || 0;
+    const lastFailAt = ttsModelLastFailAt.get(modelName) || 0;
     const now = Date.now();
-    if (now < cooldownUntil) {
+    const canBypassForManualTest = Boolean(params.forceRetry && now - lastFailAt > 45_000);
+    if (now < cooldownUntil && !canBypassForManualTest) {
       sawQuota = true;
       retryAfterSeconds = Math.max(retryAfterSeconds, Math.ceil((cooldownUntil - now) / 1000));
       continue;
@@ -688,6 +697,7 @@ async function synthesizeHumanVoiceAudio(params: {
       const inlinePart = response?.candidates?.[0]?.content?.parts?.[0]?.inlineData;
       const base64Audio = inlinePart?.data;
       if (base64Audio) {
+        ttsModelCooldownUntil.delete(modelName);
         const audioUrl = ensureWavDataUri(base64Audio, inlinePart?.mimeType || 'audio/wav');
         setBoundedAudioCache(cacheKey, audioUrl);
         return { audioUrl, model: modelName, cached: false };
@@ -698,6 +708,7 @@ async function synthesizeHumanVoiceAudio(params: {
         sawQuota = true;
         const delaySecs = extractRetryDelaySeconds(err);
         retryAfterSeconds = Math.max(retryAfterSeconds, delaySecs);
+        ttsModelLastFailAt.set(modelName, Date.now());
         ttsModelCooldownUntil.set(modelName, Date.now() + delaySecs * 1000);
         continue;
       }
@@ -716,8 +727,8 @@ async function synthesizeHumanVoiceAudio(params: {
       cached: false,
       fallbackBrowserTts: true,
       quotaExceeded: true,
-      retryAfterSeconds: retryAfterSeconds || 900,
-      error: 'Gemini TTS daily quota limit reached; using browser voice fallback.'
+      retryAfterSeconds: retryAfterSeconds || 65,
+      error: 'Gemini TTS rate limit reached; using browser voice fallback.'
     };
   }
 
@@ -734,7 +745,7 @@ async function synthesizeHumanVoiceAudio(params: {
 // TTS Endpoint for ultra-realistic human phone-call voice
 app.post('/api/tts', async (req, res) => {
   try {
-    const { text, voice = 'Kore', style, lang } = req.body || {};
+    const { text, voice = 'Kore', style, lang, forceRetry } = req.body || {};
 
     if (!text || typeof text !== 'string') {
       return res.status(400).json({ error: 'Text is required for TTS' });
@@ -744,7 +755,8 @@ app.post('/api/tts', async (req, res) => {
       text,
       voice,
       style,
-      lang: lang === 'en' ? 'en' : lang === 'bn' ? 'bn' : undefined
+      lang: lang === 'en' ? 'en' : lang === 'bn' ? 'bn' : undefined,
+      forceRetry: Boolean(forceRetry)
     });
 
     if (result.audioUrl) {
@@ -780,6 +792,7 @@ app.get('/api/tts/sample', async (req, res) => {
   try {
     const reqVoice = String(req.query?.voice || 'Kore');
     const reqGender = String(req.query?.gender || '').toLowerCase();
+    const forceRetry = req.query?.force === '1' || req.query?.force === 'true';
     const chosenVoice = VALID_GEMINI_VOICES.has(reqVoice)
       ? reqVoice
       : reqGender === 'male'
@@ -793,7 +806,8 @@ app.get('/api/tts/sample', async (req, res) => {
     const result = await synthesizeHumanVoiceAudio({
       text: sampleText,
       voice: chosenVoice,
-      lang: 'bn'
+      lang: 'bn',
+      forceRetry
     });
     if (result.audioUrl) {
       return res.json({ audioUrl: result.audioUrl, model: result.model, cached: result.cached });
