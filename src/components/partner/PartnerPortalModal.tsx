@@ -729,7 +729,7 @@ export const PartnerPortalModal: React.FC = () => {
             type="button"
             onClick={closePartnerPortal}
             aria-label="Close Partner Portal"
-            className="p-2 rounded-xl text-slate-500 hover:text-slate-900 dark:hover:text-white hover:bg-slate-200/70 dark:hover:bg-slate-800 cursor-pointer shrink-0"
+            className="p-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white cursor-pointer shrink-0 transition-colors"
           >
             <X className="w-5 h-5" />
           </button>
@@ -1402,7 +1402,8 @@ export const PartnerPortalModal: React.FC = () => {
                                 <button
                                   type="button"
                                   onClick={() => setQuickOrderProduct(null)}
-                                  className="p-1.5 rounded-lg bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300 cursor-pointer"
+                                  aria-label="Close quick order"
+                                  className="p-1.5 rounded-lg bg-rose-600 hover:bg-rose-700 text-white cursor-pointer transition-colors"
                                 >
                                   <X className="w-4 h-4" />
                                 </button>

@@ -10,6 +10,7 @@ import {
   ProductReview,
   BlogPost
 } from '../types';
+import { DEFAULT_SHOP_ASSISTANT_AVATAR } from '../assets/defaultAssets';
 
 // All 64 Districts in Bangladesh
 export const BD_DISTRICTS: DistrictInfo[] = [
@@ -671,13 +672,16 @@ export const INITIAL_SETTINGS: StoreSettings = {
   },
   aiCallSettings: {
     autoCallOnOrder: true,
-    agentName: 'Sumana (সুমনা)',
+    agentName: 'Suhana (সুহানা)',
     agentGender: 'female',
     voiceName: 'Kore',
     humanTone: 'Warm, natural, polite Bangladeshi customer care specialist tone with expressive intonation',
+    assistantAvatarUrl: DEFAULT_SHOP_ASSISTANT_AVATAR,
+    assistantSuggestionBn: 'পণ্য, দাম ও ডেলিভারি জানতে ভয়েসে বলুন',
+    assistantSuggestionEn: 'Ask via voice about products, prices & deals',
     delaySeconds: 3,
     voiceSpeed: 0.95,
-    banglaScript: 'আসসালামু আলাইকুম {customer_name} ভাই! বাইওয়ান বিডি থেকে আমি সুমনা বলছিলাম। আশা করি আপনি ভালো আছেন। আপনি আমাদের শপ থেকে {product_name}, মোট {total_amount} টাকার একটি ক্যাশ অন ডেলিভারি অর্ডার করেছিলেন। আপনার ডেলিভারি ঠিকানা হলো {customer_address}। আপনার অর্ডারটি কনফার্ম করতে চাইলে অনুগ্রহ করে নিচে ১ বাটন চাপুন। আর যদি বাতিল করতে চান তবে ২ চাপুন।'
+    banglaScript: 'আসসালামু আলাইকুম {customer_name} ভাই! বাইওয়ান বিডি থেকে আমি সুহানা বলছিলাম। আশা করি আপনি ভালো আছেন। আপনি আমাদের শপ থেকে {product_name}, মোট {total_amount} টাকার একটি ক্যাশ অন ডেলিভারি অর্ডার করেছিলেন। আপনার ডেলিভারি ঠিকানা হলো {customer_address}। আপনার অর্ডারটি কনফার্ম করতে চাইলে অনুগ্রহ করে নিচে ১ বাটন চাপুন। আর যদি বাতিল করতে চান তবে ২ চাপুন।'
   },
   announcementBar: {
     enabled: true,
@@ -1031,6 +1035,10 @@ export const INITIAL_SETTINGS: StoreSettings = {
       couponCode: 'GIFT100',
       discountLabelBn: '৳১০০ ছাড়',
       discountLabelEn: '৳100 OFF',
+      discountAmount: 100,
+      minOrder: 0,
+      ctaLabelBn: 'কোড কপি করুন',
+      ctaLabelEn: 'Copy Code',
       delaySeconds: 5
     },
     socialShareDiscount: {

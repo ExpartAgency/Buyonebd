@@ -249,10 +249,29 @@ export const OneClickCheckoutModal: React.FC = () => {
       (r) => r.code.toUpperCase() === code && r.enabled !== false && !r.isTryAgain && r.discountType !== 'try_again'
     );
     const promoCoupon = (settings.promoCoupons || []).find((c) => c.code.toUpperCase() === code && c.active !== false);
-    const organicPromoCode = settings.organicMarketing?.promoPopup?.couponCode?.toUpperCase();
-    const organicShareCode = settings.organicMarketing?.socialShareDiscount?.couponCode?.toUpperCase();
+    const promoPopupCfg = settings.organicMarketing?.promoPopup;
+    const organicPromoCode = promoPopupCfg?.couponCode?.trim().toUpperCase();
+    const organicShareCode = settings.organicMarketing?.socialShareDiscount?.couponCode?.trim().toUpperCase();
 
-    if (promoCoupon) {
+    if (organicPromoCode && code === organicPromoCode && promoPopupCfg) {
+      const minOrd = Number(promoPopupCfg.minOrder) || 0;
+      if (minOrd > 0 && subtotal < minOrd) {
+        addToast(
+          'warning',
+          t('মিনিমাম অর্ডার প্রয়োজন', 'Minimum Order Required'),
+          t(`${code} ব্যবহার করতে কমপক্ষে ৳${minOrd} এর অর্ডার করুন।`, `Spend at least ৳${minOrd} to apply ${code}.`)
+        );
+        return;
+      }
+      const amount = Math.max(1, Number(promoPopupCfg.discountAmount) || 100);
+      setAppliedCoupon({
+        code,
+        label: lang === 'bn' ? promoPopupCfg.discountLabelBn || `৳${amount} ছাড়` : promoPopupCfg.discountLabelEn || `৳${amount} OFF`,
+        amount
+      });
+      setCouponCode(code);
+      addToast('success', t('ওয়েলকাম কুপন যোগ হয়েছে!', 'Welcome Coupon Applied!'), `${code} (-৳${amount})`);
+    } else if (promoCoupon) {
       if (promoCoupon.minOrder && subtotal < promoCoupon.minOrder) {
         addToast(
           'warning',
@@ -304,14 +323,8 @@ export const OneClickCheckoutModal: React.FC = () => {
         t('কুপন ডিসকাউন্ট যোগ হয়েছে!', 'Coupon Applied!'),
         `${lang === 'bn' ? (reward.labelBn || reward.labelEn) : (reward.labelEn || reward.labelBn)} (${code})`
       );
-    } else if (
-      (organicPromoCode && code === organicPromoCode) ||
-      (organicShareCode && code === organicShareCode)
-    ) {
-      const amount =
-        code === organicShareCode
-          ? settings.organicMarketing?.socialShareDiscount?.discountAmount || 50
-          : 100;
+    } else if (organicShareCode && code === organicShareCode) {
+      const amount = settings.organicMarketing?.socialShareDiscount?.discountAmount || 50;
       setAppliedCoupon({
         code,
         label: `৳${amount} OFF`,
@@ -459,7 +472,8 @@ export const OneClickCheckoutModal: React.FC = () => {
           </div>
           <button
             onClick={handleCloseCheckoutModal}
-            className="p-1.5 sm:p-2 rounded-full hover:bg-slate-800 transition-colors text-slate-400 hover:text-white cursor-pointer"
+            aria-label="Close checkout"
+            className="p-1.5 sm:p-2 rounded-full bg-rose-600 hover:bg-rose-700 transition-colors text-white cursor-pointer"
           >
             <X className="w-5 h-5" />
           </button>

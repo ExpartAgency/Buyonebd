@@ -75,7 +75,8 @@ export const ProductCompareModal: React.FC<ProductCompareModalProps> = ({
             <button
               type="button"
               onClick={() => setIsCompareModalOpen(false)}
-              className="p-2 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 rounded-full hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer"
+              aria-label="Close"
+              className="p-2 bg-rose-600 hover:bg-rose-700 text-white rounded-full transition-colors cursor-pointer"
             >
               <X className="w-5 h-5" />
             </button>
@@ -157,7 +158,7 @@ export const ProductCompareModal: React.FC<ProductCompareModalProps> = ({
                       <button
                         type="button"
                         onClick={() => toggleCompare(product.id)}
-                        className="absolute top-2 right-2 p-1.5 rounded-full bg-white dark:bg-slate-800 text-slate-400 hover:text-rose-500 shadow-sm transition-colors z-10 cursor-pointer"
+                        className="absolute top-2 right-2 p-1.5 rounded-full bg-rose-600 hover:bg-rose-700 text-white shadow-sm transition-colors z-10 cursor-pointer"
                         title={t('তুলনা থেকে সরান', 'Remove')}
                       >
                         <X className="w-4 h-4" />

@@ -139,6 +139,11 @@ import { SocialAutoScheduler } from './SocialAutoScheduler';
 import { AITeamWorkspace } from './AITeamWorkspace';
 import { getAdminAuthHeaders } from '../../utils/adminAuth';
 import { speakClearText, stopAllVoicePlayback, unlockVoiceAudio } from '../../utils/voiceAudio';
+import {
+  DEFAULT_SHOP_ASSISTANT_AVATAR,
+  DEFAULT_PRODUCT_IMAGE,
+  DEFAULT_HERO_SLIDER_IMAGE
+} from '../../assets/defaultAssets';
 
 const parseJsonSafe = async (res: Response): Promise<any> => {
   const txt = await res.text();
@@ -759,7 +764,7 @@ export const AdminDashboard: React.FC = () => {
     categoryBn: 'স্মার্ট গ্যাজেট',
     subcategory: '',
     tags: ['Best Seller'],
-    images: ['https://images.unsplash.com/photo-1546868871-7041f2a55e12?w=800'],
+    images: [DEFAULT_PRODUCT_IMAGE],
     sku: `PROD-${Date.now().toString().slice(-4)}`,
     barcode: `880${Date.now().toString().slice(-9)}`,
     freeShipping: false,
@@ -864,7 +869,7 @@ export const AdminDashboard: React.FC = () => {
     titleEn: '',
     subtitleBn: '',
     subtitleEn: '',
-    image: 'https://images.unsplash.com/photo-1550745165-9bc0b252726f?w=1200',
+    image: DEFAULT_HERO_SLIDER_IMAGE,
     buttonTextBn: '১ ক্লিকে এখনই কিনুন',
     buttonTextEn: '1-Click Buy Now',
     linkCategory: 'smart-gadgets',
@@ -926,7 +931,7 @@ export const AdminDashboard: React.FC = () => {
       categoryBn: 'স্মার্ট গ্যাজেট',
       subcategory: '',
       tags: ['Trending'],
-      images: ['https://images.unsplash.com/photo-1546868871-7041f2a55e12?w=800'],
+      images: [DEFAULT_PRODUCT_IMAGE],
       sku: `PROD-${Date.now().toString().slice(-4)}`,
       barcode: `880${Date.now().toString().slice(-9)}`,
       freeShipping: false,
@@ -1200,7 +1205,7 @@ export const AdminDashboard: React.FC = () => {
       titleEn: '',
       subtitleBn: '',
       subtitleEn: '',
-      image: 'https://images.unsplash.com/photo-1550745165-9bc0b252726f?w=1200',
+      image: DEFAULT_HERO_SLIDER_IMAGE,
       buttonTextBn: '১ ক্লিকে অর্ডার করুন',
       buttonTextEn: '1-Click Buy Now',
       linkCategory: 'smart-gadgets',
@@ -1793,7 +1798,11 @@ export const AdminDashboard: React.FC = () => {
           <button
             type="button"
             onClick={() => setIsSidebarMobileOpen(!isSidebarMobileOpen)}
-            className="p-2 text-slate-400 hover:text-white rounded-xl lg:hidden hover:bg-slate-800"
+            className={
+              isSidebarMobileOpen
+                ? 'p-2 rounded-xl lg:hidden bg-rose-600 hover:bg-rose-700 text-white shadow-sm cursor-pointer'
+                : 'p-2 text-slate-400 hover:text-white rounded-xl lg:hidden hover:bg-slate-800 cursor-pointer'
+            }
           >
             {isSidebarMobileOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
           </button>
@@ -5165,7 +5174,7 @@ export const AdminDashboard: React.FC = () => {
                 stock: 999,
                 category: 'pos-custom',
                 categoryBn: 'POS কাস্টম',
-                images: ['https://images.unsplash.com/photo-1523275335684-37898b6baf30?w=400'],
+                images: [DEFAULT_PRODUCT_IMAGE],
                 sku: `POS-${Date.now().toString().slice(-4)}`,
                 tags: ['POS Custom'],
                 rating: 5,
@@ -5549,7 +5558,7 @@ export const AdminDashboard: React.FC = () => {
                       <button
                         type="button"
                         onClick={() => setPosHistoryOpen(false)}
-                        className="p-1.5 rounded-lg bg-slate-800 text-slate-300 hover:text-white cursor-pointer"
+                        className="p-1.5 rounded-lg bg-rose-600 hover:bg-rose-700 text-white cursor-pointer"
                       >
                         <X className="w-4 h-4" />
                       </button>
@@ -5653,7 +5662,7 @@ export const AdminDashboard: React.FC = () => {
                         <button
                           type="button"
                           onClick={() => setPosHeldOrders((prev) => prev.filter((x) => x.id !== h.id))}
-                          className="text-rose-400 hover:text-rose-300 font-bold px-1 cursor-pointer"
+                          className="w-5 h-5 inline-flex items-center justify-center rounded bg-rose-600 hover:bg-rose-700 text-white font-bold text-[10px] cursor-pointer"
                         >
                           ✕
                         </button>
@@ -6450,7 +6459,7 @@ export const AdminDashboard: React.FC = () => {
                         <button
                           type="button"
                           onClick={() => setPosVariantPickerProd(null)}
-                          className="p-1.5 rounded-lg bg-slate-800 text-slate-300 cursor-pointer"
+                          className="p-1.5 rounded-lg bg-rose-600 hover:bg-rose-700 text-white cursor-pointer"
                         >
                           <X className="w-4 h-4" />
                         </button>
@@ -6518,7 +6527,7 @@ export const AdminDashboard: React.FC = () => {
                         <button
                           type="button"
                           onClick={() => setPosReturnOrder(null)}
-                          className="p-1.5 rounded-lg bg-slate-800 text-slate-300 cursor-pointer"
+                          className="p-1.5 rounded-lg bg-rose-600 hover:bg-rose-700 text-white cursor-pointer"
                         >
                           <X className="w-4 h-4" />
                         </button>
@@ -6588,7 +6597,7 @@ export const AdminDashboard: React.FC = () => {
                           type="button"
                           onClick={() => setPosReceiptOrder(null)}
                           aria-label="Close POS Receipt"
-                          className="p-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-600 cursor-pointer"
+                          className="p-1.5 rounded-lg bg-rose-600 hover:bg-rose-700 text-white cursor-pointer"
                         >
                           <X className="w-4 h-4" />
                         </button>
@@ -6663,7 +6672,7 @@ export const AdminDashboard: React.FC = () => {
                         <button
                           type="button"
                           onClick={() => setPrintableBarcodeProduct(null)}
-                          className="p-1 rounded bg-slate-100 text-slate-600 cursor-pointer"
+                          className="p-1 rounded bg-rose-600 hover:bg-rose-700 text-white cursor-pointer"
                         >
                           <X className="w-4 h-4" />
                         </button>
@@ -6700,7 +6709,7 @@ export const AdminDashboard: React.FC = () => {
                         <button
                           type="button"
                           onClick={() => setPosPrintZReportCopy(false)}
-                          className="p-1 rounded bg-slate-100 text-slate-600 cursor-pointer"
+                          className="p-1 rounded bg-rose-600 hover:bg-rose-700 text-white cursor-pointer"
                         >
                           <X className="w-4 h-4" />
                         </button>
@@ -8257,7 +8266,7 @@ export const AdminDashboard: React.FC = () => {
                         <button
                           type="button"
                           onClick={() => setPrintableRiderManifest(false)}
-                          className="p-1.5 rounded-lg bg-slate-100 text-slate-600 cursor-pointer"
+                          className="p-1.5 rounded-lg bg-rose-600 hover:bg-rose-700 text-white cursor-pointer"
                         >
                           <X className="w-4 h-4" />
                         </button>
@@ -9844,107 +9853,269 @@ export const AdminDashboard: React.FC = () => {
                     </button>
                   </div>
 
-                  {/* Card 2: Promo / Exit-Intent Discount Popup Manager */}
+                  {/* Card 2: Welcome Discount & Exit-Intent Promo Popup Editor (100% Editable) */}
                   <div className="p-5 rounded-2xl bg-slate-950 border border-slate-800 space-y-3 text-xs">
-                    <div className="flex items-center justify-between">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
                       <h5 className="font-bold text-white text-sm flex items-center gap-2">
                         <Sparkles className="w-4 h-4 text-amber-400" />
-                        <span>{at('অর্গানিক প্রমো ও এক্সিট ডিসকাউন্ট পপআপ', 'Promo & Exit Discount Popup')}</span>
+                        <span>{at('ওয়েলকাম ডিসকাউন্ট ও প্রমো পপআপ (এডিটযোগ্য)', 'Welcome Discount & Promo Popup (Editable)')}</span>
                       </h5>
-                      <label className="flex items-center gap-2 cursor-pointer">
+                      <div className="flex items-center gap-2.5">
+                        <label className="flex items-center gap-1.5 cursor-pointer">
+                          <input
+                            type="checkbox"
+                            checked={settings.organicMarketing?.promoPopup?.enabled ?? false}
+                            onChange={(e) =>
+                              updateSettings({
+                                organicMarketing: {
+                                  ...settings.organicMarketing!,
+                                  promoPopup: {
+                                    ...settings.organicMarketing!.promoPopup,
+                                    enabled: e.target.checked
+                                  }
+                                }
+                              })
+                            }
+                            className="w-4 h-4 rounded accent-emerald-500"
+                          />
+                          <span className="font-bold text-emerald-400">{at('চালু', 'Enabled')}</span>
+                        </label>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            saveSettingsChanges(
+                              at('ওয়েলকাম ডিসকাউন্ট সেভ!', 'Welcome Discount Saved!'),
+                              at('নতুন অফার ওয়েবসাইটে লাইভ হয়েছে।', 'Welcome offer updated on storefront & database.')
+                            )
+                          }
+                          className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-bold flex items-center gap-1 cursor-pointer"
+                        >
+                          <Save className="w-3 h-3" />
+                          <span>{at('সেভ করুন', 'Save Offer')}</span>
+                        </button>
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                      <div>
+                        <label className="block text-[10px] text-slate-400 mb-1">{at('শিরোনাম (বাংলা)', 'Headline (BN)')}</label>
                         <input
-                          type="checkbox"
-                          checked={settings.organicMarketing?.promoPopup?.enabled ?? false}
+                          type="text"
+                          value={settings.organicMarketing?.promoPopup?.headlineBn || ''}
+                          onChange={(e) =>
+                            updateSettings({
+                              organicMarketing: {
+                                ...settings.organicMarketing!,
+                                promoPopup: { ...settings.organicMarketing!.promoPopup, headlineBn: e.target.value }
+                              }
+                            })
+                          }
+                          placeholder="স্বাগতম! প্রথম অর্ডারে ৳১০০ বিশেষ ছাড়!"
+                          className="w-full px-3 py-2 bg-slate-900 border border-slate-800 rounded-xl text-white"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[10px] text-slate-400 mb-1">{at('শিরোনাম (ইংরেজি)', 'Headline (EN)')}</label>
+                        <input
+                          type="text"
+                          value={settings.organicMarketing?.promoPopup?.headlineEn || ''}
+                          onChange={(e) =>
+                            updateSettings({
+                              organicMarketing: {
+                                ...settings.organicMarketing!,
+                                promoPopup: { ...settings.organicMarketing!.promoPopup, headlineEn: e.target.value }
+                              }
+                            })
+                          }
+                          placeholder="Welcome! Get ৳100 Instant Discount!"
+                          className="w-full px-3 py-2 bg-slate-900 border border-slate-800 rounded-xl text-white"
+                        />
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                      <div>
+                        <label className="block text-[10px] text-slate-400 mb-1">{at('বিস্তারিত বার্তা (বাংলা)', 'Subtext (BN)')}</label>
+                        <textarea
+                          rows={2}
+                          value={settings.organicMarketing?.promoPopup?.subtextBn || ''}
+                          onChange={(e) =>
+                            updateSettings({
+                              organicMarketing: {
+                                ...settings.organicMarketing!,
+                                promoPopup: { ...settings.organicMarketing!.promoPopup, subtextBn: e.target.value }
+                              }
+                            })
+                          }
+                          placeholder="বিশেষ কুপন ব্যবহার করে অর্ডার করুন..."
+                          className="w-full px-3 py-1.5 bg-slate-900 border border-slate-800 rounded-xl text-white resize-none"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[10px] text-slate-400 mb-1">{at('বিস্তারিত বার্তা (ইংরেজি)', 'Subtext (EN)')}</label>
+                        <textarea
+                          rows={2}
+                          value={settings.organicMarketing?.promoPopup?.subtextEn || ''}
+                          onChange={(e) =>
+                            updateSettings({
+                              organicMarketing: {
+                                ...settings.organicMarketing!,
+                                promoPopup: { ...settings.organicMarketing!.promoPopup, subtextEn: e.target.value }
+                              }
+                            })
+                          }
+                          placeholder="Apply our exclusive voucher at checkout for instant savings."
+                          className="w-full px-3 py-1.5 bg-slate-900 border border-slate-800 rounded-xl text-white resize-none"
+                        />
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                      <div>
+                        <label className="block text-[10px] text-slate-400 mb-1">{at('কুপন কোড', 'Coupon Code')}</label>
+                        <input
+                          type="text"
+                          value={settings.organicMarketing?.promoPopup?.couponCode || ''}
+                          onChange={(e) =>
+                            updateSettings({
+                              organicMarketing: {
+                                ...settings.organicMarketing!,
+                                promoPopup: { ...settings.organicMarketing!.promoPopup, couponCode: e.target.value.toUpperCase() }
+                              }
+                            })
+                          }
+                          placeholder="GIFT100"
+                          className="w-full px-2.5 py-1.5 bg-slate-900 border border-slate-800 rounded-lg text-emerald-400 font-mono uppercase"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[10px] text-slate-400 mb-1">{at('ছাড়ের পরিমাণ (৳)', 'Discount (৳)')}</label>
+                        <input
+                          type="number"
+                          min={1}
+                          value={settings.organicMarketing?.promoPopup?.discountAmount ?? 100}
                           onChange={(e) =>
                             updateSettings({
                               organicMarketing: {
                                 ...settings.organicMarketing!,
                                 promoPopup: {
                                   ...settings.organicMarketing!.promoPopup,
-                                  enabled: e.target.checked
+                                  discountAmount: Math.max(1, Number(e.target.value) || 0)
                                 }
                               }
                             })
                           }
-                          className="w-4 h-4 rounded text-emerald-600"
+                          className="w-full px-2.5 py-1.5 bg-slate-900 border border-slate-800 rounded-lg text-white font-mono"
                         />
-                        <span className="font-bold text-emerald-400">{at('চালু', 'Enabled')}</span>
-                      </label>
+                      </div>
+                      <div>
+                        <label className="block text-[10px] text-slate-400 mb-1">{at('মিনিমাম অর্ডার (৳)', 'Min Order (৳)')}</label>
+                        <input
+                          type="number"
+                          min={0}
+                          value={settings.organicMarketing?.promoPopup?.minOrder ?? 0}
+                          onChange={(e) =>
+                            updateSettings({
+                              organicMarketing: {
+                                ...settings.organicMarketing!,
+                                promoPopup: {
+                                  ...settings.organicMarketing!.promoPopup,
+                                  minOrder: Math.max(0, Number(e.target.value) || 0)
+                                }
+                              }
+                            })
+                          }
+                          className="w-full px-2.5 py-1.5 bg-slate-900 border border-slate-800 rounded-lg text-white font-mono"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[10px] text-slate-400 mb-1">{at('বিলম্ব (সেকেন্ড)', 'Delay (sec)')}</label>
+                        <input
+                          type="number"
+                          min={1}
+                          value={settings.organicMarketing?.promoPopup?.delaySeconds ?? 5}
+                          onChange={(e) =>
+                            updateSettings({
+                              organicMarketing: {
+                                ...settings.organicMarketing!,
+                                promoPopup: { ...settings.organicMarketing!.promoPopup, delaySeconds: Math.max(1, Number(e.target.value) || 1) }
+                              }
+                            })
+                          }
+                          className="w-full px-2.5 py-1.5 bg-slate-900 border border-slate-800 rounded-lg text-white font-mono"
+                        />
+                      </div>
                     </div>
-                    <div className="grid grid-cols-2 gap-2">
-                      <input
-                        type="text"
-                        value={settings.organicMarketing?.promoPopup?.headlineBn || ''}
-                        onChange={(e) =>
-                          updateSettings({
-                            organicMarketing: {
-                              ...settings.organicMarketing!,
-                              promoPopup: { ...settings.organicMarketing!.promoPopup, headlineBn: e.target.value }
-                            }
-                          })
-                        }
-                        placeholder="পপআপ শিরোনাম (বাংলা)"
-                        className="px-3 py-2 bg-slate-900 border border-slate-800 rounded-xl text-white"
-                      />
-                      <input
-                        type="text"
-                        value={settings.organicMarketing?.promoPopup?.headlineEn || ''}
-                        onChange={(e) =>
-                          updateSettings({
-                            organicMarketing: {
-                              ...settings.organicMarketing!,
-                              promoPopup: { ...settings.organicMarketing!.promoPopup, headlineEn: e.target.value }
-                            }
-                          })
-                        }
-                        placeholder="Popup Title (EN)"
-                        className="px-3 py-2 bg-slate-900 border border-slate-800 rounded-xl text-white"
-                      />
-                    </div>
-                    <div className="grid grid-cols-3 gap-2">
-                      <input
-                        type="text"
-                        value={settings.organicMarketing?.promoPopup?.couponCode || ''}
-                        onChange={(e) =>
-                          updateSettings({
-                            organicMarketing: {
-                              ...settings.organicMarketing!,
-                              promoPopup: { ...settings.organicMarketing!.promoPopup, couponCode: e.target.value.toUpperCase() }
-                            }
-                          })
-                        }
-                        placeholder="WELCOME100"
-                        className="px-3 py-2 bg-slate-900 border border-slate-800 rounded-xl text-emerald-400 font-mono uppercase"
-                      />
-                      <input
-                        type="text"
-                        value={settings.organicMarketing?.promoPopup?.discountLabelBn || ''}
-                        onChange={(e) =>
-                          updateSettings({
-                            organicMarketing: {
-                              ...settings.organicMarketing!,
-                              promoPopup: { ...settings.organicMarketing!.promoPopup, discountLabelBn: e.target.value }
-                            }
-                          })
-                        }
-                        placeholder="৳100 OFF"
-                        className="px-3 py-2 bg-slate-900 border border-slate-800 rounded-xl text-white"
-                      />
-                      <input
-                        type="number"
-                        min={1}
-                        value={settings.organicMarketing?.promoPopup?.delaySeconds ?? 8}
-                        onChange={(e) =>
-                          updateSettings({
-                            organicMarketing: {
-                              ...settings.organicMarketing!,
-                              promoPopup: { ...settings.organicMarketing!.promoPopup, delaySeconds: Number(e.target.value) }
-                            }
-                          })
-                        }
-                        placeholder="Delay (s)"
-                        className="px-3 py-2 bg-slate-900 border border-slate-800 rounded-xl text-white font-mono"
-                      />
+
+                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                      <div>
+                        <label className="block text-[10px] text-slate-400 mb-1">{at('ব্যাজ (বাংলা)', 'Badge (BN)')}</label>
+                        <input
+                          type="text"
+                          value={settings.organicMarketing?.promoPopup?.discountLabelBn || ''}
+                          onChange={(e) =>
+                            updateSettings({
+                              organicMarketing: {
+                                ...settings.organicMarketing!,
+                                promoPopup: { ...settings.organicMarketing!.promoPopup, discountLabelBn: e.target.value }
+                              }
+                            })
+                          }
+                          placeholder="৳১০০ ছাড়"
+                          className="w-full px-2.5 py-1.5 bg-slate-900 border border-slate-800 rounded-lg text-white"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[10px] text-slate-400 mb-1">{at('ব্যাজ (ইংরেজি)', 'Badge (EN)')}</label>
+                        <input
+                          type="text"
+                          value={settings.organicMarketing?.promoPopup?.discountLabelEn || ''}
+                          onChange={(e) =>
+                            updateSettings({
+                              organicMarketing: {
+                                ...settings.organicMarketing!,
+                                promoPopup: { ...settings.organicMarketing!.promoPopup, discountLabelEn: e.target.value }
+                              }
+                            })
+                          }
+                          placeholder="৳100 OFF"
+                          className="w-full px-2.5 py-1.5 bg-slate-900 border border-slate-800 rounded-lg text-white"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[10px] text-slate-400 mb-1">{at('বাটন (বাংলা)', 'CTA (BN)')}</label>
+                        <input
+                          type="text"
+                          value={settings.organicMarketing?.promoPopup?.ctaLabelBn || ''}
+                          onChange={(e) =>
+                            updateSettings({
+                              organicMarketing: {
+                                ...settings.organicMarketing!,
+                                promoPopup: { ...settings.organicMarketing!.promoPopup, ctaLabelBn: e.target.value }
+                              }
+                            })
+                          }
+                          placeholder="কোড কপি করুন"
+                          className="w-full px-2.5 py-1.5 bg-slate-900 border border-slate-800 rounded-lg text-white"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[10px] text-slate-400 mb-1">{at('বাটন (ইংরেজি)', 'CTA (EN)')}</label>
+                        <input
+                          type="text"
+                          value={settings.organicMarketing?.promoPopup?.ctaLabelEn || ''}
+                          onChange={(e) =>
+                            updateSettings({
+                              organicMarketing: {
+                                ...settings.organicMarketing!,
+                                promoPopup: { ...settings.organicMarketing!.promoPopup, ctaLabelEn: e.target.value }
+                              }
+                            })
+                          }
+                          placeholder="Copy Code"
+                          className="w-full px-2.5 py-1.5 bg-slate-900 border border-slate-800 rounded-lg text-white"
+                        />
+                      </div>
                     </div>
                   </div>
 
@@ -11129,6 +11300,176 @@ export const AdminDashboard: React.FC = () => {
                       placeholder="Warm, smiling, natural native Bangladeshi speaker on a friendly phone call..."
                       className="w-full px-3 py-2 bg-slate-950 border border-slate-800 rounded-xl text-xs text-slate-200"
                     />
+                  </div>
+
+                  {/* Shop Assistant Picture & Floating Voice Suggestion Setup */}
+                  <div className="p-3.5 rounded-xl bg-slate-950 border border-emerald-500/30 space-y-3">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="text-xs font-bold text-emerald-300 flex items-center gap-1.5">
+                        <ImageIcon className="w-3.5 h-3.5" />
+                        <span>{at('শপ অ্যাসিস্ট্যান্টের ছবি ও ভয়েস সাজেশন সেটআপ', 'Shop Assistant Picture & Voice Suggestion')}</span>
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          updateSettings(
+                            {
+                              aiCallSettings: {
+                                ...settings.aiCallSettings,
+                                assistantAvatarUrl: DEFAULT_SHOP_ASSISTANT_AVATAR
+                              }
+                            },
+                            { commit: true }
+                          )
+                        }
+                        className="px-2 py-1 rounded bg-slate-800 hover:bg-slate-700 text-[10px] font-bold text-slate-300 cursor-pointer"
+                      >
+                        {at('ডিফল্ট ছবি', 'Reset Default')}
+                      </button>
+                    </div>
+
+                    <div className="flex flex-col sm:flex-row sm:items-center gap-3">
+                      <div className="relative w-16 h-16 rounded-full overflow-hidden border-2 border-emerald-400 bg-slate-900 shrink-0 mx-auto sm:mx-0 shadow-md">
+                        <img
+                          src={settings.aiCallSettings?.assistantAvatarUrl || DEFAULT_SHOP_ASSISTANT_AVATAR}
+                          alt={settings.aiCallSettings?.agentName || 'Shop Assistant'}
+                          referrerPolicy="no-referrer"
+                          className="w-full h-full object-cover"
+                        />
+                      </div>
+
+                      <div className="flex-1 space-y-2 min-w-0">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <label className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-[11px] font-bold flex items-center gap-1.5 cursor-pointer">
+                            <Upload className="w-3.5 h-3.5" />
+                            <span>{at('অ্যাসিস্ট্যান্ট ছবি আপলোড', 'Upload Picture')}</span>
+                            <input
+                              type="file"
+                              accept="image/*"
+                              className="hidden"
+                              onChange={(e) => {
+                                const file = e.target.files?.[0];
+                                if (!file) return;
+                                const reader = new FileReader();
+                                reader.onload = () => {
+                                  const rawUrl = String(reader.result || '');
+                                  const imgEl = new window.Image();
+                                  imgEl.onload = () => {
+                                    const maxSide = 256;
+                                    const scale = Math.min(1, maxSide / Math.max(imgEl.width || maxSide, imgEl.height || maxSide));
+                                    const canvas = document.createElement('canvas');
+                                    canvas.width = Math.max(64, Math.round(imgEl.width * scale));
+                                    canvas.height = Math.max(64, Math.round(imgEl.height * scale));
+                                    const ctx = canvas.getContext('2d');
+                                    if (ctx) {
+                                      ctx.drawImage(imgEl, 0, 0, canvas.width, canvas.height);
+                                      const compressed = canvas.toDataURL('image/jpeg', 0.84);
+                                      updateSettings(
+                                        {
+                                          aiCallSettings: {
+                                            ...settings.aiCallSettings,
+                                            assistantAvatarUrl: compressed
+                                          }
+                                        },
+                                        { commit: true }
+                                      );
+                                      addToast('success', at('অ্যাসিস্ট্যান্ট ছবি আপডেট হয়েছে!', 'Shop Assistant Picture Updated!'), '');
+                                    }
+                                  };
+                                  imgEl.src = rawUrl;
+                                };
+                                reader.readAsDataURL(file);
+                                e.target.value = '';
+                              }}
+                            />
+                          </label>
+
+                          {mediaLibrary.length > 0 && (
+                            <select
+                              value=""
+                              onChange={(e) => {
+                                const chosenUrl = e.target.value;
+                                if (!chosenUrl) return;
+                                updateSettings(
+                                  {
+                                    aiCallSettings: {
+                                      ...settings.aiCallSettings,
+                                      assistantAvatarUrl: chosenUrl
+                                    }
+                                  },
+                                  { commit: true }
+                                );
+                                addToast('success', at('গ্যালারি থেকে ছবি সেট হয়েছে!', 'Assistant Avatar Selected!'), '');
+                              }}
+                              className="px-2.5 py-1.5 rounded-lg bg-slate-900 border border-slate-700 text-[11px] text-slate-200 font-semibold max-w-[170px]"
+                            >
+                              <option value="">{at('মিডিয়া গ্যালারি থেকে নিন...', 'Pick from Media Library...')}</option>
+                              {mediaLibrary.slice(0, 20).map((m) => (
+                                <option key={m.id} value={m.url}>
+                                  {m.name}
+                                </option>
+                              ))}
+                            </select>
+                          )}
+                        </div>
+
+                        <input
+                          type="url"
+                          value={settings.aiCallSettings?.assistantAvatarUrl || ''}
+                          onChange={(e) =>
+                            updateSettings({
+                              aiCallSettings: {
+                                ...settings.aiCallSettings,
+                                assistantAvatarUrl: e.target.value
+                              }
+                            })
+                          }
+                          placeholder={at('অথবা ছবির সরাসরি URL পেস্ট করুন...', 'Or paste custom photo URL (https://...)')}
+                          className="w-full px-2.5 py-1.5 rounded-lg bg-slate-900 border border-slate-800 text-[11px] text-slate-200 font-mono"
+                        />
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs pt-1">
+                      <div>
+                        <label className="block text-[10.5px] font-bold text-slate-300 mb-1">
+                          {at('অ্যাসিস্ট্যান্টের নাম', 'Assistant Display Name')}
+                        </label>
+                        <input
+                          type="text"
+                          value={settings.aiCallSettings?.agentName || ''}
+                          onChange={(e) =>
+                            updateSettings({
+                              aiCallSettings: {
+                                ...settings.aiCallSettings,
+                                agentName: e.target.value
+                              }
+                            })
+                          }
+                          placeholder="Suhana (সুহানা)"
+                          className="w-full px-2.5 py-1.5 rounded-lg bg-slate-900 border border-slate-800 text-xs text-white"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[10.5px] font-bold text-slate-300 mb-1">
+                          {at('চ্যাট বাটনে ভয়েস সাজেশন টেক্সট', 'Floating Button Voice Suggestion')}
+                        </label>
+                        <input
+                          type="text"
+                          value={settings.aiCallSettings?.assistantSuggestionBn || ''}
+                          onChange={(e) =>
+                            updateSettings({
+                              aiCallSettings: {
+                                ...settings.aiCallSettings,
+                                assistantSuggestionBn: e.target.value
+                              }
+                            })
+                          }
+                          placeholder="পণ্য, দাম ও ডেলিভারি জানতে ভয়েসে বলুন"
+                          className="w-full px-2.5 py-1.5 rounded-lg bg-slate-900 border border-slate-800 text-xs text-white"
+                        />
+                      </div>
+                    </div>
                   </div>
 
                   <button
@@ -14705,6 +15046,186 @@ export const AdminDashboard: React.FC = () => {
                 </div>
               </div>
 
+              {/* Welcome Discount Popup CMS (100% Editable Synced with Storefront) */}
+              <div className="p-6 rounded-2xl bg-slate-900 border border-amber-500/30 space-y-4 text-xs">
+                <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-800 pb-3">
+                  <div>
+                    <h4 className="font-bold text-white text-sm flex items-center gap-2">
+                      <Sparkles className="w-4 h-4 text-amber-400" />
+                      <span>{at('ওয়েলকাম ডিসকাউন্ট পপআপ এডিটর (এডিটযোগ্য)', 'Welcome Discount Popup Editor (Editable)')}</span>
+                    </h4>
+                    <p className="text-[11px] text-slate-400">
+                      {at(
+                        '"Welcome! Get ৳100 Instant Discount!" শিরোনাম, বিবরণ, কুপন কোড ও টাকার পরিমাণ সরাসরি এখান থেকে পরিবর্তন করুন।',
+                        'Edit "Welcome! Get ৳100 Instant Discount!" headline, subtext, coupon code, discount amount, and visibility.'
+                      )}
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-3">
+                    <label className="flex items-center gap-1.5 font-bold text-emerald-400 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={settings.organicMarketing?.promoPopup?.enabled ?? false}
+                        onChange={(e) =>
+                          updateSettings({
+                            organicMarketing: {
+                              ...settings.organicMarketing!,
+                              promoPopup: { ...settings.organicMarketing!.promoPopup, enabled: e.target.checked }
+                            }
+                          })
+                        }
+                        className="w-4 h-4 accent-emerald-500 rounded"
+                      />
+                      <span>{at('চালু', 'Enabled')}</span>
+                    </label>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        saveSettingsChanges(
+                          at('ওয়েলকাম ডিসকাউন্ট সেভ!', 'Welcome Discount Saved!'),
+                          at('নতুন ওয়েলকাম অফার সেভ হয়েছে।', 'Welcome offer updated & synced.')
+                        )
+                      }
+                      className="px-3.5 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold flex items-center gap-1.5 cursor-pointer"
+                    >
+                      <Save className="w-3.5 h-3.5" />
+                      <span>{at('সেভ করুন', 'Save Popup')}</span>
+                    </button>
+                  </div>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                  <div className="lg:col-span-2">
+                    <label className="block text-slate-300 font-bold mb-1">{at('শিরোনাম (বাংলা)', 'Headline (BN)')}</label>
+                    <input
+                      type="text"
+                      value={settings.organicMarketing?.promoPopup?.headlineBn || ''}
+                      onChange={(e) =>
+                        updateSettings({
+                          organicMarketing: {
+                            ...settings.organicMarketing!,
+                            promoPopup: { ...settings.organicMarketing!.promoPopup, headlineBn: e.target.value }
+                          }
+                        })
+                      }
+                      className="w-full px-3 py-2 bg-slate-950 border border-slate-800 rounded-xl text-white"
+                    />
+                  </div>
+                  <div className="lg:col-span-2">
+                    <label className="block text-slate-300 font-bold mb-1">{at('শিরোনাম (ইংরেজি)', 'Headline (EN)')}</label>
+                    <input
+                      type="text"
+                      value={settings.organicMarketing?.promoPopup?.headlineEn || ''}
+                      onChange={(e) =>
+                        updateSettings({
+                          organicMarketing: {
+                            ...settings.organicMarketing!,
+                            promoPopup: { ...settings.organicMarketing!.promoPopup, headlineEn: e.target.value }
+                          }
+                        })
+                      }
+                      className="w-full px-3 py-2 bg-slate-950 border border-slate-800 rounded-xl text-white"
+                    />
+                  </div>
+                  <div className="lg:col-span-2">
+                    <label className="block text-slate-300 font-bold mb-1">{at('বিস্তারিত বিবরণ (বাংলা)', 'Subtext (BN)')}</label>
+                    <input
+                      type="text"
+                      value={settings.organicMarketing?.promoPopup?.subtextBn || ''}
+                      onChange={(e) =>
+                        updateSettings({
+                          organicMarketing: {
+                            ...settings.organicMarketing!,
+                            promoPopup: { ...settings.organicMarketing!.promoPopup, subtextBn: e.target.value }
+                          }
+                        })
+                      }
+                      className="w-full px-3 py-2 bg-slate-950 border border-slate-800 rounded-xl text-white"
+                    />
+                  </div>
+                  <div className="lg:col-span-2">
+                    <label className="block text-slate-300 font-bold mb-1">{at('বিস্তারিত বিবরণ (ইংরেজি)', 'Subtext (EN)')}</label>
+                    <input
+                      type="text"
+                      value={settings.organicMarketing?.promoPopup?.subtextEn || ''}
+                      onChange={(e) =>
+                        updateSettings({
+                          organicMarketing: {
+                            ...settings.organicMarketing!,
+                            promoPopup: { ...settings.organicMarketing!.promoPopup, subtextEn: e.target.value }
+                          }
+                        })
+                      }
+                      className="w-full px-3 py-2 bg-slate-950 border border-slate-800 rounded-xl text-white"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-slate-300 font-bold mb-1">{at('কুপন কোড', 'Coupon Code')}</label>
+                    <input
+                      type="text"
+                      value={settings.organicMarketing?.promoPopup?.couponCode || ''}
+                      onChange={(e) =>
+                        updateSettings({
+                          organicMarketing: {
+                            ...settings.organicMarketing!,
+                            promoPopup: { ...settings.organicMarketing!.promoPopup, couponCode: e.target.value.toUpperCase() }
+                          }
+                        })
+                      }
+                      className="w-full px-3 py-2 bg-slate-950 border border-slate-800 rounded-xl text-emerald-400 font-mono uppercase"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-slate-300 font-bold mb-1">{at('ছাড়ের পরিমাণ (৳)', 'Discount (৳)')}</label>
+                    <input
+                      type="number"
+                      min={1}
+                      value={settings.organicMarketing?.promoPopup?.discountAmount ?? 100}
+                      onChange={(e) =>
+                        updateSettings({
+                          organicMarketing: {
+                            ...settings.organicMarketing!,
+                            promoPopup: { ...settings.organicMarketing!.promoPopup, discountAmount: Math.max(1, Number(e.target.value) || 0) }
+                          }
+                        })
+                      }
+                      className="w-full px-3 py-2 bg-slate-950 border border-slate-800 rounded-xl text-white font-mono"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-slate-300 font-bold mb-1">{at('ব্যাজ (বাংলা)', 'Badge (BN)')}</label>
+                    <input
+                      type="text"
+                      value={settings.organicMarketing?.promoPopup?.discountLabelBn || ''}
+                      onChange={(e) =>
+                        updateSettings({
+                          organicMarketing: {
+                            ...settings.organicMarketing!,
+                            promoPopup: { ...settings.organicMarketing!.promoPopup, discountLabelBn: e.target.value }
+                          }
+                        })
+                      }
+                      className="w-full px-3 py-2 bg-slate-950 border border-slate-800 rounded-xl text-white"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-slate-300 font-bold mb-1">{at('ব্যাজ (ইংরেজি)', 'Badge (EN)')}</label>
+                    <input
+                      type="text"
+                      value={settings.organicMarketing?.promoPopup?.discountLabelEn || ''}
+                      onChange={(e) =>
+                        updateSettings({
+                          organicMarketing: {
+                            ...settings.organicMarketing!,
+                            promoPopup: { ...settings.organicMarketing!.promoPopup, discountLabelEn: e.target.value }
+                          }
+                        })
+                      }
+                      className="w-full px-3 py-2 bg-slate-950 border border-slate-800 rounded-xl text-white"
+                    />
+                  </div>
+                </div>
+              </div>
+
               <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
                 {/* Payment Numbers */}
                 <div className="p-6 rounded-2xl bg-slate-900 border border-slate-800 space-y-4">
@@ -16691,7 +17212,7 @@ echo json_encode(['success' => false, 'error' => 'Unknown action']);
                                   <button
                                     type="button"
                                     onClick={() => setEditingBlockedPhoneIdx(null)}
-                                    className="text-slate-300 hover:text-white cursor-pointer"
+                                    className="w-4 h-4 inline-flex items-center justify-center rounded bg-rose-600 hover:bg-rose-700 text-white cursor-pointer"
                                   >
                                     <X className="w-3 h-3" />
                                   </button>
@@ -17894,7 +18415,7 @@ echo json_encode(['success' => false, 'error' => 'Unknown action']);
                         <button
                           type="button"
                           onClick={() => setViewingWalletCustomer(null)}
-                          className="p-1 rounded-lg bg-slate-800 text-slate-300 cursor-pointer"
+                          className="p-1 rounded-lg bg-rose-600 hover:bg-rose-700 text-white cursor-pointer"
                         >
                           <X className="w-4 h-4" />
                         </button>
@@ -18137,7 +18658,7 @@ echo json_encode(['success' => false, 'error' => 'Unknown action']);
           <div className="relative w-full max-w-2xl bg-slate-900 border border-slate-800 rounded-3xl p-6 shadow-2xl overflow-y-auto max-h-[90vh]">
             <button
               onClick={() => setSelectedOrderDetails(null)}
-              className="absolute top-4 right-4 p-2 text-slate-400 hover:text-white rounded-full bg-slate-800"
+              className="absolute top-4 right-4 p-2 text-white rounded-full bg-rose-600 hover:bg-rose-700 cursor-pointer"
             >
               <X className="w-4 h-4" />
             </button>
@@ -18217,7 +18738,7 @@ echo json_encode(['success' => false, 'error' => 'Unknown action']);
           <div className="relative w-full max-w-lg bg-slate-900 border border-slate-800 rounded-3xl p-6 shadow-2xl">
             <button
               onClick={() => setEditingOrder(null)}
-              className="absolute top-4 right-4 p-2 text-slate-400 hover:text-white rounded-full bg-slate-800"
+              className="absolute top-4 right-4 p-2 text-white rounded-full bg-rose-600 hover:bg-rose-700 cursor-pointer"
             >
               <X className="w-4 h-4" />
             </button>
@@ -18313,7 +18834,7 @@ echo json_encode(['success' => false, 'error' => 'Unknown action']);
             <button
               type="button"
               onClick={() => setEditingInquiry(null)}
-              className="absolute top-4 right-4 p-2 text-slate-400 hover:text-white rounded-full bg-slate-800 cursor-pointer"
+              className="absolute top-4 right-4 p-2 text-white rounded-full bg-rose-600 hover:bg-rose-700 cursor-pointer"
             >
               <X className="w-4 h-4" />
             </button>
@@ -18397,7 +18918,7 @@ echo json_encode(['success' => false, 'error' => 'Unknown action']);
           <div className="relative w-full max-w-2xl bg-slate-900 border border-slate-800 rounded-3xl p-6 shadow-2xl overflow-y-auto max-h-[92vh]">
             <button
               onClick={() => setIsProductModalOpen(false)}
-              className="absolute top-4 right-4 p-2 text-slate-400 hover:text-white rounded-full bg-slate-800"
+              className="absolute top-4 right-4 p-2 text-white rounded-full bg-rose-600 hover:bg-rose-700 cursor-pointer"
             >
               <X className="w-4 h-4" />
             </button>
@@ -19485,7 +20006,7 @@ echo json_encode(['success' => false, 'error' => 'Unknown action']);
           <div className="relative w-full max-w-md bg-slate-900 border border-slate-800 rounded-3xl p-6 shadow-2xl">
             <button
               onClick={() => setIsCategoryModalOpen(false)}
-              className="absolute top-4 right-4 p-2 text-slate-400 hover:text-white rounded-full bg-slate-800"
+              className="absolute top-4 right-4 p-2 text-white rounded-full bg-rose-600 hover:bg-rose-700 cursor-pointer"
             >
               <X className="w-4 h-4" />
             </button>
@@ -19569,7 +20090,7 @@ echo json_encode(['success' => false, 'error' => 'Unknown action']);
                     <button
                       type="button"
                       onClick={() => setCategoryForm({ ...categoryForm, iconImage: '' })}
-                      className="px-2 py-1.5 bg-rose-950/60 text-rose-300 rounded-lg font-bold cursor-pointer"
+                      className="px-2 py-1.5 bg-rose-600 hover:bg-rose-700 text-white rounded-lg font-bold cursor-pointer"
                     >
                       ✕
                     </button>
@@ -19641,7 +20162,7 @@ echo json_encode(['success' => false, 'error' => 'Unknown action']);
                               subcategories: (categoryForm.subcategories || []).filter((_, i) => i !== idx)
                             })
                           }
-                          className="text-rose-400 hover:text-rose-300 font-bold cursor-pointer"
+                          className="w-5 h-5 inline-flex items-center justify-center rounded bg-rose-600 hover:bg-rose-700 text-white font-bold cursor-pointer"
                         >
                           ✕
                         </button>
@@ -19680,7 +20201,7 @@ echo json_encode(['success' => false, 'error' => 'Unknown action']);
           <div className="relative w-full max-w-lg bg-slate-900 border border-slate-800 rounded-3xl p-6 shadow-2xl overflow-y-auto max-h-[90vh]">
             <button
               onClick={() => setIsSliderModalOpen(false)}
-              className="absolute top-4 right-4 p-2 text-slate-400 hover:text-white rounded-full bg-slate-800"
+              className="absolute top-4 right-4 p-2 text-white rounded-full bg-rose-600 hover:bg-rose-700 cursor-pointer"
             >
               <X className="w-4 h-4" />
             </button>
@@ -19951,7 +20472,7 @@ echo json_encode(['success' => false, 'error' => 'Unknown action']);
           <div className="relative w-full max-w-md bg-slate-900 border border-slate-800 rounded-3xl p-6 shadow-2xl">
             <button
               onClick={() => setIsUserModalOpen(false)}
-              className="absolute top-4 right-4 p-2 text-slate-400 hover:text-white rounded-full bg-slate-800"
+              className="absolute top-4 right-4 p-2 text-white rounded-full bg-rose-600 hover:bg-rose-700 cursor-pointer"
             >
               <X className="w-4 h-4" />
             </button>
@@ -20023,7 +20544,7 @@ echo json_encode(['success' => false, 'error' => 'Unknown action']);
           <div className="relative w-full max-w-md bg-slate-900 border border-slate-800 rounded-3xl p-6 shadow-2xl">
             <button
               onClick={() => setIsReviewModalOpen(false)}
-              className="absolute top-4 right-4 p-2 text-slate-400 hover:text-white rounded-full bg-slate-800"
+              className="absolute top-4 right-4 p-2 text-white rounded-full bg-rose-600 hover:bg-rose-700 cursor-pointer"
             >
               <X className="w-4 h-4" />
             </button>
@@ -20149,7 +20670,7 @@ echo json_encode(['success' => false, 'error' => 'Unknown action']);
           <div className="relative w-full max-w-lg max-h-[90vh] overflow-y-auto bg-slate-900 border border-slate-800 rounded-3xl p-6 shadow-2xl">
             <button
               onClick={() => setIsAddOrderModalOpen(false)}
-              className="sticky top-0 float-right p-2 text-slate-400 hover:text-white rounded-full bg-slate-800"
+              className="sticky top-0 float-right p-2 text-white rounded-full bg-rose-600 hover:bg-rose-700 cursor-pointer"
             >
               <X className="w-4 h-4" />
             </button>
@@ -20358,7 +20879,7 @@ echo json_encode(['success' => false, 'error' => 'Unknown action']);
             <button
               type="button"
               onClick={() => setIsSpinModalOpen(false)}
-              className="absolute top-4 right-4 p-2 text-slate-400 hover:text-white rounded-full bg-slate-800 cursor-pointer"
+              className="absolute top-4 right-4 p-2 text-white rounded-full bg-rose-600 hover:bg-rose-700 cursor-pointer"
             >
               <X className="w-4 h-4" />
             </button>
@@ -20592,7 +21113,7 @@ echo json_encode(['success' => false, 'error' => 'Unknown action']);
           <div className="relative w-full max-w-md bg-slate-900 border border-slate-800 rounded-3xl p-6 shadow-2xl space-y-4">
             <button
               onClick={() => setEditingTopUp(null)}
-              className="absolute top-4 right-4 p-2 text-slate-400 hover:text-white rounded-full bg-slate-800 cursor-pointer"
+              className="absolute top-4 right-4 p-2 text-white rounded-full bg-rose-600 hover:bg-rose-700 cursor-pointer"
             >
               <X className="w-4 h-4" />
             </button>
@@ -20691,7 +21212,7 @@ echo json_encode(['success' => false, 'error' => 'Unknown action']);
           <div className="relative w-full max-w-lg bg-slate-900 border border-slate-800 rounded-3xl p-6 shadow-2xl space-y-4">
             <button
               onClick={() => setViewingTopUpActivity(null)}
-              className="absolute top-4 right-4 p-2 text-slate-400 hover:text-white rounded-full bg-slate-800 cursor-pointer"
+              className="absolute top-4 right-4 p-2 text-white rounded-full bg-rose-600 hover:bg-rose-700 cursor-pointer"
             >
               <X className="w-4 h-4" />
             </button>
@@ -20735,7 +21256,7 @@ echo json_encode(['success' => false, 'error' => 'Unknown action']);
             <button
               type="button"
               onClick={() => setEditingAbandonedCart(null)}
-              className="absolute top-4 right-4 p-2 text-slate-400 hover:text-white rounded-full bg-slate-800 cursor-pointer"
+              className="absolute top-4 right-4 p-2 text-white rounded-full bg-rose-600 hover:bg-rose-700 cursor-pointer"
             >
               <X className="w-4 h-4" />
             </button>
@@ -20827,7 +21348,7 @@ echo json_encode(['success' => false, 'error' => 'Unknown action']);
             <button
               type="button"
               onClick={() => setEditingLoyaltyAcc(null)}
-              className="absolute top-4 right-4 p-2 text-slate-400 hover:text-white rounded-full bg-slate-800 cursor-pointer"
+              className="absolute top-4 right-4 p-2 text-white rounded-full bg-rose-600 hover:bg-rose-700 cursor-pointer"
             >
               <X className="w-4 h-4" />
             </button>
@@ -20869,7 +21390,7 @@ echo json_encode(['success' => false, 'error' => 'Unknown action']);
             <button
               type="button"
               onClick={() => setViewingLoyaltyHistoryAcc(null)}
-              className="absolute top-4 right-4 p-2 text-slate-400 hover:text-white rounded-full bg-slate-800 cursor-pointer"
+              className="absolute top-4 right-4 p-2 text-white rounded-full bg-rose-600 hover:bg-rose-700 cursor-pointer"
             >
               <X className="w-4 h-4" />
             </button>
@@ -20908,7 +21429,7 @@ echo json_encode(['success' => false, 'error' => 'Unknown action']);
             <button
               type="button"
               onClick={() => setEditingCustomerAccount(null)}
-              className="absolute top-4 right-4 p-2 text-slate-400 hover:text-white rounded-full bg-slate-800 cursor-pointer"
+              className="absolute top-4 right-4 p-2 text-white rounded-full bg-rose-600 hover:bg-rose-700 cursor-pointer"
             >
               <X className="w-4 h-4" />
             </button>

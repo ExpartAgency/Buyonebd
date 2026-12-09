@@ -18,6 +18,7 @@ import {
   type Firestore
 } from 'firebase/firestore';
 import firebaseConfig from '../firebase-applet-config.json';
+import { DEFAULT_PRODUCT_IMAGE } from './assets/defaultAssets';
 import {
   AbandonedCart,
   Category,
@@ -625,6 +626,14 @@ export async function saveStorefrontSettingsToFirestore(
           });
           continue;
         }
+        if (key === 'aiCallSettings' && val && typeof val === 'object') {
+          const av = String(val.assistantAvatarUrl || '');
+          picked.aiCallSettings = stripUndefinedDeep({
+            ...val,
+            assistantAvatarUrl: av.startsWith('data:') && av.length > 120000 ? '' : av
+          });
+          continue;
+        }
         picked[key] = stripUndefinedDeep(val);
       }
     }
@@ -756,7 +765,7 @@ export async function saveProductToFirestore(product: Product): Promise<void> {
     picked.images =
       cleanImages.length > 0
         ? cleanImages
-        : ['https://images.unsplash.com/photo-1523275335684-37898b6baf30?w=600'];
+        : [DEFAULT_PRODUCT_IMAGE];
     if (
       picked.seo?.ogImage &&
       typeof picked.seo.ogImage === 'string' &&

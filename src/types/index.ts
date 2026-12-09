@@ -556,6 +556,9 @@ export interface StoreSettings {
     agentGender: 'female' | 'male';
     voiceName?: string;
     humanTone?: string;
+    assistantAvatarUrl?: string;
+    assistantSuggestionBn?: string;
+    assistantSuggestionEn?: string;
     delaySeconds: number;
     voiceSpeed: number;
     banglaScript: string;
@@ -910,6 +913,10 @@ export interface OrganicMarketingSettings {
     couponCode: string;
     discountLabelBn: string;
     discountLabelEn: string;
+    discountAmount?: number;
+    minOrder?: number;
+    ctaLabelBn?: string;
+    ctaLabelEn?: string;
     delaySeconds: number;
   };
   socialShareDiscount: {
@@ -1004,6 +1011,8 @@ export interface CustomerProfile {
   savedCoupons?: CustomerCoupon[];
   checkIn?: DailyCheckInState;
   loyaltyHistory?: LoyaltyHistoryItem[];
+  createdAt?: string;
+  updatedAt?: string;
 }
 
 export interface WhatsAppMarketingTemplates {
@@ -1104,6 +1113,7 @@ export interface WalletTopUpRequest {
   processedAt?: string;
   decidedAt?: string;
   decidedBy?: string;
+  updatedAt?: string;
   activityLog?: WalletTopUpActivity[];
 }
 

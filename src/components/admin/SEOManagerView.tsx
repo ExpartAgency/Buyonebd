@@ -356,7 +356,7 @@ export const SEOManagerView: React.FC<SEOManagerViewProps> = ({ onImageUpload })
                       <button
                         type="button"
                         onClick={() => setEditingKeywordIdx(null)}
-                        className="p-0.5 text-slate-400 hover:text-white cursor-pointer"
+                        className="p-0.5 rounded bg-rose-600 hover:bg-rose-700 text-white cursor-pointer transition-colors"
                         title="Cancel"
                       >
                         <X className="w-3 h-3" />

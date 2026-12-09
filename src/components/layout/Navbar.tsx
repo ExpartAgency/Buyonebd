@@ -328,7 +328,7 @@ export const Navbar: React.FC<NavbarProps> = ({ onOpenMobileCategories, onSelect
             <button
               type="button"
               onClick={() => setSearchQuery('')}
-              className="p-1.5 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 cursor-pointer"
+              className="p-1.5 rounded-full text-rose-600 hover:text-rose-700 hover:bg-rose-50 dark:text-rose-400 dark:hover:bg-rose-950/60 cursor-pointer transition-colors"
               aria-label="Clear search"
             >
               <X className="w-3.5 h-3.5" />
@@ -435,7 +435,7 @@ export const Navbar: React.FC<NavbarProps> = ({ onOpenMobileCategories, onSelect
             <button
               type="button"
               onClick={() => setSearchQuery('')}
-              className="p-1 text-slate-400 hover:text-slate-600 cursor-pointer"
+              className="p-1 rounded-full text-rose-600 hover:text-rose-700 hover:bg-rose-50 dark:text-rose-400 dark:hover:bg-rose-950/60 cursor-pointer transition-colors"
               aria-label="Clear search"
             >
               <X className="w-3.5 h-3.5" />

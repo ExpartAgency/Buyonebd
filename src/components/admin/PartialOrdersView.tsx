@@ -490,7 +490,8 @@ export const PartialOrdersView: React.FC<PartialOrdersViewProps> = ({ onOpenInvo
             <button
               type="button"
               onClick={() => setCollectingOrder(null)}
-              className="absolute top-4 right-4 p-2 rounded-full bg-slate-800 text-slate-400 hover:text-white cursor-pointer"
+              aria-label="Close"
+              className="absolute top-4 right-4 p-2 rounded-full bg-rose-600 hover:bg-rose-700 text-white cursor-pointer transition-colors"
             >
               <X className="w-4 h-4" />
             </button>

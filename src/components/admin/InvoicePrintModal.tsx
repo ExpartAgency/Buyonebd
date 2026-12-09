@@ -152,7 +152,7 @@ export const InvoicePrintModal: React.FC<InvoicePrintModalProps> = ({
             type="button"
             onClick={onClose}
             aria-label="Close Print Preview"
-            className="p-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 cursor-pointer"
+            className="p-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white cursor-pointer transition-colors"
           >
             <X className="w-4 h-4" />
           </button>

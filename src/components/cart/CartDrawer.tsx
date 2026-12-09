@@ -103,7 +103,7 @@ export const CartDrawer: React.FC = () => {
             </div>
             <button
               onClick={() => setIsCartOpen(false)}
-              className="p-1.5 rounded-full hover:bg-slate-200 dark:hover:bg-slate-800 text-slate-500 cursor-pointer"
+              className="p-1.5 rounded-full bg-rose-600 hover:bg-rose-700 text-white cursor-pointer transition-colors"
               aria-label="Close"
             >
               <X className="w-5 h-5" />

@@ -130,7 +130,7 @@ export const CustomerLoginModal: React.FC = () => {
 
         <button
           onClick={() => setIsCustomerLoginOpen(false)}
-          className="absolute top-4 right-4 p-2 rounded-full bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-500 dark:text-slate-300 cursor-pointer transition-colors"
+          className="absolute top-4 right-4 p-2 rounded-full bg-rose-600 hover:bg-rose-700 text-white cursor-pointer transition-colors"
           aria-label="Close"
         >
           <X className="w-4 h-4" />

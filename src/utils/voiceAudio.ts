@@ -13,6 +13,11 @@ let audioUnlocked = false;
 // In-memory LRU cache of generated WAV data URIs so preloaded & repeat lines start instantaneously
 const clientTtsCache = new Map<string, string>();
 const inflightTtsRequests = new Map<string, Promise<string | null>>();
+let studioTtsCooldownUntil = 0;
+
+export function clearStudioTtsCooldown() {
+  studioTtsCooldownUntil = 0;
+}
 
 function getTtsCacheKey(text: string, voice: string, lang: 'bn' | 'en', style?: string): string {
   return `${voice}::${lang}::${(style || '').slice(0, 40)}::${text.slice(0, 900)}`;
@@ -68,6 +73,7 @@ export function cleanTextForClearSpeech(raw: string): string {
     .replace(/[#*_`~•👉📘🛒🚚💬✅❌🔊🎧]/g, ' ')
     .replace(/[()[\]{}|]/g, ', ')
     .replace(/৳\s*([\d,]+(?:\.\d+)?)/g, (_m, amt) => `${String(amt).replace(/,/g, '')} টাকা`)
+    .replace(/buyonebd\.com/gi, 'বাইওয়ান বিডি ডট কম')
     .replace(/BuyOne\s*BD/gi, 'বাইওয়ান বিডি')
     .replace(/BuyOne/gi, 'বাইওয়ান')
     .replace(/Cash on Delivery/gi, 'ক্যাশ অন ডেলিভারি')
@@ -142,6 +148,7 @@ export async function fetchStudioTtsAudioUrl(
     style?: string;
     lang?: 'bn' | 'en';
     timeoutMs?: number;
+    bypassCooldown?: boolean;
   }
 ): Promise<string | null> {
   const clean = cleanTextForClearSpeech(text);
@@ -156,13 +163,16 @@ export async function fetchStudioTtsAudioUrl(
   if (clientTtsCache.has(cacheKey)) {
     return clientTtsCache.get(cacheKey) || null;
   }
+  if (!options?.bypassCooldown && Date.now() < studioTtsCooldownUntil) {
+    return null;
+  }
   if (inflightTtsRequests.has(cacheKey)) {
     return inflightTtsRequests.get(cacheKey) || null;
   }
 
   const reqPromise = (async () => {
     const controller = new AbortController();
-    const timeoutMs = options?.timeoutMs ?? 12000;
+    const timeoutMs = options?.timeoutMs ?? 20000;
     const timer = setTimeout(() => controller.abort(), timeoutMs);
     try {
       const resp = await fetch('/api/tts', {
@@ -176,9 +186,18 @@ export async function fetchStudioTtsAudioUrl(
         }),
         signal: controller.signal
       });
+      if (resp.status === 429) {
+        studioTtsCooldownUntil = Date.now() + 3 * 60 * 1000;
+        return null;
+      }
       if (!resp.ok) return null;
       const data = await resp.json().catch(() => null);
+      if (data?.quotaExceeded) {
+        const secs = Math.min(300, Math.max(90, Number(data.retryAfterSeconds || 180)));
+        studioTtsCooldownUntil = Date.now() + secs * 1000;
+      }
       if (data?.audioUrl) {
+        studioTtsCooldownUntil = 0;
         setBoundedClientCache(cacheKey, data.audioUrl);
         return String(data.audioUrl);
       }
@@ -203,7 +222,7 @@ export function preloadStudioTts(
     lang?: 'bn' | 'en';
   }
 ) {
-  fetchStudioTtsAudioUrl(text, { ...options, timeoutMs: 12000 }).catch(() => {});
+  return fetchStudioTtsAudioUrl(text, { ...options, timeoutMs: 20000 }).catch(() => null);
 }
 
 async function playWavDataUriViaWebAudio(
@@ -316,10 +335,10 @@ export async function speakClearText(
   const token = activePlaybackToken;
   const isBangla =
     options?.lang === 'bn' || (options?.lang !== 'en' && /[\u0980-\u09FF]/.test(clean));
-  const targetSpeed = Math.min(1.2, Math.max(0.82, options?.speed || 0.98));
+  const targetSpeed = Math.min(1.2, Math.max(0.82, options?.speed || 0.96));
 
   if (options?.preferStudioTts !== false) {
-    const timeoutMs = Math.max(4000, options?.fastStartMs ?? 12000);
+    const timeoutMs = Math.max(8000, options?.fastStartMs ?? 20000);
     const audioUrl = await fetchStudioTtsAudioUrl(clean, {
       voice: options?.voice || 'Kore',
       style: options?.style,

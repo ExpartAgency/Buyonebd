@@ -57,7 +57,7 @@ export const WaitlistModal: React.FC<WaitlistModalProps> = ({ product, onClose }
         <button
           type="button"
           onClick={onClose}
-          className="absolute top-3.5 right-3.5 p-2 rounded-full text-slate-400 hover:text-slate-700 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+          className="absolute top-3.5 right-3.5 p-2 rounded-full bg-rose-600 hover:bg-rose-700 text-white cursor-pointer transition-colors"
           aria-label="Close waitlist modal"
         >
           <X className="w-4 h-4" />

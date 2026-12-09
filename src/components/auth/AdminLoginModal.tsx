@@ -281,7 +281,7 @@ export const AdminLoginModal: React.FC<AdminLoginModalProps> = ({ onSuccessNavig
         <button
           type="button"
           onClick={handleClose}
-          className="absolute top-4 right-4 p-2 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 rounded-full hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer"
+          className="absolute top-4 right-4 p-2 bg-rose-600 hover:bg-rose-700 text-white rounded-full transition-colors cursor-pointer"
           aria-label="Close"
         >
           <X className="w-5 h-5" />

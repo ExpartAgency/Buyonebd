@@ -168,7 +168,7 @@ export const LuckySpinModal: React.FC<LuckySpinModalProps> = ({
       >
         <button
           onClick={onClose}
-          className="absolute top-3.5 right-3.5 p-2 bg-slate-800/80 hover:bg-slate-700 rounded-full text-slate-300 cursor-pointer transition-colors"
+          className="absolute top-3.5 right-3.5 p-2 bg-rose-600 hover:bg-rose-700 rounded-full text-white cursor-pointer transition-colors"
           aria-label="Close"
         >
           <X className="w-4 h-4" />

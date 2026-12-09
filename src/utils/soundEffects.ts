@@ -112,7 +112,7 @@ class AudioEngine {
     }
   }
 
-  // Soft single-tone outgoing ringback when waiting for remote answer
+  // Authentic dual-tone outgoing ringback when dialing Shop Assistant
   startOutgoingRingback() {
     if (this.isRinging) return;
     this.isRinging = true;
@@ -122,18 +122,33 @@ class AudioEngine {
       try {
         const ctx = this.getContext();
         const now = ctx.currentTime;
-        const osc = ctx.createOscillator();
-        const gain = ctx.createGain();
-        osc.type = 'sine';
-        osc.frequency.value = 425;
-        gain.gain.setValueAtTime(0, now);
-        gain.gain.linearRampToValueAtTime(0.06, now + 0.04);
-        gain.gain.setValueAtTime(0.06, now + 0.9);
-        gain.gain.linearRampToValueAtTime(0.001, now + 1.05);
-        osc.connect(gain);
-        gain.connect(ctx.destination);
-        osc.start(now);
-        osc.stop(now + 1.1);
+        // Two crisp ring pulses (0..0.42s and 0.62..1.08s) like a real phone call ringback
+        [
+          { start: 0, dur: 0.42 },
+          { start: 0.62, dur: 0.45 }
+        ].forEach(({ start, dur }) => {
+          const osc1 = ctx.createOscillator();
+          const osc2 = ctx.createOscillator();
+          const gain = ctx.createGain();
+          osc1.type = 'sine';
+          osc2.type = 'sine';
+          osc1.frequency.value = 400;
+          osc2.frequency.value = 450;
+
+          const t0 = now + start;
+          gain.gain.setValueAtTime(0, t0);
+          gain.gain.linearRampToValueAtTime(0.085, t0 + 0.025);
+          gain.gain.setValueAtTime(0.085, t0 + dur - 0.04);
+          gain.gain.linearRampToValueAtTime(0.001, t0 + dur);
+
+          osc1.connect(gain);
+          osc2.connect(gain);
+          gain.connect(ctx.destination);
+          osc1.start(t0);
+          osc2.start(t0);
+          osc1.stop(t0 + dur + 0.02);
+          osc2.stop(t0 + dur + 0.02);
+        });
       } catch {}
     };
 
@@ -144,7 +159,29 @@ class AudioEngine {
       } else {
         clearInterval(this.ringInterval);
       }
-    }, 3200);
+    }, 2400);
+  }
+
+  // Subtle realistic receiver pickup tone when a voice call connects
+  playCallConnectedTone() {
+    try {
+      const ctx = this.getContext();
+      const now = ctx.currentTime;
+      [660, 880].forEach((freq, idx) => {
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        const t0 = now + idx * 0.07;
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(freq, t0);
+        gain.gain.setValueAtTime(0, t0);
+        gain.gain.linearRampToValueAtTime(0.09, t0 + 0.015);
+        gain.gain.exponentialRampToValueAtTime(0.001, t0 + 0.14);
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.start(t0);
+        osc.stop(t0 + 0.16);
+      });
+    } catch {}
   }
 
   // Distinct crisp double-ping for incoming customer live chat / inquiry

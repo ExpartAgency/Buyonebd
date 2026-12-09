@@ -538,7 +538,7 @@ export const AffiliateAdminView: React.FC = () => {
                 <h4 className="font-bold text-sm text-white">Adjust Affiliate Wallet</h4>
                 <p className="text-slate-400">{walletAffiliate.name} · Current: ৳{walletAffiliate.walletBalance}</p>
               </div>
-              <button type="button" onClick={() => setWalletAffiliate(null)} className="text-slate-400 hover:text-white cursor-pointer">
+              <button type="button" onClick={() => setWalletAffiliate(null)} aria-label="Close" className="p-1 rounded-lg bg-rose-600 hover:bg-rose-700 text-white cursor-pointer transition-colors">
                 <X className="w-4 h-4" />
               </button>
             </div>
@@ -588,7 +588,7 @@ export const AffiliateAdminView: React.FC = () => {
           <div className="w-full max-w-lg rounded-2xl bg-slate-900 border border-slate-800 p-5 space-y-4 text-xs">
             <div className="flex items-center justify-between border-b border-slate-800 pb-3">
               <h4 className="font-bold text-sm text-white">Edit Affiliate Account</h4>
-              <button type="button" onClick={() => setEditingAffiliate(null)} className="text-slate-400 hover:text-white cursor-pointer">
+              <button type="button" onClick={() => setEditingAffiliate(null)} aria-label="Close" className="p-1 rounded-lg bg-rose-600 hover:bg-rose-700 text-white cursor-pointer transition-colors">
                 <X className="w-4 h-4" />
               </button>
             </div>

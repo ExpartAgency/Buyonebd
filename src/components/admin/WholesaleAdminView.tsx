@@ -522,7 +522,7 @@ export const WholesaleAdminView: React.FC = () => {
                     <p className="font-bold text-amber-300">
                       {at('RFQ এডিট করুন', 'Edit Quote')}: {qt.companyName}
                     </p>
-                    <button type="button" onClick={() => setEditingQuote(null)} className="text-slate-400 hover:text-white cursor-pointer">
+                    <button type="button" onClick={() => setEditingQuote(null)} aria-label="Close" className="p-1 rounded-lg bg-rose-600 hover:bg-rose-700 text-white cursor-pointer transition-colors">
                       <X className="w-4 h-4" />
                     </button>
                   </div>
@@ -732,7 +732,8 @@ export const WholesaleAdminView: React.FC = () => {
               <button
                 type="button"
                 onClick={() => setEditingBuyer(null)}
-                className="p-1.5 rounded-lg bg-slate-800 text-slate-400 hover:text-white cursor-pointer"
+                aria-label="Close"
+                className="p-1.5 rounded-lg bg-rose-600 hover:bg-rose-700 text-white cursor-pointer transition-colors"
               >
                 <X className="w-4 h-4" />
               </button>

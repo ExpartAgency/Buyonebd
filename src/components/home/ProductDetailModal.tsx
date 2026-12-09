@@ -484,7 +484,7 @@ export const ProductDetailModal: React.FC<ProductDetailModalProps> = ({
         {/* Top close button */}
         <button
           onClick={onClose}
-          className="absolute top-4 right-4 z-20 p-2 bg-slate-100/90 dark:bg-slate-800/90 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 rounded-full cursor-pointer transition-colors"
+          className="absolute top-4 right-4 z-20 p-2 bg-rose-600 hover:bg-rose-700 text-white rounded-full cursor-pointer transition-colors shadow-sm"
           aria-label={t('বন্ধ করুন', 'Close')}
         >
           <X className="w-5 h-5" />
@@ -1364,7 +1364,7 @@ export const ProductDetailModal: React.FC<ProductDetailModalProps> = ({
                   setIsLightboxOpen(false);
                 }}
                 aria-label={t('বন্ধ করুন', 'Close')}
-                className="p-2 rounded-full bg-white/15 hover:bg-white/25 text-white cursor-pointer transition-colors"
+                className="p-2 rounded-full bg-rose-600 hover:bg-rose-700 text-white cursor-pointer transition-colors"
               >
                 <X className="w-5 h-5" />
               </button>

@@ -551,6 +551,7 @@ function cleanBanglaForTTS(rawText: string): string {
   text = text.replace(/\bBDT\b/gi, 'টাকা');
 
   // Transliterate brand & common e-commerce terms to natural Dhaka Bengali phonetics
+  text = text.replace(/buyonebd\.com/gi, 'বাইওয়ান বিডি ডট কম');
   text = text.replace(/BuyOne\s*BD/gi, 'বাইওয়ান বিডি');
   text = text.replace(/BuyOne/gi, 'বাইওয়ান');
   text = text.replace(/Cash on Delivery/gi, 'ক্যাশ অন ডেলিভারি');
@@ -578,13 +579,38 @@ function cleanBanglaForTTS(rawText: string): string {
 }
 
 const VALID_GEMINI_VOICES = new Set(['Kore', 'Puck', 'Charon', 'Fenrir', 'Zephyr', 'Aoede']);
+const ttsModelCooldownUntil = new Map<string, number>();
+let lastTtsQuotaWarnAt = 0;
+
+function isTtsQuotaOrRateLimitError(err: any): boolean {
+  const status = Number(err?.status || err?.code || 0);
+  if (status === 429) return true;
+  const msg = String(err?.message || err || '');
+  return /429|RESOURCE_EXHAUSTED|quota|rate[- ]?limit/i.test(msg);
+}
+
+function extractRetryDelaySeconds(err: any): number {
+  const msg = String(err?.message || err || '');
+  const match = msg.match(/"retryDelay"\s*:\s*"(\d+)s"/i) || msg.match(/retry in\s+(\d+)s/i);
+  const parsed = match ? Number(match[1]) : 900;
+  if (!Number.isFinite(parsed) || parsed <= 0) return 900;
+  return Math.min(3600, Math.max(120, parsed));
+}
 
 async function synthesizeHumanVoiceAudio(params: {
   text: string;
   voice?: string;
   style?: string;
   lang?: 'bn' | 'en';
-}): Promise<{ audioUrl: string; model: string; cached: boolean }> {
+}): Promise<{
+  audioUrl: string | null;
+  model: string;
+  cached: boolean;
+  fallbackBrowserTts?: boolean;
+  quotaExceeded?: boolean;
+  retryAfterSeconds?: number;
+  error?: string;
+}> {
   const cleanedText = cleanBanglaForTTS(params.text);
   const requestedVoice = String(params.voice || 'Kore').trim();
   const safeVoice = VALID_GEMINI_VOICES.has(requestedVoice) ? requestedVoice : 'Kore';
@@ -592,20 +618,42 @@ async function synthesizeHumanVoiceAudio(params: {
 
   const humanStylePrompt =
     params.style && params.style.trim().length > 10
-      ? `${params.style.trim()}. Speak unhurriedly like a real friendly human on a phone call with natural breath, warm smile, subtle pitch rise and fall, and soft conversational pauses. Never sound synthetic or robotic.`
+      ? `${params.style.trim()}. Talk like a real warm-hearted human on a live phone call in Dhaka — soft natural breath between phrases, genuine smile, varied conversational pitch, unhurried phrasing. Strictly zero robotic cadence or announcer stiffness.`
       : isBangla
-      ? 'A warm, smiling, compassionate 25-year-old Bangladeshi woman in Dhaka on a friendly live customer care phone call. Speak natural colloquial Dhaka Bengali with soft conversational cadence, gentle breathing pauses, sincere warmth, and realistic everyday voice inflection—never robotic or stiff.'
-      : 'A warm, smiling, empathetic Bangladeshi customer care specialist on a live phone call speaking natural fluent English with gentle conversational pauses, bright expression, and realistic human vocal warmth—never robotic.';
+      ? 'A friendly, intelligent 24-year-old Bangladeshi girl in Dhaka speaking on a phone call with a customer. Speak natural, relaxed everyday Dhaka Bengali with a warm gentle smile, soft natural breathing pauses, and expressive everyday pitch variation—never robotic, monotone, or stiff.'
+      : 'A warm, friendly, bright 24-year-old Bangladeshi customer specialist on a live phone call speaking fluent conversational English with gentle breathing pauses and natural human warmth—never robotic.';
 
-  const cacheKey = `v3_${safeVoice}_${isBangla ? 'bn' : 'en'}_${cleanedText}_${humanStylePrompt.slice(0, 48)}`;
+  const cacheKey = `v4_${safeVoice}_${isBangla ? 'bn' : 'en'}_${cleanedText}_${humanStylePrompt.slice(0, 48)}`;
   if (audioCache.has(cacheKey)) {
     return { audioUrl: audioCache.get(cacheKey)!, model: 'cache', cached: true };
   }
 
-  const candidateModels = ['gemini-3.8-flash-tts', 'gemini-3.8-flash-lite-tts'];
+  if (!process.env.GEMINI_API_KEY) {
+    return {
+      audioUrl: null,
+      model: 'browser-fallback',
+      cached: false,
+      fallbackBrowserTts: true,
+      quotaExceeded: false,
+      error: 'GEMINI_API_KEY not configured'
+    };
+  }
+
+  // Default to high-efficiency gemini-3.8-flash-lite-tts for live voice assistant & customer IVR; fail over to gemini-3.8-flash-tts
+  const candidateModels = ['gemini-3.8-flash-lite-tts', 'gemini-3.8-flash-tts'];
   let lastError: any = null;
+  let sawQuota = false;
+  let retryAfterSeconds = 0;
 
   for (const modelName of candidateModels) {
+    const cooldownUntil = ttsModelCooldownUntil.get(modelName) || 0;
+    const now = Date.now();
+    if (now < cooldownUntil) {
+      sawQuota = true;
+      retryAfterSeconds = Math.max(retryAfterSeconds, Math.ceil((cooldownUntil - now) / 1000));
+      continue;
+    }
+
     try {
       const ttsCall = ttsAi.models.generateContent({
         model: modelName,
@@ -634,7 +682,7 @@ async function synthesizeHumanVoiceAudio(params: {
 
       const response: any = await Promise.race([
         ttsCall,
-        new Promise((_, reject) => setTimeout(() => reject(new Error(`TTS timeout (${modelName})`)), 12000))
+        new Promise((_, reject) => setTimeout(() => reject(new Error(`TTS timeout (${modelName})`)), 16000))
       ]);
 
       const inlinePart = response?.candidates?.[0]?.content?.parts?.[0]?.inlineData;
@@ -646,12 +694,41 @@ async function synthesizeHumanVoiceAudio(params: {
       }
     } catch (err: any) {
       lastError = err;
-      const errStatus = err?.status || err?.code;
-      if (errStatus === 429) break;
+      if (isTtsQuotaOrRateLimitError(err)) {
+        sawQuota = true;
+        const delaySecs = extractRetryDelaySeconds(err);
+        retryAfterSeconds = Math.max(retryAfterSeconds, delaySecs);
+        ttsModelCooldownUntil.set(modelName, Date.now() + delaySecs * 1000);
+        continue;
+      }
+      console.warn(`[TTS] ${modelName} unavailable:`, err?.message || 'Unknown error');
     }
   }
 
-  throw lastError || new Error('No audio returned from Gemini TTS');
+  if (sawQuota) {
+    if (Date.now() - lastTtsQuotaWarnAt > 15 * 60 * 1000) {
+      lastTtsQuotaWarnAt = Date.now();
+      console.warn('[TTS] Gemini TTS quota limit reached; using instant browser voice synthesis fallback.');
+    }
+    return {
+      audioUrl: null,
+      model: 'browser-fallback',
+      cached: false,
+      fallbackBrowserTts: true,
+      quotaExceeded: true,
+      retryAfterSeconds: retryAfterSeconds || 900,
+      error: 'Gemini TTS daily quota limit reached; using browser voice fallback.'
+    };
+  }
+
+  return {
+    audioUrl: null,
+    model: 'browser-fallback',
+    cached: false,
+    fallbackBrowserTts: true,
+    quotaExceeded: false,
+    error: lastError?.message || 'No audio returned from Gemini TTS'
+  };
 }
 
 // TTS Endpoint for ultra-realistic human phone-call voice
@@ -670,17 +747,28 @@ app.post('/api/tts', async (req, res) => {
       lang: lang === 'en' ? 'en' : lang === 'bn' ? 'bn' : undefined
     });
 
-    return res.json({
-      audioUrl: result.audioUrl,
-      format: 'wav',
-      sampleRate: 24000,
-      model: result.model,
-      cached: result.cached
-    });
-  } catch (err: any) {
-    console.error('TTS generation error:', err?.message || err);
+    if (result.audioUrl) {
+      return res.json({
+        audioUrl: result.audioUrl,
+        format: 'wav',
+        sampleRate: 24000,
+        model: result.model,
+        cached: result.cached
+      });
+    }
+
     return res.status(200).json({
       fallbackBrowserTts: true,
+      quotaExceeded: Boolean(result.quotaExceeded),
+      retryAfterSeconds: result.retryAfterSeconds,
+      audioUrl: null,
+      error: result.error || 'TTS unavailable'
+    });
+  } catch (err: any) {
+    console.warn('TTS fallback triggered:', err?.message || 'Unknown error');
+    return res.status(200).json({
+      fallbackBrowserTts: true,
+      quotaExceeded: isTtsQuotaOrRateLimitError(err),
       audioUrl: null,
       error: err?.message || 'TTS unavailable'
     });
@@ -707,9 +795,23 @@ app.get('/api/tts/sample', async (req, res) => {
       voice: chosenVoice,
       lang: 'bn'
     });
-    return res.json({ audioUrl: result.audioUrl, model: result.model, cached: result.cached });
+    if (result.audioUrl) {
+      return res.json({ audioUrl: result.audioUrl, model: result.model, cached: result.cached });
+    }
+    return res.status(200).json({
+      fallbackBrowserTts: true,
+      quotaExceeded: Boolean(result.quotaExceeded),
+      retryAfterSeconds: result.retryAfterSeconds,
+      audioUrl: null,
+      error: result.error
+    });
   } catch (err: any) {
-    return res.status(200).json({ fallbackBrowserTts: true, audioUrl: null, error: err?.message });
+    return res.status(200).json({
+      fallbackBrowserTts: true,
+      quotaExceeded: isTtsQuotaOrRateLimitError(err),
+      audioUrl: null,
+      error: err?.message || 'TTS unavailable'
+    });
   }
 });
 
@@ -972,6 +1074,510 @@ Be helpful, concise, and guide customers smoothly from browsing to 1-click check
   } catch (err: any) {
     console.error('Chat endpoint error:', err);
     return res.status(500).json({ error: err.message || 'Chat generation failed' });
+  }
+});
+
+// Helper: Match visible store products accurately for Shop Assistant voice/text queries
+const ASSISTANT_STOP_WORDS = new Set([
+  'হ্যালো', 'হাই', 'সালাম', 'আমি', 'আপনি', 'আপনার', 'আপনাকে', 'আমাদের', 'আমার', 'কি', 'কী', 'কেমন', 'কত',
+  'কবে', 'কোথায়', 'কেন', 'কীভাবে', 'কিভাবে', 'হবে', 'হয়', 'আছে', 'নেই', 'পাওয়া', 'যায়', 'যাবে', 'করতে', 'চাই',
+  'জানতে', 'বলেন', 'বলুন', 'বলো', 'দেখান', 'দেখাও', 'দিন', 'দেন', 'নেব', 'নিব', 'কিনব', 'কিনতে', 'অর্ডার',
+  'দাম', 'টাকা', 'টাকার', 'ডেলিভারি', 'চার্জ', 'কুরিয়ার', 'খরচ', 'ভাড়া', 'পেমেন্ট', 'ক্যাশ', 'বিকাশ', 'নগদ',
+  'পণ্য', 'প্রোডাক্ট', 'জিনিস', 'গুলোর', 'এটা', 'সেটা', 'কোন', 'কোনো', 'একটু', 'ভালো', 'থেকে', 'জন্য', 'সাথে',
+  'hello', 'hi', 'hey', 'what', 'how', 'much', 'many', 'cost', 'price', 'delivery', 'charge', 'charges',
+  'shipping', 'courier', 'cash', 'payment', 'order', 'buy', 'show', 'tell', 'want', 'need', 'have', 'has',
+  'there', 'any', 'some', 'good', 'best', 'product', 'products', 'items', 'item', 'from', 'with', 'about', 'for', 'the', 'and', 'you'
+]);
+
+function matchCatalogProductsForAssistant(query: string, catalog: any[]): any[] {
+  if (!Array.isArray(catalog) || catalog.length === 0) return [];
+  const q = String(query || '').trim().toLowerCase();
+
+  // Check for budget ceiling queries e.g. "under 1000", "৫০০ টাকার মধ্যে", "1000 এর নিচে"
+  const bnDigitsMap: Record<string, string> = { '০': '0', '১': '1', '২': '2', '৩': '3', '৪': '4', '৫': '5', '৬': '6', '৭': '7', '৮': '8', '৯': '9' };
+  const normalizedDigitsQ = q.replace(/[০-৯]/g, (d) => bnDigitsMap[d] || d);
+  const maxPriceMatch = normalizedDigitsQ.match(/(?:under|below|within|max|নিচে|মধ্যে|কম|ভিতরে)\s*(?:৳|tk|bdt|টাকা)?\s*(\d{2,6})|(\d{2,6})\s*(?:৳|tk|bdt|টাকার?)?\s*(?:নিচে|মধ্যে|ভিতরে|কম|under|below)/i);
+  const maxBudget = maxPriceMatch ? Number(maxPriceMatch[1] || maxPriceMatch[2]) : 0;
+
+  // Common Banglish / Bengali -> English category aliases so voice transcription in Bangla matches English product names too
+  const aliasPairs: [RegExp, string[]][] = [
+    [/(স্মার্টওয়াচ|স্মার্ট ওয়াচ|ঘড়ি|watch)/i, ['watch', 'smartwatch', 'স্মার্টওয়াচ', 'ঘড়ি']],
+    [/(ইয়ারবাড|হেডফোন|এয়ারপড|বাডস|earbud|airpod|headphone|tws|neckband|নেকব্যান্ড)/i, ['earbud', 'airpod', 'tws', 'headphone', 'neckband', 'ইয়ারবাড', 'হেডফোন']],
+    [/(পাওয়ার ব্যাংক|পাওয়ারব্যাংক|চার্জার|ক্যাবল|power\s*bank|charger|adapter)/i, ['power bank', 'charger', 'cable', 'adapter', 'চার্জার']],
+    [/(স্পিকার|সাউন্ড|speaker|bluetooth)/i, ['speaker', 'bluetooth', 'audio', 'স্পিকার']],
+    [/(লাইট|ল্যাম্প|light|lamp|torch|মশা|mosquito)/i, ['light', 'lamp', 'led', 'লাইট', 'mosquito', 'মশা']],
+    [/(কিচেন|রান্না|অয়েল|স্প্রে|ব্লেন্ডার|চপার|kitchen|oil|chopper|slicer)/i, ['kitchen', 'oil', 'chopper', 'slicer', 'blender', 'কিচেন']],
+    [/(ফ্যান|fan|কুলার|cooler)/i, ['fan', 'cooler', 'ফ্যান']],
+    [/(ট্রিমার|শেভার|trimmer|shaver)/i, ['trimmer', 'shaver', 'grooming', 'ট্রিমার']],
+    [/(ব্যাগ|ব্যাকপ্যাক|bag|backpack)/i, ['bag', 'backpack', 'ব্যাগ']],
+    [/(অফার|ফ্ল্যাশ|সেল|ডিসকাউন্ট|flash|deal|discount|promo)/i, ['flash', 'discount', 'deal']]
+  ];
+
+  const expandedTokens = new Set(
+    normalizedDigitsQ
+      .split(/[\s,?!।]+/)
+      .map((t) => t.trim())
+      .filter((t) => t.length >= 2 && !ASSISTANT_STOP_WORDS.has(t))
+  );
+  for (const [rx, terms] of aliasPairs) {
+    if (rx.test(normalizedDigitsQ)) {
+      terms.forEach((t) => expandedTokens.add(t));
+    }
+  }
+
+  const scored = catalog.map((p: any) => {
+    let score = 0;
+    const title = String(p.title || '').toLowerCase();
+    const titleBn = String(p.titleBn || '').toLowerCase();
+    const category = String(p.category || '').toLowerCase();
+    const categoryBn = String(p.categoryBn || '').toLowerCase();
+    const brand = String(p.brand || '').toLowerCase();
+    const desc = String(p.description || p.descriptionBn || '').toLowerCase();
+    const tags = Array.isArray(p.tags) ? p.tags.join(' ').toLowerCase() : '';
+    const price = Number(p.price) || 0;
+
+    if (maxBudget > 0 && price > 0 && price <= maxBudget) score += 6;
+    for (const tok of expandedTokens) {
+      if (title.includes(tok) || titleBn.includes(tok)) score += 8;
+      else if (category.includes(tok) || categoryBn.includes(tok) || brand.includes(tok)) score += 5;
+      else if (tags.includes(tok) || desc.includes(tok)) score += 3;
+    }
+    if (/offer|discount|flash|অফার|ছাড়|সেরা|best|popular|trending|ভালো/i.test(q) && (p.isFlashSale || (Number(p.originalPrice) || 0) > price)) {
+      score += 4;
+    }
+    if (/ফ্রি\s*ডেলিভারি|free\s*delivery|free\s*shipping/i.test(q) && (p.freeShipping || Number(p.price) >= 1500)) {
+      score += 7;
+    }
+    if (Number(p.stock) > 0) score += 1;
+    return { product: p, score, price };
+  });
+
+  const directHits = scored
+    .filter((s) => s.score >= 3 && (maxBudget <= 0 || s.price <= maxBudget))
+    .sort((a, b) => b.score - a.score)
+    .slice(0, 4)
+    .map((s) => s.product);
+
+  if (directHits.length > 0) return directHits;
+
+  if (maxBudget > 0) {
+    const budgetHits = catalog
+      .filter((p: any) => Number(p.price) > 0 && Number(p.price) <= maxBudget)
+      .sort((a: any, b: any) => (Number(b.soldCount || 0) - Number(a.soldCount || 0)))
+      .slice(0, 4);
+    if (budgetHits.length > 0) return budgetHits;
+  }
+
+  if (/(সব\s*পণ্য|সব\s*প্রোডাক্ট|প্রোডাক্ট\s*দেখাও|পণ্য\s*দেখাও|কি\s*কি\s*আছে|কি\s*পাওয়া\s*যায়|show\s*products|all\s*products|catalog|best\s*seller|top\s*product|দেখান|দেখাও)/i.test(q)) {
+    return [...catalog]
+      .sort((a, b) => (Number(b.soldCount || 0) - Number(a.soldCount || 0)) || ((b.isFlashSale ? 1 : 0) - (a.isFlashSale ? 1 : 0)))
+      .slice(0, 4);
+  }
+
+  return [];
+}
+
+// Live Shop Assistant AI Endpoint (Female Bangladeshi Smart Girl Persona + Full Catalog + Order Tracking + Coupons + Context Product)
+app.post('/api/shop-assistant/ask', async (req, res) => {
+  try {
+    const {
+      message,
+      history = [],
+      lang = 'bn',
+      catalogSummary,
+      storeConfig,
+      customerPhone,
+      currentProductId
+    } = req.body || {};
+
+    const cleanQuery = String(message || '').trim();
+    if (!cleanQuery) {
+      return res.status(400).json({ error: 'Message is required' });
+    }
+
+    const saved = loadStoreData() || {};
+    const liveSettings = saved?.settings || {};
+    const storeName = liveSettings.storeName || storeConfig?.storeName || 'BuyOne BD';
+    const hotline = liveSettings.hotline || storeConfig?.hotline || '+8801917942662';
+    const deliveryFees = liveSettings.deliveryFees || storeConfig?.deliveryFees || { dhakaInside: 70, dhakaSub: 100, dhakaOutside: 130 };
+    const dhakaInside = Number(deliveryFees.dhakaInside ?? 70);
+    const dhakaSub = Number(deliveryFees.dhakaSub ?? 100);
+    const dhakaOutside = Number(deliveryFees.dhakaOutside ?? 130);
+    const freeShipCfg = liveSettings.organicMarketing?.freeShippingBar || storeConfig?.freeShippingBar;
+    const promoPopupCfg = liveSettings.organicMarketing?.promoPopup || storeConfig?.promoPopup;
+    const activeCoupons = Array.isArray(liveSettings.promoCoupons || storeConfig?.promoCoupons)
+      ? (liveSettings.promoCoupons || storeConfig?.promoCoupons).filter((c: any) => c && c.active !== false)
+      : [];
+
+    const visibleSavedProducts = getVisibleCatalogProducts(saved);
+    const fullCatalog =
+      visibleSavedProducts.length > 0
+        ? visibleSavedProducts
+        : Array.isArray(catalogSummary)
+        ? catalogSummary
+        : [];
+
+    const toProductCard = (p: any) => ({
+      id: String(p.id),
+      title: String(p.title || ''),
+      titleBn: String(p.titleBn || p.title || ''),
+      price: Number(p.price) || 0,
+      originalPrice: Number(p.originalPrice) || undefined,
+      stock: Number(p.stock ?? 0),
+      image: Array.isArray(p.images) ? p.images[0] : p.image || '',
+      category: String(p.category || ''),
+      categoryBn: String(p.categoryBn || p.category || ''),
+      freeShipping: Boolean(p.freeShipping)
+    });
+
+    const currentContextProduct = currentProductId
+      ? fullCatalog.find((p: any) => String(p.id) === String(currentProductId))
+      : null;
+
+    const primaryPromoCoupon = promoPopupCfg?.couponCode
+      ? {
+          code: String(promoPopupCfg.couponCode).trim().toUpperCase(),
+          discountTextBn: `৳${promoPopupCfg.discountAmount || 100} তাৎক্ষণিক ডিসকাউন্ট`,
+          discountTextEn: `৳${promoPopupCfg.discountAmount || 100} Instant Discount`,
+          minOrder: Number(promoPopupCfg.minOrder || 0)
+        }
+      : activeCoupons[0]
+      ? {
+          code: String(activeCoupons[0].code).trim().toUpperCase(),
+          discountTextBn:
+            activeCoupons[0].discountType === 'free_shipping'
+              ? 'ফ্রি ডেলিভারি কুপন'
+              : activeCoupons[0].discountType === 'percent'
+              ? `${activeCoupons[0].value}% স্পেশাল ছাড়`
+              : `৳${activeCoupons[0].value} ডিসকাউন্ট`,
+          discountTextEn:
+            activeCoupons[0].discountType === 'free_shipping'
+              ? 'Free Shipping Coupon'
+              : activeCoupons[0].discountType === 'percent'
+              ? `${activeCoupons[0].value}% OFF`
+              : `৳${activeCoupons[0].value} OFF`,
+          minOrder: Number(activeCoupons[0].minOrder || 0)
+        }
+      : {
+          code: 'WELCOME100',
+          discountTextBn: '৳১০০ তাৎক্ষণিক ডিসকাউন্ট',
+          discountTextEn: '৳100 Instant Discount',
+          minOrder: 0
+        };
+
+    // Order Tracking detection (Order ID BD-xxx or phone match when tracking requested)
+    const orderStatusLabels: Record<string, { bn: string; en: string }> = {
+      pending: { bn: 'অপেক্ষমাণ (Pending)', en: 'Pending Verification' },
+      ai_confirmed: { bn: 'কনফার্ম হয়েছে (Confirmed)', en: 'Confirmed' },
+      processing: { bn: 'প্যাকেজিং চলছে (Processing)', en: 'Processing' },
+      shipped: { bn: 'কুরিয়ারে পাঠানো হয়েছে (Shipped)', en: 'Shipped' },
+      delivered: { bn: 'ডেলিভারি সম্পন্ন (Delivered)', en: 'Delivered' },
+      cancelled: { bn: 'বাতিল হয়েছে (Cancelled)', en: 'Cancelled' },
+      on_hold: { bn: 'হোল্ডে রয়েছে (On Hold)', en: 'On Hold' }
+    };
+
+    const orderIdMatch = cleanQuery.match(/\b(BD-\d{3,10})\b/i);
+    const phoneInQueryMatch = cleanQuery.match(/(?:\+?88)?(01[3-9]\d{8,9})/);
+    const isOrderTrackIntent = /(অর্ডার\s*ট্র্যাক|অর্ডার\s*অবস্থা|অর্ডার\s*কোথায়|আমার\s*অর্ডার|অর্ডার\s*স্ট্যাটাস|track\s*order|order\s*status|where\s*is\s*my\s*order|tracking)/i.test(cleanQuery) || Boolean(orderIdMatch);
+    let matchedOrderOut: any = null;
+    if (isOrderTrackIntent && Array.isArray(saved.orders)) {
+      const targetOrderId = orderIdMatch ? orderIdMatch[1].toUpperCase() : '';
+      const targetPhoneRaw = phoneInQueryMatch ? phoneInQueryMatch[1] : String(customerPhone || '').trim();
+      const targetDigits = targetPhoneRaw.replace(/[^0-9]/g, '').replace(/^88(?=01)/, '');
+      let foundOrd: any = null;
+      if (targetOrderId) {
+        foundOrd = saved.orders.find((o: any) => String(o?.id || '').toUpperCase() === targetOrderId);
+      } else if (targetDigits.length >= 10) {
+        foundOrd = saved.orders.find((o: any) => {
+          const oDigits = String(o?.customer?.phone || '').replace(/[^0-9]/g, '').replace(/^88(?=01)/, '');
+          return oDigits.length >= 10 && (oDigits === targetDigits || oDigits.slice(-10) === targetDigits.slice(-10));
+        });
+      }
+      if (foundOrd) {
+        const stKey = String(foundOrd.status || 'pending');
+        const stLabel = orderStatusLabels[stKey] || { bn: stKey, en: stKey };
+        const itemsList = Array.isArray(foundOrd.items) ? foundOrd.items : [];
+        const itemsSummary = itemsList
+          .slice(0, 2)
+          .map((it: any) => `${it.title || it.product?.title || 'Item'} ×${it.quantity || 1}`)
+          .join(', ');
+        matchedOrderOut = {
+          id: String(foundOrd.id),
+          status: stKey,
+          statusLabelBn: stLabel.bn,
+          statusLabelEn: stLabel.en,
+          total: Number(foundOrd.total || 0),
+          itemsSummary: itemsSummary || 'BuyOne BD Order',
+          courierProvider: foundOrd.courier?.provider ? String(foundOrd.courier.provider) : undefined,
+          trackingCode: foundOrd.courier?.consignmentId ? String(foundOrd.courier.consignmentId) : undefined,
+          createdAt: foundOrd.createdAt
+        };
+      }
+    }
+
+    const asksCurrentProduct = Boolean(
+      currentContextProduct &&
+        /(এই\s*পণ্য|এই\s*প্রোডাক্ট|এটা|এটার|এইটার|this\s*product|this\s*item|details|features|দাম\s*কত)/i.test(cleanQuery)
+    );
+
+    const deterministicRaw = matchCatalogProductsForAssistant(cleanQuery, fullCatalog);
+    const deterministicProducts =
+      deterministicRaw.length > 0
+        ? deterministicRaw
+        : asksCurrentProduct && currentContextProduct
+        ? [currentContextProduct]
+        : [];
+
+    const asksDiscountCoupon = /discount|coupon|offer|promo|off|ছাড়|ডিসকাউন্ট|কুপন|অফার/i.test(cleanQuery);
+
+    const buildLocalShopAssistantReply = () => {
+      const q = cleanQuery.toLowerCase();
+      const askEn = lang === 'en' && !/[\u0980-\u09FF]/.test(cleanQuery);
+      const promoLineBn = primaryPromoCoupon
+        ? ` এখন "${primaryPromoCoupon.code}" কোড ব্যবহার করলে ${primaryPromoCoupon.discountTextBn} পাবেন!`
+        : '';
+      const promoLineEn = primaryPromoCoupon
+        ? ` Use code "${primaryPromoCoupon.code}" at checkout for ${primaryPromoCoupon.discountTextEn}!`
+        : '';
+
+      if (isOrderTrackIntent) {
+        if (matchedOrderOut) {
+          const courierNoteBn = matchedOrderOut.trackingCode
+            ? ` (${matchedOrderOut.courierProvider || 'Courier'}: ${matchedOrderOut.trackingCode})`
+            : '';
+          const courierNoteEn = matchedOrderOut.trackingCode
+            ? ` (${matchedOrderOut.courierProvider || 'Courier'}: ${matchedOrderOut.trackingCode})`
+            : '';
+          return {
+            replyText: askEn
+              ? `Order #${matchedOrderOut.id} status is "${matchedOrderOut.statusLabelEn}" (Total: ৳${matchedOrderOut.total.toLocaleString()}).${courierNoteEn}`
+              : `আপনার অর্ডার #${matchedOrderOut.id}-এর বর্তমান অবস্থা: ${matchedOrderOut.statusLabelBn}। মোট বিল: ৳${matchedOrderOut.total.toLocaleString()}।${courierNoteBn}`,
+            spokenText: askEn
+              ? `Your order ${matchedOrderOut.id} is currently ${matchedOrderOut.statusLabelEn}, for a total of ${matchedOrderOut.total} taka.`
+              : `আপনার অর্ডার ${matchedOrderOut.id} বর্তমানে ${matchedOrderOut.statusLabelBn} অবস্থায় আছে। মোট মূল্য ${matchedOrderOut.total} টাকা।`,
+            recommendedProducts: [],
+            matchedOrder: matchedOrderOut,
+            quickFollowUps: askEn
+              ? ['Show top products', 'Delivery charges?', 'Any discount code?']
+              : ['আজকের সেরা প্রোডাক্ট দেখাও', 'ডেলিভারি চার্জ কত?']
+          };
+        }
+        return {
+          replyText: askEn
+            ? `Please share your Order ID (e.g. BD-1042) or 11-digit phone number so I can check your live order status right away!`
+            : `আপনার অর্ডার ট্র্যাক করতে অনুগ্রহ করে অর্ডার আইডি (যেমন: BD-1042) অথবা অর্ডার করার মোবাইল নম্বরটি লিখুন বা বলুন — আমি এখনই লাইভ স্ট্যাটাস দেখিয়ে দিচ্ছি!`,
+          spokenText: askEn
+            ? `Please tell me your order ID or mobile number so I can check your live order status right away.`
+            : `আপনার অর্ডার নম্বর অথবা মোবাইল নম্বরটি বলুন, আমি এক্ষুনি অর্ডারের বর্তমান অবস্থা জানিয়ে দিচ্ছি।`,
+          recommendedProducts: [],
+          quickFollowUps: askEn
+            ? ['Show top products', 'Delivery charges?']
+            : ['ডেলিভারি চার্জ কত?', 'আজকের সেরা প্রোডাক্ট দেখাও']
+        };
+      }
+
+      if (/delivery|charge|shipping|courier|ডেলিভারি|চার্জ|কুরিয়ার|ভাড়া|খরচ/i.test(q) && deterministicProducts.length === 0) {
+        const freeNoteBn = freeShipCfg?.enabled && freeShipCfg?.thresholdBdt
+          ? ` আর ৳${freeShipCfg.thresholdBdt} বা তার বেশি অর্ডারে ডেলিভারি একদম ফ্রি!`
+          : '';
+        const freeNoteEn = freeShipCfg?.enabled && freeShipCfg?.thresholdBdt
+          ? ` Orders of ৳${freeShipCfg.thresholdBdt}+ get FREE delivery!`
+          : '';
+        return {
+          replyText: askEn
+            ? `At buyonebd.com, Dhaka City delivery is ৳${dhakaInside} (24-48h), Sub-Dhaka is ৳${dhakaSub}, and Outside Dhaka is ৳${dhakaOutside} (48-72h) via Steadfast & Pathao Cash on Delivery.${freeNoteEn}`
+            : `buyonebd.com-এ ডেলিভারি চার্জ: ঢাকা সিটির ভেতরে ৳${dhakaInside} (২৪-৪৮ ঘণ্টা), সাব-ঢাকা ৳${dhakaSub} এবং ঢাকার বাইরে সারাদেশে ৳${dhakaOutside} (৪৮-৭২ ঘণ্টা)।${freeNoteBn} পণ্য হাতে পেয়ে চেক করে পেমেন্ট করতে পারবেন!`,
+          spokenText: askEn
+            ? `Our delivery charge is ${dhakaInside} taka inside Dhaka City, ${dhakaSub} taka for Sub-Dhaka, and ${dhakaOutside} taka outside Dhaka across all 64 districts with Cash on Delivery.`
+            : `আমাদের ডেলিভারি চার্জ ঢাকা সিটির ভেতরে ${dhakaInside} টাকা, সাব-ঢাকায় ${dhakaSub} টাকা এবং ঢাকার বাইরে সারাদেশে মাত্র ${dhakaOutside} টাকা। আপনি পণ্য হাতে পেয়ে চেক করে তারপর টাকা পরিশোধ করতে পারবেন।`,
+          recommendedProducts: [],
+          quickFollowUps: askEn
+            ? ['Show top products', 'Discount offers?', 'Track my order']
+            : ['সেরা প্রোডাক্ট দেখাও', 'ডিসকাউন্ট কোড কী?', 'অর্ডার ট্র্যাক করুন']
+        };
+      }
+
+      if (deterministicProducts.length > 0) {
+        const listBn = deterministicProducts
+          .map((p: any, i: number) => `${i + 1}. ${p.titleBn || p.title} — ৳${p.price}${p.stock > 0 ? ' (স্টকে আছে)' : ' (স্টক শেষ)'}`)
+          .join('\n');
+        const listEn = deterministicProducts
+          .map((p: any, i: number) => `${i + 1}. ${p.title} — ৳${p.price}${p.stock > 0 ? ' (In Stock)' : ' (Out of Stock)'}`)
+          .join('\n');
+        const topProd = deterministicProducts[0];
+        return {
+          replyText: askEn
+            ? `Sure! Here are the matching products from buyonebd.com:\n${listEn}\nDelivery is ৳${dhakaInside} inside Dhaka and ৳${dhakaOutside} nationwide.${promoLineEn}`
+            : `অবশ্যই! buyonebd.com থেকে আপনার পছন্দের পণ্যগুলো নিচে দেখানো হলো:\n${listBn}\nসারা দেশে ক্যাশ অন ডেলিভারি সুবিধা রয়েছে (ঢাকা ৳${dhakaInside}, বাইরে ৳${dhakaOutside})।${promoLineBn}`,
+          spokenText: askEn
+            ? `Sure! I found ${deterministicProducts.length} great products for you, starting with ${topProd.title} at ${topProd.price} taka. You can view details or order directly from the cards on your screen.`
+            : `অবশ্যই! আপনার জন্য বাইওয়ান বিডি ডট কম থেকে চমৎকার প্রোডাক্ট বের করেছি। যেমন ${topProd.titleBn || topProd.title} এর দাম ${topProd.price} টাকা। স্ক্রিনের কার্ড থেকেই আপনি বিস্তারিত দেখতে বা সরাসরি অর্ডার করতে পারবেন।`,
+          recommendedProducts: deterministicProducts.map(toProductCard),
+          matchedCoupon: asksDiscountCoupon ? primaryPromoCoupon : undefined,
+          quickFollowUps: askEn
+            ? ['Delivery charges?', 'Any discount code?', 'Cash on delivery available?']
+            : ['ডেলিভারি চার্জ কত?', 'কোনো ডিসকাউন্ট কোড আছে?', 'সেরা অফারের পণ্য দেখাও']
+        };
+      }
+
+      if (asksDiscountCoupon) {
+        return {
+          replyText: askEn
+            ? `Great news!${promoLineEn} Tap Copy below to apply the promo code directly at 1-click checkout!`
+            : `দারুণ খবর!${promoLineBn} নিচের কার্ড থেকে কোডটি কপি করে চেকআউটে বসালেই সাথে সাথে ডিসকাউন্ট পাবেন!`,
+          spokenText: askEn
+            ? `Yes!${promoLineEn} I have placed your active promo coupon card on the screen right now.`
+            : `জি অবশ্যই!${promoLineBn} আমি স্ক্রিনে আপনার জন্য কুপন কার্ড দিয়েছি, এক ক্লিকে কপি করে ব্যবহার করতে পারবেন।`,
+          recommendedProducts: fullCatalog.slice(0, 3).map(toProductCard),
+          matchedCoupon: primaryPromoCoupon,
+          quickFollowUps: askEn
+            ? ['Show top products', 'Delivery charges?', 'Cash on delivery?']
+            : ['আজকের সেরা প্রোডাক্ট দেখাও', 'ডেলিভারি চার্জ কত?']
+        };
+      }
+
+      if (/(সালাম|হ্যালো|হাই|কেমন|পরিচয়|hello|hi|hey|who are you)/i.test(q)) {
+        return {
+          replyText: askEn
+            ? `Hello! I am the Shop Assistant from buyonebd.com, how can I help you? Ask me about any product, price, delivery charges, order tracking, or offers!`
+            : `আমি buyonebd.com এর শপ অ্যাসিস্ট্যান্ট বলছি, আপনাকে কীভাবে সাহায্য করতে পারি? যেকোনো পণ্যের দাম, ডেলিভারি চার্জ, অর্ডার ট্র্যাকিং বা অফার সম্পর্কে জিজ্ঞাসা করতে পারেন!`,
+          spokenText: askEn
+            ? `Hello! I am the Shop Assistant from buyonebd.com, how can I help you today?`
+            : `আমি বাইওয়ান বিডি ডট কম এর শপ অ্যাসিস্ট্যান্ট বলছি, আপনাকে কীভাবে সাহায্য করতে পারি?`,
+          recommendedProducts: [],
+          quickFollowUps: askEn
+            ? ['Show top products', 'Delivery charges?', 'Any discount code?']
+            : ['আজকের সেরা প্রোডাক্ট দেখাও', 'ডেলিভারি চার্জ কত?', 'কোনো ডিসকাউন্ট আছে?']
+        };
+      }
+
+      return {
+        replyText: askEn
+          ? `I'm the buyonebd.com Shop Assistant! Tell me which product you're looking for, ask about delivery charges (৳${dhakaInside} Dhaka / ৳${dhakaOutside} Outside), or check today's deals. Hotline: ${hotline}.`
+          : `আমি buyonebd.com এর শপ অ্যাসিস্ট্যান্ট বলছি! আপনি কোন ধরনের পণ্য খুঁজছেন বলুন — আমি সাথে সাথেই দামসহ দেখিয়ে দেব। ঢাকায় ডেলিভারি ৳${dhakaInside} এবং সারাদেশে ৳${dhakaOutside}। হটলাইন: ${hotline}।`,
+        spokenText: askEn
+          ? `I am the Shop Assistant from buyonebd.com! Please tell me which product you would like to see, or ask about our delivery charges and discounts.`
+          : `আমি বাইওয়ান বিডি ডট কম এর শপ অ্যাসিস্ট্যান্ট বলছি! আপনি কোন প্রোডাক্টটি খুঁজছেন বলুন, আমি দামসহ সরাসরি দেখিয়ে দিচ্ছি।`,
+        recommendedProducts: deterministicProducts.map(toProductCard),
+        quickFollowUps: askEn
+          ? ['Show top products', 'Delivery charges?', 'Any discount?']
+          : ['সেরা প্রোডাক্ট দেখাও', 'ডেলিভারি চার্জ কত?', 'ডিসকাউন্ট অফার']
+      };
+    };
+
+    if (matchedOrderOut || !process.env.GEMINI_API_KEY) {
+      return res.json({ ...buildLocalShopAssistantReply(), mode: matchedOrderOut ? 'order_tracker_live' : 'smart_catalog_local' });
+    }
+
+    const catalogLines = fullCatalog
+      .slice(0, 60)
+      .map((p: any) => {
+        const desc = String(p.descriptionBn || p.description || '').replace(/\s+/g, ' ').slice(0, 90);
+        return `ID:${p.id} | EN:${p.title} | BN:${p.titleBn || p.title} | Cat:${p.category || ''} | Price:৳${p.price}${p.originalPrice ? ` (was ৳${p.originalPrice})` : ''} | Stock:${p.stock ?? 0}${p.freeShipping ? ' | FreeShip' : ''}${desc ? ` | Info:${desc}` : ''}`;
+      })
+      .join('\n');
+
+    const currentProdLine = currentContextProduct
+      ? `\nCurrently Viewed Product by Customer: ID:${currentContextProduct.id} | ${currentContextProduct.titleBn || currentContextProduct.title} | Price:৳${currentContextProduct.price} | Stock:${currentContextProduct.stock ?? 0}`
+      : '';
+
+    const couponSummary = [
+      promoPopupCfg?.couponCode
+        ? `Welcome Offer Code "${promoPopupCfg.couponCode}" = ৳${promoPopupCfg.discountAmount || 100} OFF${promoPopupCfg.minOrder ? ` (min order ৳${promoPopupCfg.minOrder})` : ''}`
+        : '',
+      ...activeCoupons.map((c: any) => `Code "${c.code}": ${c.discountType === 'free_shipping' ? 'Free Shipping' : c.discountType === 'percent' ? `${c.value}% OFF` : `৳${c.value} OFF`} (min ৳${c.minOrder || 0})`)
+    ].filter(Boolean).join('; ');
+
+    const systemInstruction = `You are the friendly, articulate, smart Bangladeshi female Shop Assistant ("শপ অ্যাসিস্ট্যান্ট") for buyonebd.com (${storeName}) in Dhaka.
+Your core greeting is: "আমি buyonebd.com এর শপ অ্যাসিস্ট্যান্ট বলছি, আপনাকে কীভাবে সাহায্য করতে পারি?"
+Tone & Language:
+- Speak naturally like a warm, helpful, smart young Bangladeshi woman speaking Dhaka conversational Bengali (আপনি-আদব সহ ভদ্র ও প্রাণবন্ত ভাষা). If the customer writes/speaks purely in English, reply clearly in English; otherwise reply in natural Bengali.
+- NEVER say you are a robot, AI language model, or mention internal/admin routes.
+- Always give exact prices in ৳, exact stock info, and accurate policies from below:
+
+Live Store Info (${storeName} / buyonebd.com):
+- Delivery Charges: Inside Dhaka City ৳${dhakaInside} (24-48 hours), Sub-Dhaka ৳${dhakaSub}, Outside Dhaka (all 64 districts) ৳${dhakaOutside} (48-72 hours) via Steadfast & Pathao.
+- Free Delivery Threshold: ${freeShipCfg?.enabled ? `Orders ৳${freeShipCfg.thresholdBdt || 1500}+ get Free Delivery` : 'Check product Free Shipping tag'}.
+- Payment & Trust: 100% Cash on Delivery (ডেলিভারি ম্যানের সামনে পণ্য চেক করে পেমেন্ট), bKash / Nagad / Rocket supported. 7-day easy defect replacement warranty.
+- Active Discounts & Coupons: ${couponSummary || 'Code WELCOME100 = ৳100 OFF'}.
+- Support Hotline / WhatsApp: ${hotline}.${currentProdLine}
+
+Full Live Product Catalog (ONLY recommend IDs from this exact list):
+${catalogLines || 'No catalog items loaded'}
+
+Rules for JSON output:
+1. "replyText": Clear, friendly message with product highlights, ৳ prices, delivery/discount answers. Keep it scannable (2-4 sentences).
+2. "spokenText": Natural plain-text speech optimized for a Bangladeshi female voice (NO emojis, NO markdown asterisks/bullets, NO URLs; convert ৳500 -> "৫০০ টাকা", write "buyonebd.com" as "বাইওয়ান বিডি ডট কম" when speaking Bengali, keep it warm and concise in 2-3 spoken sentences).
+3. "matchedProductIds": Return 1 to 4 exact IDs from the catalog list above WHENEVER the customer asks about products, prices, categories, recommendations, cheap/best/trending items, or asks about the currently viewed product. Return [] ONLY if they ask purely general questions (like delivery charge only or simple greeting).
+4. "quickFollowUps": Array of 2-3 short follow-up prompt pills.`;
+
+    const contents = [
+      ...history.slice(-8).map((h: any) => ({
+        role: h.role === 'user' || h.sender === 'customer' ? 'user' : 'model',
+        parts: [{ text: String(h.text || h.textBn || '') }]
+      })),
+      {
+        role: 'user',
+        parts: [{ text: cleanQuery }]
+      }
+    ];
+
+    try {
+      const response: any = await Promise.race([
+        ai.models.generateContent({
+          model: 'gemini-4-hydrogen',
+          contents,
+          config: {
+            systemInstruction,
+            responseMimeType: 'application/json',
+            responseSchema: {
+              type: Type.OBJECT,
+              properties: {
+                replyText: { type: Type.STRING },
+                spokenText: { type: Type.STRING },
+                matchedProductIds: {
+                  type: Type.ARRAY,
+                  items: { type: Type.STRING }
+                },
+                quickFollowUps: {
+                  type: Type.ARRAY,
+                  items: { type: Type.STRING }
+                }
+              },
+              required: ['replyText', 'spokenText', 'matchedProductIds']
+            }
+          }
+        }),
+        new Promise<never>((_, reject) => setTimeout(() => reject(new Error('assistant_timeout')), 12000))
+      ]);
+
+      const rawJsonText = String(response?.text || '').trim();
+      const parsed = rawJsonText ? JSON.parse(rawJsonText) : null;
+      if (parsed && parsed.replyText) {
+        const catalogById = new Map<string, any>(fullCatalog.map((p: any) => [String(p.id), p]));
+        const aiMatched = (Array.isArray(parsed.matchedProductIds) ? parsed.matchedProductIds : [])
+          .map((id: any) => catalogById.get(String(id).trim()))
+          .filter(Boolean)
+          .slice(0, 4);
+
+        const finalProducts = aiMatched.length > 0 ? aiMatched : deterministicProducts;
+        return res.json({
+          replyText: sanitizeCustomerFacingReply(String(parsed.replyText)),
+          spokenText: sanitizeCustomerFacingReply(String(parsed.spokenText || parsed.replyText)),
+          recommendedProducts: finalProducts.map(toProductCard),
+          matchedCoupon: asksDiscountCoupon ? primaryPromoCoupon : undefined,
+          quickFollowUps: Array.isArray(parsed.quickFollowUps) ? parsed.quickFollowUps.slice(0, 3) : [],
+          mode: 'gemini_live'
+        });
+      }
+    } catch (geminiErr: any) {
+      console.warn('Shop assistant Gemini fallback:', geminiErr?.message || geminiErr);
+    }
+
+    return res.json({ ...buildLocalShopAssistantReply(), mode: 'smart_catalog_fallback' });
+  } catch (err: any) {
+    console.error('Shop assistant endpoint error:', err);
+    return res.status(500).json({ error: err?.message || 'Shop assistant error' });
   }
 });
 
@@ -3305,6 +3911,8 @@ app.delete('/api/orders/:id', requireAdminAuth, (req, res) => {
 app.post('/api/cache/clear', requireAdminAuth, (_req, res) => {
   const clearedAudioEntries = audioCache.size;
   audioCache.clear();
+  ttsModelCooldownUntil.clear();
+  lastTtsQuotaWarnAt = 0;
   const current = loadStoreData() || {};
   current.pixelEvents = [];
   current.browsingHistory = [];
@@ -3385,6 +3993,31 @@ app.post('/api/wallet/topup', (req, res) => {
       createdAt: nowIso
     };
     current.walletTopUps = [topUp, ...list].slice(0, 300);
+
+    // Ensure matching customer account exists in store.json so Admin Customer Wallets stays populated
+    const accountsList: any[] = Array.isArray(current.customerAccounts) ? [...current.customerAccounts] : [];
+    const hasAccount = accountsList.some(
+      (a) => a && (isMatchingWalletPhone(a.phone, topUp.customerPhone) || isMatchingWalletPhone(a.phone, topUp.senderNumber))
+    );
+    if (!hasAccount) {
+      const normPhone = normalizeBdPhone(topUp.customerPhone || topUp.senderNumber);
+      accountsList.unshift({
+        name: topUp.customerName || 'Customer',
+        username: normPhone || `cust${Date.now()}`,
+        phone: topUp.customerPhone || topUp.senderNumber,
+        email: `${normPhone || 'customer'}@buyonebd.com`,
+        address: '',
+        district: 'Dhaka - Inside City',
+        loyaltyPoints: 0,
+        walletBalance: 0,
+        lifetimeWalletBalance: 0,
+        promoBalance: 0,
+        createdAt: nowIso,
+        updatedAt: nowIso
+      });
+      current.customerAccounts = accountsList;
+    }
+
     current.lastUpdated = nowIso;
     saveStoreData(current);
     broadcastWs({ type: 'wallet:topup_requested', topUp });
@@ -3556,9 +4189,11 @@ app.post('/api/wallet/topup/:id/decision', requireAdminAuth, (req, res) => {
       }
 
       const creditAmount = Math.max(0, Number(existing.amount) || 0);
+      const clientPriorBal = Math.max(0, Number(req.body?.customerCurrentBalance) || 0);
       if (accIdx !== -1) {
         const acc = accounts[accIdx];
-        const nextLifetime = Math.max(0, Number(acc.lifetimeWalletBalance ?? acc.walletBalance ?? 0) + creditAmount);
+        const baseBal = Math.max(0, Number(acc.lifetimeWalletBalance ?? acc.walletBalance ?? 0), clientPriorBal);
+        const nextLifetime = baseBal + creditAmount;
         updatedCustomerAccount = {
           ...acc,
           lifetimeWalletBalance: nextLifetime,
@@ -3576,7 +4211,8 @@ app.post('/api/wallet/topup/:id/decision', requireAdminAuth, (req, res) => {
             (isMatchingWalletPhone(o.customer.phone, existing.customerPhone) ||
               isMatchingWalletPhone(o.customer.phone, existing.senderNumber))
         );
-        updatedWalletBalance = creditAmount;
+        const nextBal = clientPriorBal + creditAmount;
+        updatedWalletBalance = nextBal;
         updatedCustomerAccount = {
           phone: targetPhoneRaw || existing.senderNumber,
           name: matchedOrder?.customer?.name || existing.customerName || 'Customer',
@@ -3584,8 +4220,8 @@ app.post('/api/wallet/topup/:id/decision', requireAdminAuth, (req, res) => {
           email: matchedOrder?.customer?.email || `${targetNormDigits || 'customer'}@buyonebd.com`,
           address: matchedOrder?.customer?.address || '',
           district: matchedOrder?.customer?.district || 'Dhaka - Inside City',
-          lifetimeWalletBalance: creditAmount,
-          walletBalance: creditAmount,
+          lifetimeWalletBalance: nextBal,
+          walletBalance: nextBal,
           promoBalance: 0,
           loyaltyPoints: 0,
           lastWalletCreditAt: nowIso,

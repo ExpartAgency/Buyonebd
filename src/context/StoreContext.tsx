@@ -76,6 +76,7 @@ import {
   BUSINESS_THEME_PRESETS,
   STARTER_DEMO_PRODUCT_IDS
 } from '../data/initialData';
+import { DEFAULT_SHOP_ASSISTANT_AVATAR } from '../assets/defaultAssets';
 import { signInWithPopup, signOut, onAuthStateChanged } from 'firebase/auth';
 import { getDoc } from 'firebase/firestore';
 import {
@@ -1065,7 +1066,14 @@ function mergeSettings(raw: any): StoreSettings {
       nagadMerchant: migrateLegacyPhoneStr(raw.paymentSettings?.nagadMerchant ?? INITIAL_SETTINGS.paymentSettings.nagadMerchant),
       rocketMerchant: migrateLegacyPhoneStr(raw.paymentSettings?.rocketMerchant ?? INITIAL_SETTINGS.paymentSettings.rocketMerchant)
     },
-    aiCallSettings: { ...INITIAL_SETTINGS.aiCallSettings, ...(raw.aiCallSettings || {}) },
+    aiCallSettings: {
+      ...INITIAL_SETTINGS.aiCallSettings,
+      ...(raw.aiCallSettings || {}),
+      assistantAvatarUrl:
+        raw.aiCallSettings?.assistantAvatarUrl?.trim() ||
+        INITIAL_SETTINGS.aiCallSettings?.assistantAvatarUrl ||
+        DEFAULT_SHOP_ASSISTANT_AVATAR
+    },
     announcementBar: {
       ...INITIAL_SETTINGS.announcementBar,
       ...(raw.announcementBar || {}),
@@ -4665,11 +4673,36 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       return { success: false, status: 'pending', error: msg };
     }
 
+    const ensureCustomerAccountExists = (phoneRaw: string, nameRaw: string) => {
+      const cleanDigits = normalizeWalletPhone(phoneRaw);
+      if (cleanDigits.length < 10) return;
+      setCustomerAccounts((prev) => {
+        const exists = prev.some((acc) => isSameWalletPhone(acc.phone, phoneRaw));
+        if (exists) return prev;
+        const nowIso = new Date().toISOString();
+        const createdAcc: CustomerProfile = {
+          name: nameRaw || 'Customer',
+          username: cleanDigits,
+          phone: phoneRaw,
+          email: customerProfile.email || `${cleanDigits}@buyonebd.com`,
+          address: customerProfile.address || '',
+          district: customerProfile.district || 'Dhaka - Inside City',
+          loyaltyPoints: customerProfile.loyaltyPoints || 0,
+          walletBalance: customerWalletBalance || 0,
+          lifetimeWalletBalance: customerWalletBalance || 0,
+          createdAt: nowIso
+        };
+        saveCustomerToFirestore(createdAcc).catch(() => {});
+        return [createdAcc, ...prev];
+      });
+    };
+
     const commitLocalAndFirestore = async (reqObj: WalletTopUpRequest) => {
-      const newReq: WalletTopUpRequest = { ...reqObj, status: 'pending' };
+      const newReq: WalletTopUpRequest = { ...reqObj, status: reqObj.status || 'pending' };
       lastLocalMutationAtRef.current = Date.now();
       setWalletTopUps((prev) => [newReq, ...prev.filter((r) => r.id !== newReq.id)]);
-      await saveWalletTopUpToFirestore(newReq);
+      ensureCustomerAccountExists(newReq.customerPhone || cleanSender, newReq.customerName || customerName);
+      saveWalletTopUpToFirestore(newReq).catch(() => {});
       addToast(
         'info',
         t('ব্যালেন্স রিকোয়েস্ট জমা হয়েছে!', 'Top-Up Request Submitted!'),
@@ -4696,33 +4729,31 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       });
       const json = await safeParseJson<{ success?: boolean; topUp?: WalletTopUpRequest; error?: string }>(res);
       if (res.ok && json?.success && json.topUp) {
-        try {
-          return await commitLocalAndFirestore(json.topUp);
-        } catch {
-          addToast(
-            'info',
-            t('ব্যালেন্স রিকোয়েস্ট জমা হয়েছে!', 'Top-Up Request Submitted!'),
-            t(
-              `TrxID: ${json.topUp.trxId} যাচাইয়ের পর অনুমোদন করা হবে।`,
-              `Your ৳${payload.amount} (${json.topUp.trxId}) request is awaiting admin approval.`
-            )
-          );
-          return { success: true, status: 'pending' };
-        }
+        return await commitLocalAndFirestore(json.topUp);
       }
 
       // If backend explicitly rejected with structured validation/duplicate JSON error, surface exact error
-      if (json && typeof json.error === 'string' && json.error.trim() && res.status >= 400 && res.status < 500) {
-        addToast('error', t('রিকোয়েস্ট জমা হয়নি', 'Top-Up Request Rejected'), json.error);
-        return { success: false, status: 'pending', error: json.error };
+      if (json && typeof json.error === 'string' && json.error.trim() && res.status >= 400 && res.status < 500 && res.status !== 404) {
+        const dupFriendly =
+          res.status === 409
+            ? t(
+                `এই TrxID (${cleanTrxId}) ইতিমধ্যে জমা আছে — অ্যাডমিন যাচাইয়ের অপেক্ষায় রয়েছে।`,
+                `Transaction ID (${cleanTrxId}) is already submitted and awaiting approval.`
+              )
+            : json.error;
+        addToast('error', t('রিকোয়েস্ট জমা হয়নি', 'Top-Up Request Rejected'), dupFriendly);
+        return { success: false, status: 'pending', error: dupFriendly };
       }
 
-      // Otherwise (static preview / non-JSON response / transient 5xx): verify uniqueness locally and persist to Firestore directly
+      // Otherwise (static preview / 404 / non-JSON response / transient 5xx): verify uniqueness locally and persist directly
       const dupLocal = walletTopUpsRef.current.find(
         (w) => w && String(w.trxId || '').trim().toUpperCase() === cleanTrxId && w.status !== 'rejected'
       );
       if (dupLocal) {
-        const msg = t('এই ট্রানজেকশন আইডি (TrxID) ইতিমধ্যে জমা দেওয়া হয়েছে।', 'This Transaction ID has already been submitted.');
+        const msg = t(
+          `এই TrxID (${cleanTrxId}) ইতিমধ্যে জমা দেওয়া হয়েছে (${dupLocal.status})।`,
+          `This Transaction ID (${cleanTrxId}) has already been submitted (${dupLocal.status}).`
+        );
         addToast('error', t('রিকোয়েস্ট জমা হয়নি', 'Top-Up Request Rejected'), msg);
         return { success: false, status: 'pending', error: msg };
       }
@@ -4738,19 +4769,16 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         status: 'pending',
         createdAt: new Date().toISOString()
       };
-      try {
-        return await commitLocalAndFirestore(fallbackReq);
-      } catch {
-        const msg = t('রিকোয়েস্ট পাঠানো যায়নি। দয়া করে আবার চেষ্টা করুন।', 'Could not submit top-up request. Please try again.');
-        addToast('error', t('রিকোয়েস্ট জমা হয়নি', 'Top-Up Request Rejected'), msg);
-        return { success: false, status: 'pending', error: msg };
-      }
+      return await commitLocalAndFirestore(fallbackReq);
     } catch {
       const dupLocal = walletTopUpsRef.current.find(
         (w) => w && String(w.trxId || '').trim().toUpperCase() === cleanTrxId && w.status !== 'rejected'
       );
       if (dupLocal) {
-        const msg = t('এই ট্রানজেকশন আইডি (TrxID) ইতিমধ্যে জমা দেওয়া হয়েছে।', 'This Transaction ID has already been submitted.');
+        const msg = t(
+          `এই TrxID (${cleanTrxId}) ইতিমধ্যে জমা দেওয়া হয়েছে (${dupLocal.status})।`,
+          `This Transaction ID (${cleanTrxId}) has already been submitted (${dupLocal.status}).`
+        );
         addToast('error', t('রিকোয়েস্ট জমা হয়নি', 'Top-Up Request Rejected'), msg);
         return { success: false, status: 'pending', error: msg };
       }
@@ -4765,34 +4793,67 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         status: 'pending',
         createdAt: new Date().toISOString()
       };
-      try {
-        return await commitLocalAndFirestore(fallbackReq);
-      } catch {
-        const msg = t('সার্ভারের সাথে সংযোগ স্থাপন করা যায়নি।', 'Could not reach server or database.');
-        addToast('error', t('নেটওয়ার্ক ত্রুটি', 'Network Error'), msg);
-        return { success: false, status: 'pending', error: msg };
-      }
+      return await commitLocalAndFirestore(fallbackReq);
     }
   };
+
+  const walletDecisionInFlightRef = useRef<Set<string>>(new Set());
 
   const approveWalletTopUp = async (requestId: string): Promise<void> => {
     const req = walletTopUpsRef.current.find((r) => r.id === requestId) || walletTopUps.find((r) => r.id === requestId);
     if (!req || req.status !== 'pending') return;
+    if (walletDecisionInFlightRef.current.has(requestId)) return;
+    walletDecisionInFlightRef.current.add(requestId);
+
+    const matchesRequestAccount = (phone?: string, username?: string, name?: string) => {
+      if (isSameWalletPhone(phone, req.customerPhone) || isSameWalletPhone(phone, req.senderNumber)) return true;
+      const cleanReqName = String(req.customerName || '').trim().toLowerCase();
+      if (cleanReqName && cleanReqName !== 'customer' && cleanReqName !== 'গ্রাহক' && name && name.trim().toLowerCase() === cleanReqName && !phone) {
+        return true;
+      }
+      return false;
+    };
+
+    const matchedLocalAccBefore = customerAccountsRef.current.find((acc) =>
+      matchesRequestAccount(acc.phone, acc.username, acc.name)
+    );
+    const localExistingBal = matchedLocalAccBefore
+      ? Math.max(0, Number(matchedLocalAccBefore.lifetimeWalletBalance ?? matchedLocalAccBefore.walletBalance ?? 0))
+      : 0;
 
     try {
-      const apiRes = await fetch(`/api/wallet/topup/${encodeURIComponent(requestId)}/decision`, {
-        method: 'POST',
-        headers: getAdminAuthHeaders({ 'Content-Type': 'application/json' }),
-        body: JSON.stringify({ decision: 'approved', topUp: req })
-      });
-      const json = await safeParseJson<{
+      type ApproveTopUpJson = {
         success?: boolean;
         topUp?: WalletTopUpRequest;
         walletBalance?: number;
         customerAccount?: CustomerProfile | null;
         error?: string;
-      }>(apiRes);
-      if (!apiRes.ok || !json?.success) {
+      };
+      let apiRes: Response | null = null;
+      let json: ApproveTopUpJson | null = null;
+
+      try {
+        apiRes = await fetch(`/api/wallet/topup/${encodeURIComponent(requestId)}/decision`, {
+          method: 'POST',
+          headers: getAdminAuthHeaders({ 'Content-Type': 'application/json' }),
+          body: JSON.stringify({
+            decision: 'approved',
+            topUp: req,
+            customerCurrentBalance: localExistingBal
+          })
+        });
+        json = await safeParseJson<ApproveTopUpJson>(apiRes);
+      } catch {
+        apiRes = null;
+      }
+
+      const isFallbackAllowed = !apiRes || apiRes.status === 404;
+      if (!isFallbackAllowed && apiRes && (!apiRes.ok || !json?.success)) {
+        if (json?.error?.toLowerCase().includes('already approved')) {
+          setWalletTopUps((prev) => prev.map((r) => (r.id === requestId ? { ...r, status: 'approved' } : r)));
+          addToast('info', t('ইতিমধ্যে অনুমোদিত', 'Already Approved'), json.error);
+          return;
+        }
         addToast('error', t('অনুমোদন ব্যর্থ', 'Approval Failed'), json?.error || `HTTP ${apiRes.status}`);
         return;
       }
@@ -4800,56 +4861,66 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       const nowIso = new Date().toISOString();
       lastLocalMutationAtRef.current = Date.now();
 
-      setWalletTopUps((prev) =>
-        prev.map((r) => {
-          if (r.id !== requestId) return r;
-          const nextLog = [
-            {
-              time: nowIso,
-              actor: 'Admin',
-              action: 'Approved',
-              note: `Credited ৳${r.amount} via ${r.method.toUpperCase()}`
-            },
-            ...(r.activityLog || [])
-          ].slice(0, 30);
-          const next: WalletTopUpRequest = {
-            ...r,
-            ...(json.topUp || {}),
-            status: 'approved',
-            processedAt: json.topUp?.decidedAt || nowIso,
-            activityLog: nextLog
-          };
-          saveWalletTopUpToFirestore(next).catch(() => {});
-          return next;
-        })
-      );
-
-      const matchesRequestAccount = (phone?: string, username?: string, name?: string) => {
-        if (isSameWalletPhone(phone, req.customerPhone) || isSameWalletPhone(phone, req.senderNumber)) return true;
-        if (json.customerAccount?.phone && isSameWalletPhone(phone, json.customerAccount.phone)) return true;
-        if (json.customerAccount?.username && username && username.toLowerCase() === json.customerAccount.username.toLowerCase()) return true;
-        const cleanReqName = String(req.customerName || '').trim().toLowerCase();
-        if (cleanReqName && cleanReqName !== 'customer' && cleanReqName !== 'গ্রাহক' && name && name.trim().toLowerCase() === cleanReqName && !phone) {
-          return true;
-        }
-        return false;
+      const updatedTopUpLocal: WalletTopUpRequest = {
+        ...req,
+        ...(json?.topUp || {}),
+        status: 'approved',
+        processedAt: json?.topUp?.decidedAt || nowIso,
+        activityLog: [
+          {
+            time: nowIso,
+            actor: 'Admin',
+            action: 'Approved',
+            note: `Credited ৳${req.amount} via ${req.method.toUpperCase()}`
+          },
+          ...(req.activityLog || [])
+        ].slice(0, 30)
       };
 
-      const matchedLocalAcc = customerAccountsRef.current.find((acc) =>
-        matchesRequestAccount(acc.phone, acc.username, acc.name)
+      setWalletTopUps((prev) =>
+        prev.map((r) => (r.id === requestId ? updatedTopUpLocal : r))
       );
-      const localCalculatedBalance = matchedLocalAcc
-        ? Math.max(0, Number(matchedLocalAcc.lifetimeWalletBalance ?? matchedLocalAcc.walletBalance ?? 0) + (Number(req.amount) || 0))
-        : (Number(req.amount) || 0);
+      saveWalletTopUpToFirestore(updatedTopUpLocal).catch(() => {});
+
+      const matchedLocalAcc =
+        matchedLocalAccBefore ||
+        customerAccountsRef.current.find(
+          (acc) =>
+            (json?.customerAccount?.phone && isSameWalletPhone(acc.phone, json.customerAccount.phone)) ||
+            (json?.customerAccount?.username && acc.username?.toLowerCase() === json.customerAccount.username.toLowerCase())
+        );
+
+      const localCalculatedBalance = Math.max(
+        0,
+        (matchedLocalAcc ? Number(matchedLocalAcc.lifetimeWalletBalance ?? matchedLocalAcc.walletBalance ?? 0) : 0) +
+          (Number(req.amount) || 0)
+      );
       const finalResolvedBalance =
-        typeof json.walletBalance === 'number'
+        typeof json?.walletBalance === 'number'
           ? Math.max(json.walletBalance, localCalculatedBalance)
           : localCalculatedBalance;
+
+      if (typeof json?.walletBalance === 'number' && finalResolvedBalance > json.walletBalance) {
+        const diff = finalResolvedBalance - json.walletBalance;
+        if (diff > 0) {
+          fetch('/api/wallet/adjust', {
+            method: 'POST',
+            headers: getAdminAuthHeaders({ 'Content-Type': 'application/json' }),
+            body: JSON.stringify({
+              action: 'adjust',
+              identifier: req.customerPhone || req.senderNumber,
+              delta: diff,
+              reason: `Reconciled pre-existing balance on MFS Top-Up (${req.trxId})`,
+              name: req.customerName
+            })
+          }).catch(() => {});
+        }
+      }
 
       if (
         isSameWalletPhone(customerProfile.phone, req.customerPhone) ||
         isSameWalletPhone(customerProfile.phone, req.senderNumber) ||
-        (json.customerAccount?.phone && isSameWalletPhone(customerProfile.phone, json.customerAccount.phone))
+        (json?.customerAccount?.phone && isSameWalletPhone(customerProfile.phone, json.customerAccount.phone))
       ) {
         setCustomerWalletBalance(finalResolvedBalance);
         safeStorageSetItem('buyonebd_customer_wallet_v3', String(finalResolvedBalance));
@@ -4862,17 +4933,21 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       }
 
       setCustomerAccounts((prev) => {
-        const matchedIdx = prev.findIndex((acc) => matchesRequestAccount(acc.phone, acc.username, acc.name));
+        const matchedIdx = prev.findIndex(
+          (acc) =>
+            matchesRequestAccount(acc.phone, acc.username, acc.name) ||
+            (json?.customerAccount?.phone && isSameWalletPhone(acc.phone, json.customerAccount.phone))
+        );
         if (matchedIdx === -1) {
           const fallbackDigits = normalizeWalletPhone(req.customerPhone || req.senderNumber);
           const createdAcc: CustomerProfile = {
-            name: json.customerAccount?.name || req.customerName || 'Customer',
-            username: json.customerAccount?.username || fallbackDigits || `cust${Date.now()}`,
-            phone: json.customerAccount?.phone || req.customerPhone || req.senderNumber,
-            email: json.customerAccount?.email || `${fallbackDigits || 'customer'}@buyonebd.com`,
-            address: json.customerAccount?.address || '',
-            district: json.customerAccount?.district || 'Dhaka - Inside City',
-            loyaltyPoints: json.customerAccount?.loyaltyPoints || 0,
+            name: json?.customerAccount?.name || req.customerName || 'Customer',
+            username: json?.customerAccount?.username || fallbackDigits || `cust${Date.now()}`,
+            phone: json?.customerAccount?.phone || req.customerPhone || req.senderNumber,
+            email: json?.customerAccount?.email || `${fallbackDigits || 'customer'}@buyonebd.com`,
+            address: json?.customerAccount?.address || '',
+            district: json?.customerAccount?.district || 'Dhaka - Inside City',
+            loyaltyPoints: json?.customerAccount?.loyaltyPoints || 0,
             walletBalance: finalResolvedBalance,
             lifetimeWalletBalance: finalResolvedBalance,
             lastWalletCreditAt: nowIso
@@ -4884,7 +4959,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
           if (idx !== matchedIdx) return acc;
           const updated: CustomerProfile = {
             ...acc,
-            ...(json.customerAccount || {}),
+            ...(json?.customerAccount || {}),
             walletBalance: finalResolvedBalance,
             lifetimeWalletBalance: finalResolvedBalance,
             lastWalletCreditAt: acc.lastWalletCreditAt || nowIso
@@ -4915,52 +4990,71 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       });
     } catch (err: any) {
       addToast('error', t('অনুমোদন ব্যর্থ', 'Approval Failed'), err?.message || 'Network error');
+    } finally {
+      walletDecisionInFlightRef.current.delete(requestId);
     }
   };
 
   const rejectWalletTopUp = async (requestId: string, note?: string): Promise<void> => {
     const req = walletTopUpsRef.current.find((r) => r.id === requestId) || walletTopUps.find((r) => r.id === requestId);
+    if (!req || req.status !== 'pending') return;
+    if (walletDecisionInFlightRef.current.has(requestId)) return;
+    walletDecisionInFlightRef.current.add(requestId);
+
     try {
-      const apiRes = await fetch(`/api/wallet/topup/${encodeURIComponent(requestId)}/decision`, {
-        method: 'POST',
-        headers: getAdminAuthHeaders({ 'Content-Type': 'application/json' }),
-        body: JSON.stringify({ decision: 'rejected', reason: note || 'Invalid TrxID', topUp: req })
-      });
-      const json = await safeParseJson<{ success?: boolean; topUp?: WalletTopUpRequest; error?: string }>(apiRes);
-      if (!apiRes.ok || !json?.success) {
+      type RejectTopUpJson = { success?: boolean; topUp?: WalletTopUpRequest; error?: string };
+      let apiRes: Response | null = null;
+      let json: RejectTopUpJson | null = null;
+      try {
+        apiRes = await fetch(`/api/wallet/topup/${encodeURIComponent(requestId)}/decision`, {
+          method: 'POST',
+          headers: getAdminAuthHeaders({ 'Content-Type': 'application/json' }),
+          body: JSON.stringify({ decision: 'rejected', reason: note || 'Invalid TrxID', topUp: req })
+        });
+        json = await safeParseJson<RejectTopUpJson>(apiRes);
+      } catch {
+        apiRes = null;
+      }
+
+      const isFallbackAllowed = !apiRes || apiRes.status === 404;
+      if (!isFallbackAllowed && apiRes && (!apiRes.ok || !json?.success)) {
+        if (json?.error?.toLowerCase().includes('already rejected')) {
+          setWalletTopUps((prev) => prev.map((r) => (r.id === requestId ? { ...r, status: 'rejected' } : r)));
+          addToast('info', t('ইতিমধ্যে বাতিল হয়েছে', 'Already Rejected'), json.error);
+          return;
+        }
         addToast('error', t('বাতিল ব্যর্থ', 'Rejection Failed'), json?.error || `HTTP ${apiRes.status}`);
         return;
       }
 
       const nowIso = new Date().toISOString();
       lastLocalMutationAtRef.current = Date.now();
+      const updatedRejected: WalletTopUpRequest = {
+        ...req,
+        ...(json?.topUp || {}),
+        status: 'rejected',
+        adminNote: note || 'Invalid TrxID',
+        processedAt: nowIso,
+        activityLog: [
+          {
+            time: nowIso,
+            actor: 'Admin',
+            action: 'Rejected',
+            note: note || 'Invalid TrxID'
+          },
+          ...(req.activityLog || [])
+        ].slice(0, 30)
+      };
+
       setWalletTopUps((prev) =>
-        prev.map((r) => {
-          if (r.id !== requestId) return r;
-          const nextLog = [
-            {
-              time: nowIso,
-              actor: 'Admin',
-              action: 'Rejected',
-              note: note || 'Invalid TrxID'
-            },
-            ...(r.activityLog || [])
-          ].slice(0, 30);
-          const next = {
-            ...r,
-            ...(json.topUp || {}),
-            status: 'rejected' as const,
-            adminNote: note || 'Invalid TrxID',
-            processedAt: nowIso,
-            activityLog: nextLog
-          };
-          saveWalletTopUpToFirestore(next).catch(() => {});
-          return next;
-        })
+        prev.map((r) => (r.id === requestId ? updatedRejected : r))
       );
+      saveWalletTopUpToFirestore(updatedRejected).catch(() => {});
       addToast('info', t('রিচার্জ রিকোয়েস্ট বাতিল হয়েছে', 'Top-Up Request Rejected'), '');
     } catch (err: any) {
       addToast('error', t('বাতিল ব্যর্থ', 'Rejection Failed'), err?.message || 'Network error');
+    } finally {
+      walletDecisionInFlightRef.current.delete(requestId);
     }
   };
 
@@ -6959,9 +7053,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
             }
           }
 
-          if (!hasHydratedFromServerRef.current) {
-            if (Array.isArray(data.categories) && data.categories.length > 0) setCategories(data.categories);
-            if (Array.isArray(data.sliders) && data.sliders.length > 0) setSliders(data.sliders);
+          if (!isRecentlyMutatedLocally) {
             if (Array.isArray(data.customerAccounts) && data.customerAccounts.length > 0) {
               setCustomerAccounts((prev) => {
                 const map = new Map<string, CustomerProfile>();
@@ -6974,7 +7066,31 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
                   const key = normalizeWalletPhone(a.phone) || a.email?.toLowerCase() || a.username?.toLowerCase() || a.name;
                   if (!key) return;
                   const cur = map.get(key);
-                  map.set(key, cur ? { ...cur, ...a } : a);
+                  const srvBal = Number(a.lifetimeWalletBalance ?? a.walletBalance ?? 0);
+                  const curBal = Number(cur?.lifetimeWalletBalance ?? cur?.walletBalance ?? 0);
+                  const srvTime = new Date(a.updatedAt || a.createdAt || 0).getTime();
+                  const curTime = new Date(cur?.updatedAt || cur?.createdAt || 0).getTime();
+                  const mergedBal = srvTime >= curTime ? srvBal : Math.max(curBal, srvBal);
+                  const mergedAcc: CustomerProfile = cur
+                    ? {
+                        ...cur,
+                        ...a,
+                        password: cur.password || a.password,
+                        walletBalance: mergedBal,
+                        lifetimeWalletBalance: mergedBal
+                      }
+                    : a;
+                  map.set(key, mergedAcc);
+
+                  if (customerPhoneRef.current && isSameWalletPhone(customerPhoneRef.current, mergedAcc.phone)) {
+                    setCustomerWalletBalance(mergedBal);
+                    safeStorageSetItem('buyonebd_customer_wallet_v3', String(mergedBal));
+                    setCustomerProfile((cp) => ({
+                      ...cp,
+                      walletBalance: mergedBal,
+                      lifetimeWalletBalance: mergedBal
+                    }));
+                  }
                 });
                 return Array.from(map.values());
               });
@@ -6986,13 +7102,31 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
                   if (w?.id) map.set(w.id, w);
                 });
                 data.walletTopUps.forEach((w: WalletTopUpRequest) => {
-                  if (w?.id) map.set(w.id, w);
+                  if (!w?.id) return;
+                  const cur = map.get(w.id);
+                  if (!cur) {
+                    map.set(w.id, w);
+                    return;
+                  }
+                  const preferIncoming =
+                    cur.status === 'pending' && w.status !== 'pending'
+                      ? true
+                      : w.status === 'pending' && cur.status !== 'pending'
+                      ? false
+                      : new Date(w.updatedAt || w.processedAt || w.createdAt || 0).getTime() >=
+                        new Date(cur.updatedAt || cur.processedAt || cur.createdAt || 0).getTime();
+                  map.set(w.id, preferIncoming ? { ...cur, ...w } : { ...w, ...cur });
                 });
                 return Array.from(map.values()).sort(
                   (a, b) => new Date(b.createdAt || 0).getTime() - new Date(a.createdAt || 0).getTime()
                 );
               });
             }
+          }
+
+          if (!hasHydratedFromServerRef.current) {
+            if (Array.isArray(data.categories) && data.categories.length > 0) setCategories(data.categories);
+            if (Array.isArray(data.sliders) && data.sliders.length > 0) setSliders(data.sliders);
             if (Array.isArray(data.abandonedCarts) && data.abandonedCarts.length > 0) setAbandonedCarts(data.abandonedCarts);
             if (Array.isArray(data.reviews) && data.reviews.length > 0) setReviews(data.reviews);
             if (Array.isArray(data.priceAlerts)) setPriceAlerts(data.priceAlerts);
@@ -8482,7 +8616,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       time,
       quickActions: [
         { label: t('💬 সরাসরি সাপোর্ট', '💬 Direct Support'), action: 'request_specialist' },
-        { label: t('📞 ব্রাউজার কল', '📞 Call Desk'), action: 'tab_call' },
+        { label: t('🎧 শপ অ্যাসিস্ট্যান্ট', '🎧 Shop Assistant'), action: 'tab_call' },
         { label: t('📍 অর্ডার ট্র্যাক', '📍 Track Order'), action: 'open_tracking' }
       ]
     });

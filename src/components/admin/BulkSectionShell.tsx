@@ -145,7 +145,7 @@ export const BulkCommandBar: React.FC<BulkCommandBarProps> = ({
           <button
             type="button"
             onClick={onClearSelection}
-            className="inline-flex items-center gap-1 whitespace-nowrap shrink-0 rounded border border-slate-700 bg-slate-800 px-2 py-1 text-[11px] font-medium text-slate-300 transition hover:bg-slate-700 hover:text-white"
+            className="inline-flex items-center gap-1 whitespace-nowrap shrink-0 rounded border border-rose-500/40 bg-rose-600 px-2 py-1 text-[11px] font-medium text-white transition hover:bg-rose-700 cursor-pointer"
           >
             <X className="h-3 w-3" />
             Clear

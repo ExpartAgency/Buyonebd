@@ -33,6 +33,7 @@ import {
 import { Product } from '../../types';
 import { useStore } from '../../context/StoreContext';
 import { BD_DISTRICTS } from '../../data/initialData';
+import { DEFAULT_PRODUCT_IMAGE } from '../../assets/defaultAssets';
 import { ProductCard } from './ProductCard';
 import { WaitlistModal } from '../common/WaitlistModal';
 
@@ -276,7 +277,7 @@ export const SingleProductView: React.FC<SingleProductViewProps> = ({ product, o
   const images =
     product.images && product.images.length > 0
       ? product.images
-      : ['https://images.unsplash.com/photo-1523275335684-37898b6baf30?w=600'];
+      : [DEFAULT_PRODUCT_IMAGE];
 
   const isFlashActive = Boolean(product.isFlashSale && settings?.flashSale?.enabled !== false);
   const flashStockPercent = Math.min(92, Math.max(58, 100 - Math.min(product.stock || 15, 40)));
@@ -1209,7 +1210,7 @@ export const SingleProductView: React.FC<SingleProductViewProps> = ({ product, o
                       <button
                         type="button"
                         onClick={() => setIsAlertOpen(false)}
-                        className="text-xs text-slate-400 hover:text-slate-600 cursor-pointer"
+                        className="w-5 h-5 inline-flex items-center justify-center rounded-md bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold cursor-pointer"
                       >
                         ✕
                       </button>
@@ -1894,7 +1895,7 @@ export const SingleProductView: React.FC<SingleProductViewProps> = ({ product, o
                   setIsLightboxOpen(false);
                 }}
                 aria-label={t('বন্ধ করুন', 'Close')}
-                className="p-2 rounded-full bg-white/15 hover:bg-white/25 text-white cursor-pointer transition-colors"
+                className="p-2 rounded-full bg-rose-600 hover:bg-rose-700 text-white cursor-pointer transition-colors"
               >
                 <X className="w-5 h-5" />
               </button>

@@ -14,7 +14,7 @@ import { ToastContainer } from './components/common/ToastContainer';
 import { LuckySpinLeftLauncher } from './components/spin/LuckySpinLauncher';
 import { WaitlistModal } from './components/common/WaitlistModal';
 import { Product } from './types';
-import { Flame, PackageSearch, Clock, Sparkles, X, Copy, Gift, History, Trash2, Heart, Scale } from 'lucide-react';
+import { Flame, PackageSearch, Clock, Sparkles, X, Copy, Gift, History, Trash2, Heart, Scale, Edit3, Save } from 'lucide-react';
 import { safeStorageSetItem, safeSessionSetItem, healOversizedLocalStorageOnBoot } from './utils/safeStorage';
 
 const ProductDetailModal = React.lazy(() =>
@@ -150,6 +150,8 @@ function StoreMainContent() {
     clearCompare,
     setIsCompareModalOpen,
     openOneClickCheckout,
+    updateSettings,
+    saveSettingsChanges,
     addToast
   } = useStore();
 
@@ -164,6 +166,8 @@ function StoreMainContent() {
   }, [wishlist.length, showWishlistOnly]);
 
   const [isPromoPopupVisible, setIsPromoPopupVisible] = useState(false);
+  const [isEditingPromoInline, setIsEditingPromoInline] = useState(false);
+  const [isSavingPromoInline, setIsSavingPromoInline] = useState(false);
   const [referralBannerCode, setReferralBannerCode] = useState<string | null>(null);
 
   // Live Favicon Sync from Admin Settings
@@ -546,7 +550,7 @@ function StoreMainContent() {
                 type="button"
                 onClick={clearCompare}
                 aria-label={t('মুছুন', 'Clear Compare')}
-                className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 cursor-pointer"
+                className="p-1.5 rounded-lg bg-rose-600 hover:bg-rose-700 text-white cursor-pointer transition-colors"
               >
                 <X className="w-3.5 h-3.5" />
               </button>
@@ -700,7 +704,8 @@ function StoreMainContent() {
             <button
               type="button"
               onClick={() => setReferralBannerCode(null)}
-              className="text-white/80 hover:text-white cursor-pointer"
+              aria-label="Dismiss referral banner"
+              className="p-1.5 rounded-lg bg-rose-600 hover:bg-rose-700 text-white cursor-pointer transition-colors"
             >
               <X className="w-4 h-4" />
             </button>
@@ -967,7 +972,7 @@ function StoreMainContent() {
                 </span>
                 <button
                   onClick={() => setSearchQuery('')}
-                  className="hover:text-emerald-900 text-emerald-600 font-black cursor-pointer"
+                  className="w-5 h-5 inline-flex items-center justify-center rounded-full bg-rose-600 hover:bg-rose-700 text-white text-[11px] font-black cursor-pointer"
                 >
                   ✕
                 </button>
@@ -1079,7 +1084,7 @@ function StoreMainContent() {
               type="button"
               onClick={clearCompare}
               aria-label={t('মুছুন', 'Clear Compare')}
-              className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 cursor-pointer"
+              className="p-1.5 rounded-lg bg-rose-600 hover:bg-rose-700 text-white cursor-pointer transition-colors"
             >
               <X className="w-3.5 h-3.5" />
             </button>
@@ -1095,64 +1100,333 @@ function StoreMainContent() {
       <AdminLoginModal onSuccessNavigate={() => setActiveView('admin')} />
       <ToastContainer />
 
-      {/* Organic Discount Promo Popup (Admin Controlled) */}
+      {/* Organic Discount Promo Popup (100% Admin Editable) */}
       {isPromoPopupVisible && settings.organicMarketing?.promoPopup?.enabled && (
         <div className="fixed inset-0 z-[9990] flex items-center justify-center p-4 bg-slate-950/70 backdrop-blur-sm animate-fade-in">
           <div className="relative w-full max-w-md rounded-3xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-2xl overflow-hidden">
             <div className="h-2 bg-gradient-to-r from-emerald-500 via-teal-500 to-amber-500" />
+            {isAdminLoggedIn && (
+              <button
+                type="button"
+                onClick={() => setIsEditingPromoInline((v) => !v)}
+                className="absolute top-3.5 left-3.5 px-2.5 py-1.5 rounded-lg bg-slate-100 dark:bg-slate-800 hover:bg-emerald-50 dark:hover:bg-emerald-950/60 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 text-[11px] font-bold flex items-center gap-1 cursor-pointer"
+                title={t('অফার এডিট করুন', 'Edit Welcome Offer')}
+              >
+                <Edit3 className="w-3 h-3 text-emerald-600 dark:text-emerald-400" />
+                <span>{isEditingPromoInline ? t('প্রিভিউ', 'Preview') : t('এডিট', 'Edit')}</span>
+              </button>
+            )}
             <button
               type="button"
               onClick={() => {
+                setIsEditingPromoInline(false);
                 setIsPromoPopupVisible(false);
                 safeSessionSetItem('buyone_promo_dismissed', '1');
               }}
-              className="absolute top-3.5 right-3.5 p-2 rounded-full text-slate-400 hover:text-slate-700 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+              aria-label="Close Offer Popup"
+              className="absolute top-3.5 right-3.5 p-2 rounded-full bg-rose-600 hover:bg-rose-700 text-white shadow-sm cursor-pointer transition-colors"
             >
               <X className="w-4 h-4" />
             </button>
-            <div className="p-6 text-center space-y-4">
-              <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-rose-500/10 text-rose-600 dark:text-rose-400 text-xs font-black">
-                <Sparkles className="w-3.5 h-3.5" />
-                <span>
+
+            {isAdminLoggedIn && isEditingPromoInline ? (
+              <div className="p-5 pt-12 space-y-2.5 text-xs text-left max-h-[80dvh] overflow-y-auto">
+                <div className="flex items-center justify-between border-b border-slate-200 dark:border-slate-800 pb-2">
+                  <span className="font-bold text-slate-900 dark:text-white text-sm">
+                    {t('ওয়েলকাম ডিসকাউন্ট এডিট করুন', 'Edit Welcome Discount Offer')}
+                  </span>
+                  <label className="flex items-center gap-1.5 font-semibold text-emerald-600 dark:text-emerald-400 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={settings.organicMarketing?.promoPopup?.enabled ?? false}
+                      onChange={(e) =>
+                        updateSettings({
+                          organicMarketing: {
+                            ...settings.organicMarketing!,
+                            promoPopup: { ...settings.organicMarketing!.promoPopup, enabled: e.target.checked }
+                          }
+                        })
+                      }
+                      className="w-4 h-4 accent-emerald-600 rounded"
+                    />
+                    <span>{t('চালু', 'Enabled')}</span>
+                  </label>
+                </div>
+
+                <div className="grid grid-cols-2 gap-2">
+                  <div>
+                    <label className="block text-[10px] font-semibold text-slate-500 mb-0.5">Headline (EN)</label>
+                    <input
+                      type="text"
+                      value={settings.organicMarketing?.promoPopup?.headlineEn || ''}
+                      onChange={(e) =>
+                        updateSettings({
+                          organicMarketing: {
+                            ...settings.organicMarketing!,
+                            promoPopup: { ...settings.organicMarketing!.promoPopup, headlineEn: e.target.value }
+                          }
+                        })
+                      }
+                      className="w-full px-2.5 py-1.5 rounded-lg bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[10px] font-semibold text-slate-500 mb-0.5">শিরোনাম (BN)</label>
+                    <input
+                      type="text"
+                      value={settings.organicMarketing?.promoPopup?.headlineBn || ''}
+                      onChange={(e) =>
+                        updateSettings({
+                          organicMarketing: {
+                            ...settings.organicMarketing!,
+                            promoPopup: { ...settings.organicMarketing!.promoPopup, headlineBn: e.target.value }
+                          }
+                        })
+                      }
+                      className="w-full px-2.5 py-1.5 rounded-lg bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white"
+                    />
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-2 gap-2">
+                  <div>
+                    <label className="block text-[10px] font-semibold text-slate-500 mb-0.5">Subtext (EN)</label>
+                    <textarea
+                      rows={2}
+                      value={settings.organicMarketing?.promoPopup?.subtextEn || ''}
+                      onChange={(e) =>
+                        updateSettings({
+                          organicMarketing: {
+                            ...settings.organicMarketing!,
+                            promoPopup: { ...settings.organicMarketing!.promoPopup, subtextEn: e.target.value }
+                          }
+                        })
+                      }
+                      className="w-full px-2.5 py-1.5 rounded-lg bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white resize-none"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[10px] font-semibold text-slate-500 mb-0.5">বিস্তারিত (BN)</label>
+                    <textarea
+                      rows={2}
+                      value={settings.organicMarketing?.promoPopup?.subtextBn || ''}
+                      onChange={(e) =>
+                        updateSettings({
+                          organicMarketing: {
+                            ...settings.organicMarketing!,
+                            promoPopup: { ...settings.organicMarketing!.promoPopup, subtextBn: e.target.value }
+                          }
+                        })
+                      }
+                      className="w-full px-2.5 py-1.5 rounded-lg bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white resize-none"
+                    />
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-3 gap-2">
+                  <div>
+                    <label className="block text-[10px] font-semibold text-slate-500 mb-0.5">Coupon Code</label>
+                    <input
+                      type="text"
+                      value={settings.organicMarketing?.promoPopup?.couponCode || ''}
+                      onChange={(e) =>
+                        updateSettings({
+                          organicMarketing: {
+                            ...settings.organicMarketing!,
+                            promoPopup: { ...settings.organicMarketing!.promoPopup, couponCode: e.target.value.toUpperCase() }
+                          }
+                        })
+                      }
+                      className="w-full px-2.5 py-1.5 rounded-lg bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-700 text-emerald-600 dark:text-emerald-400 font-mono uppercase"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[10px] font-semibold text-slate-500 mb-0.5">Discount (৳)</label>
+                    <input
+                      type="number"
+                      min={1}
+                      value={settings.organicMarketing?.promoPopup?.discountAmount ?? 100}
+                      onChange={(e) =>
+                        updateSettings({
+                          organicMarketing: {
+                            ...settings.organicMarketing!,
+                            promoPopup: { ...settings.organicMarketing!.promoPopup, discountAmount: Math.max(1, Number(e.target.value) || 0) }
+                          }
+                        })
+                      }
+                      className="w-full px-2.5 py-1.5 rounded-lg bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white font-mono"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[10px] font-semibold text-slate-500 mb-0.5">Min Order (৳)</label>
+                    <input
+                      type="number"
+                      min={0}
+                      value={settings.organicMarketing?.promoPopup?.minOrder ?? 0}
+                      onChange={(e) =>
+                        updateSettings({
+                          organicMarketing: {
+                            ...settings.organicMarketing!,
+                            promoPopup: { ...settings.organicMarketing!.promoPopup, minOrder: Math.max(0, Number(e.target.value) || 0) }
+                          }
+                        })
+                      }
+                      className="w-full px-2.5 py-1.5 rounded-lg bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white font-mono"
+                    />
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-2 gap-2">
+                  <div>
+                    <label className="block text-[10px] font-semibold text-slate-500 mb-0.5">Badge Label (EN)</label>
+                    <input
+                      type="text"
+                      value={settings.organicMarketing?.promoPopup?.discountLabelEn || ''}
+                      onChange={(e) =>
+                        updateSettings({
+                          organicMarketing: {
+                            ...settings.organicMarketing!,
+                            promoPopup: { ...settings.organicMarketing!.promoPopup, discountLabelEn: e.target.value }
+                          }
+                        })
+                      }
+                      className="w-full px-2.5 py-1.5 rounded-lg bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[10px] font-semibold text-slate-500 mb-0.5">ব্যাজ (BN)</label>
+                    <input
+                      type="text"
+                      value={settings.organicMarketing?.promoPopup?.discountLabelBn || ''}
+                      onChange={(e) =>
+                        updateSettings({
+                          organicMarketing: {
+                            ...settings.organicMarketing!,
+                            promoPopup: { ...settings.organicMarketing!.promoPopup, discountLabelBn: e.target.value }
+                          }
+                        })
+                      }
+                      className="w-full px-2.5 py-1.5 rounded-lg bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white"
+                    />
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-2 gap-2">
+                  <div>
+                    <label className="block text-[10px] font-semibold text-slate-500 mb-0.5">Button Label (EN)</label>
+                    <input
+                      type="text"
+                      value={settings.organicMarketing?.promoPopup?.ctaLabelEn || ''}
+                      onChange={(e) =>
+                        updateSettings({
+                          organicMarketing: {
+                            ...settings.organicMarketing!,
+                            promoPopup: { ...settings.organicMarketing!.promoPopup, ctaLabelEn: e.target.value }
+                          }
+                        })
+                      }
+                      placeholder="Copy Code"
+                      className="w-full px-2.5 py-1.5 rounded-lg bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[10px] font-semibold text-slate-500 mb-0.5">বাটন টেক্সট (BN)</label>
+                    <input
+                      type="text"
+                      value={settings.organicMarketing?.promoPopup?.ctaLabelBn || ''}
+                      onChange={(e) =>
+                        updateSettings({
+                          organicMarketing: {
+                            ...settings.organicMarketing!,
+                            promoPopup: { ...settings.organicMarketing!.promoPopup, ctaLabelBn: e.target.value }
+                          }
+                        })
+                      }
+                      placeholder="কোড কপি করুন"
+                      className="w-full px-2.5 py-1.5 rounded-lg bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white"
+                    />
+                  </div>
+                </div>
+
+                <div className="flex items-center gap-2 pt-1">
+                  <button
+                    type="button"
+                    disabled={isSavingPromoInline}
+                    onClick={async () => {
+                      setIsSavingPromoInline(true);
+                      try {
+                        await saveSettingsChanges(
+                          t('ওয়েলকাম অফার আপডেট হয়েছে!', 'Welcome Offer Saved!'),
+                          t('নতুন ডিসকাউন্ট ও টেক্সট লাইভ হয়েছে।', 'Changes synced to Storefront and Database.')
+                        );
+                        setIsEditingPromoInline(false);
+                      } finally {
+                        setIsSavingPromoInline(false);
+                      }
+                    }}
+                    className="flex-1 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
+                  >
+                    <Save className="w-3.5 h-3.5" />
+                    <span>{isSavingPromoInline ? t('সেভ হচ্ছে...', 'Saving...') : t('সেভ ও পাবলিশ করুন', 'Save & Publish')}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setIsEditingPromoInline(false)}
+                    className="px-3.5 py-2.5 rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 font-semibold cursor-pointer"
+                  >
+                    {t('প্রিভিউ', 'Done')}
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <div className="p-6 text-center space-y-4">
+                <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-md bg-rose-500/10 text-rose-600 dark:text-rose-400 text-xs font-black">
+                  <Sparkles className="w-3.5 h-3.5" />
+                  <span>
+                    {lang === 'bn'
+                      ? settings.organicMarketing.promoPopup.discountLabelBn
+                      : settings.organicMarketing.promoPopup.discountLabelEn}
+                  </span>
+                </div>
+                <h3 className="text-xl font-black text-slate-900 dark:text-white">
                   {lang === 'bn'
-                    ? settings.organicMarketing.promoPopup.discountLabelBn
-                    : settings.organicMarketing.promoPopup.discountLabelEn}
-                </span>
+                    ? settings.organicMarketing.promoPopup.headlineBn
+                    : settings.organicMarketing.promoPopup.headlineEn}
+                </h3>
+                <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
+                  {lang === 'bn'
+                    ? settings.organicMarketing.promoPopup.subtextBn
+                    : settings.organicMarketing.promoPopup.subtextEn}
+                </p>
+                <div className="p-3 rounded-2xl bg-slate-50 dark:bg-slate-800/80 border border-dashed border-emerald-500/60 flex items-center justify-between gap-2">
+                  <span className="font-mono font-black text-base text-emerald-600 dark:text-emerald-400 tracking-wider">
+                    {settings.organicMarketing.promoPopup.couponCode}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      const code = settings.organicMarketing?.promoPopup?.couponCode || 'WELCOME100';
+                      try {
+                        await navigator.clipboard.writeText(code);
+                      } catch {
+                        // ignore clipboard error
+                      }
+                      addToast('success', t('কুপন কোড কপি হয়েছে!', 'Coupon Copied!'), code);
+                      setIsPromoPopupVisible(false);
+                      safeSessionSetItem('buyone_promo_dismissed', '1');
+                    }}
+                    className="px-3.5 py-2 bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold rounded-xl flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <Copy className="w-3.5 h-3.5" />
+                    <span>
+                      {lang === 'bn'
+                        ? settings.organicMarketing.promoPopup.ctaLabelBn || 'কোড কপি করুন'
+                        : settings.organicMarketing.promoPopup.ctaLabelEn || 'Copy Code'}
+                    </span>
+                  </button>
+                </div>
               </div>
-              <h3 className="text-xl font-black text-slate-900 dark:text-white">
-                {lang === 'bn'
-                  ? settings.organicMarketing.promoPopup.headlineBn
-                  : settings.organicMarketing.promoPopup.headlineEn}
-              </h3>
-              <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
-                {lang === 'bn'
-                  ? settings.organicMarketing.promoPopup.subtextBn
-                  : settings.organicMarketing.promoPopup.subtextEn}
-              </p>
-              <div className="p-3 rounded-2xl bg-slate-50 dark:bg-slate-800/80 border border-dashed border-emerald-500/60 flex items-center justify-between gap-2">
-                <span className="font-mono font-black text-base text-emerald-600 dark:text-emerald-400 tracking-wider">
-                  {settings.organicMarketing.promoPopup.couponCode}
-                </span>
-                <button
-                  type="button"
-                  onClick={async () => {
-                    const code = settings.organicMarketing?.promoPopup?.couponCode || 'WELCOME100';
-                    try {
-                      await navigator.clipboard.writeText(code);
-                    } catch {
-                      // ignore clipboard error
-                    }
-                    addToast('success', t('কুপন কোড কপি হয়েছে!', 'Coupon Copied!'), code);
-                    setIsPromoPopupVisible(false);
-                    safeSessionSetItem('buyone_promo_dismissed', '1');
-                  }}
-                  className="px-3.5 py-2 bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold rounded-xl flex items-center gap-1.5 cursor-pointer"
-                >
-                  <Copy className="w-3.5 h-3.5" />
-                  <span>{t('কোড কপি করুন', 'Copy Code')}</span>
-                </button>
-              </div>
-            </div>
+            )}
           </div>
         </div>
       )}
@@ -1191,7 +1465,7 @@ function StoreMainContent() {
               setFomoToastData(null);
             }}
             aria-label="Dismiss notification"
-            className="p-1 text-slate-400 hover:text-slate-700 dark:hover:text-white cursor-pointer shrink-0"
+            className="p-1.5 rounded-lg bg-rose-600 hover:bg-rose-700 text-white cursor-pointer shrink-0 transition-colors"
           >
             <X className="w-3.5 h-3.5" />
           </button>

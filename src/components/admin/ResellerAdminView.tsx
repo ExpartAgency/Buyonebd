@@ -842,7 +842,8 @@ export const ResellerAdminView: React.FC<ResellerAdminViewProps> = ({ onOpenWhat
               <button
                 type="button"
                 onClick={() => setEditingReseller(null)}
-                className="p-1.5 rounded-lg bg-slate-800 text-slate-400 hover:text-white cursor-pointer"
+                aria-label="Close"
+                className="p-1.5 rounded-lg bg-rose-600 hover:bg-rose-700 text-white cursor-pointer transition-colors"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -1004,7 +1005,8 @@ export const ResellerAdminView: React.FC<ResellerAdminViewProps> = ({ onOpenWhat
               <button
                 type="button"
                 onClick={() => setWalletModalReseller(null)}
-                className="p-1.5 rounded-lg bg-slate-800 text-slate-400 hover:text-white cursor-pointer"
+                aria-label="Close"
+                className="p-1.5 rounded-lg bg-rose-600 hover:bg-rose-700 text-white cursor-pointer transition-colors"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -1076,7 +1078,8 @@ export const ResellerAdminView: React.FC<ResellerAdminViewProps> = ({ onOpenWhat
               <button
                 type="button"
                 onClick={() => setSupportReseller(null)}
-                className="p-1.5 rounded-lg bg-slate-800 text-slate-400 hover:text-white cursor-pointer"
+                aria-label="Close"
+                className="p-1.5 rounded-lg bg-rose-600 hover:bg-rose-700 text-white cursor-pointer transition-colors"
               >
                 <X className="w-4 h-4" />
               </button>

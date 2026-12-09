@@ -83,7 +83,7 @@ export const MobileCategoryDrawer: React.FC<MobileCategoryDrawerProps> = ({
 
           <button
             onClick={onClose}
-            className="p-2 text-slate-500 hover:text-slate-900 dark:hover:text-white rounded-full bg-slate-100 dark:bg-slate-800 cursor-pointer"
+            className="p-2 bg-rose-600 hover:bg-rose-700 text-white rounded-full cursor-pointer transition-colors"
             aria-label="Close"
           >
             <X className="w-4 h-4" />

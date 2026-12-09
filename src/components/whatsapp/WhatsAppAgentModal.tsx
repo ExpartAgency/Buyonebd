@@ -5,21 +5,93 @@ import {
   Send,
   CheckCheck,
   PhoneCall,
+  PhoneOff,
+  Phone,
   ArrowUpRight,
   ShoppingBag,
+  ShoppingCart,
   Truck,
   HelpCircle,
   Volume2,
+  VolumeX,
   Headphones,
   MessageSquareText,
   Copy,
   Check,
   Link2,
-  ClipboardList
+  ClipboardList,
+  Mic,
+  MicOff,
+  Eye,
+  Package,
+  RotateCcw,
+  Tag,
+  Calculator,
+  Sparkles,
+  ChevronDown,
+  ChevronUp
 } from 'lucide-react';
 import { useStore } from '../../context/StoreContext';
-import { speakClearText } from '../../utils/voiceAudio';
-import { Order } from '../../types';
+import { audioEngine } from '../../utils/soundEffects';
+import {
+  preloadStudioTts,
+  speakClearText,
+  stopAllVoicePlayback,
+  unlockVoiceAudio
+} from '../../utils/voiceAudio';
+import { DEFAULT_SHOP_ASSISTANT_AVATAR } from '../../assets/defaultAssets';
+import { Order, Product } from '../../types';
+
+interface ShopAssistantRecommendedProduct {
+  id: string;
+  title: string;
+  titleBn: string;
+  price: number;
+  originalPrice?: number;
+  stock: number;
+  image?: string;
+  category?: string;
+  categoryBn?: string;
+  freeShipping?: boolean;
+}
+
+interface ShopAssistantMatchedOrder {
+  id: string;
+  status: string;
+  statusLabelBn: string;
+  statusLabelEn: string;
+  total: number;
+  itemsSummary?: string;
+  courierProvider?: string;
+  trackingCode?: string;
+}
+
+interface ShopAssistantMatchedCoupon {
+  code: string;
+  discountTextBn: string;
+  discountTextEn: string;
+  minOrder?: number;
+}
+
+interface ShopAssistantMessage {
+  id: string;
+  role: 'assistant' | 'user';
+  text: string;
+  spokenText?: string;
+  time: string;
+  products?: ShopAssistantRecommendedProduct[];
+  matchedOrder?: ShopAssistantMatchedOrder;
+  matchedCoupon?: ShopAssistantMatchedCoupon;
+  quickFollowUps?: string[];
+}
+
+const SHOP_ASSISTANT_GREETING_BN =
+  'আমি buyonebd.com এর শপ অ্যাসিস্ট্যান্ট বলছি, আপনাকে কীভাবে সাহায্য করতে পারি?';
+const SHOP_ASSISTANT_GREETING_EN =
+  'Hello! I am the Shop Assistant from buyonebd.com, how can I help you?';
+
+const SMART_BD_GIRL_STYLE =
+  'A bright, intelligent, friendly 23-year-old Bangladeshi smart girl in Dhaka representing buyonebd.com. Speak natural fluent conversational Dhaka Bengali with warm smile, crisp helpful articulation, lively charm, and gentle breathing pauses — never robotic.';
 
 export const WhatsAppAgentModal: React.FC = () => {
   const {
@@ -28,6 +100,7 @@ export const WhatsAppAgentModal: React.FC = () => {
     settings,
     orders,
     visibleStoreProducts: products,
+    cart,
     openOneClickCheckout,
     setTrackingSearchQuery,
     setActiveView,
@@ -44,6 +117,7 @@ export const WhatsAppAgentModal: React.FC = () => {
     playVoiceSample,
     isPlayingVoiceSample,
     openProductPage,
+    addToCart,
     aiConfirmOrderByCustomer,
     goHome,
     openAllProductsPage,
@@ -60,7 +134,7 @@ export const WhatsAppAgentModal: React.FC = () => {
     t
   } = useStore();
 
-  const [activeTab, setActiveTab] = useState<'chat' | 'whatsapp' | 'call'>('chat');
+  const [activeTab, setActiveTab] = useState<'chat' | 'whatsapp' | 'call'>('call');
   const [inputMessage, setInputMessage] = useState('');
   const [isSending, setIsSending] = useState(false);
   const [unreadReplyCount, setUnreadReplyCount] = useState(0);
@@ -72,6 +146,9 @@ export const WhatsAppAgentModal: React.FC = () => {
   const [isSendingWaInquiry, setIsSendingWaInquiry] = useState(false);
   const [waSentReceipt, setWaSentReceipt] = useState(false);
   const [copiedProductUrl, setCopiedProductUrl] = useState(false);
+  const [copiedCouponCode, setCopiedCouponCode] = useState<string | null>(null);
+  const [showDeliveryEstimator, setShowDeliveryEstimator] = useState(false);
+  const [estimatorZone, setEstimatorZone] = useState<'dhakaInside' | 'dhakaSub' | 'dhakaOutside'>('dhakaInside');
   const [showInquiryForm, setShowInquiryForm] = useState(false);
   const [leadName, setLeadName] = useState(customerProfile?.name || '');
   const [leadCountryCode, setLeadCountryCode] = useState('+880');
@@ -80,12 +157,59 @@ export const WhatsAppAgentModal: React.FC = () => {
   const [isSubmittingLead, setIsSubmittingLead] = useState(false);
   const [leadSubmittedOk, setLeadSubmittedOk] = useState(false);
   const [leadError, setLeadError] = useState('');
+
+  // Voice AI Shop Assistant state
+  const [assistantMessages, setAssistantMessages] = useState<ShopAssistantMessage[]>([
+    {
+      id: 'assist-welcome',
+      role: 'assistant',
+      text: SHOP_ASSISTANT_GREETING_BN,
+      spokenText: SHOP_ASSISTANT_GREETING_BN,
+      time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+      quickFollowUps: [
+        'আজকের সেরা প্রোডাক্ট দেখাও',
+        'ডেলিভারি চার্জ কত?',
+        'ডিসকাউন্ট ও কুপন আছে?'
+      ]
+    }
+  ]);
+  const [assistantInput, setAssistantInput] = useState('');
+  const [isAssistantThinking, setIsAssistantThinking] = useState(false);
+  const [isAssistantSpeaking, setIsAssistantSpeaking] = useState(false);
+  const [isAssistantListening, setIsAssistantListening] = useState(false);
+  const [assistantSpeakerOn, setAssistantSpeakerOn] = useState(true);
+  const [autoListenHandsFree, setAutoListenHandsFree] = useState(false);
+  const [assistantVoiceLang, setAssistantVoiceLang] = useState<'bn-BD' | 'en-US'>('bn-BD');
+  const [showDirectCallOptions, setShowDirectCallOptions] = useState(false);
+  const [assistantCallPhase, setAssistantCallPhase] = useState<'idle' | 'ringing' | 'connected' | 'ended'>('idle');
+  const [assistantCallSeconds, setAssistantCallSeconds] = useState(0);
+
   const leadNameRef = useRef<HTMLInputElement>(null);
   const leadPhoneRef = useRef<HTMLInputElement>(null);
   const leadQueryRef = useRef<HTMLTextAreaElement>(null);
   const chatInputRef = useRef<HTMLInputElement>(null);
   const messagesEndRef = useRef<HTMLDivElement>(null);
+  const assistantEndRef = useRef<HTMLDivElement>(null);
+  const assistantRecognitionRef = useRef<any>(null);
+  const assistantSpeakerRef = useRef<boolean>(true);
+  assistantSpeakerRef.current = assistantSpeakerOn;
+  const autoListenRef = useRef<boolean>(false);
+  autoListenRef.current = autoListenHandsFree;
+  const hasGreetedAssistantRef = useRef<boolean>(false);
   const prevNonCustomerCountRef = useRef<number>(0);
+  const callAnswerTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const callElapsedTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
+
+  const assistantAvatar =
+    settings.aiCallSettings?.assistantAvatarUrl?.trim() || DEFAULT_SHOP_ASSISTANT_AVATAR;
+  const assistantDisplayName =
+    settings.aiCallSettings?.agentName?.trim() || t('সুহানা · শপ অ্যাসিস্ট্যান্ট', 'Suhana · Shop Assistant');
+
+  const assistantFemaleVoice = (() => {
+    const chosen = settings.aiCallSettings?.voiceName;
+    if (chosen === 'Kore' || chosen === 'Aoede' || chosen === 'Zephyr') return chosen;
+    return 'Kore';
+  })();
 
   useEffect(() => {
     if (customerProfile?.name) {
@@ -191,6 +315,264 @@ export const WhatsAppAgentModal: React.FC = () => {
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
   }, [sessionMessages.length, isSending, activeTab]);
 
+  useEffect(() => {
+    if (activeTab === 'call') {
+      assistantEndRef.current?.scrollIntoView({ behavior: 'smooth' });
+    }
+  }, [assistantMessages.length, isAssistantThinking, activeTab]);
+
+  const clearAssistantCallTimers = () => {
+    if (callAnswerTimerRef.current) {
+      clearTimeout(callAnswerTimerRef.current);
+      callAnswerTimerRef.current = null;
+    }
+    if (callElapsedTimerRef.current) {
+      clearInterval(callElapsedTimerRef.current);
+      callElapsedTimerRef.current = null;
+    }
+    audioEngine.stopPhoneRingtone();
+  };
+
+  useEffect(() => {
+    if (!isWhatsAppOpen) {
+      hasGreetedAssistantRef.current = false;
+      clearAssistantCallTimers();
+      setAssistantCallPhase('idle');
+      setAssistantCallSeconds(0);
+      try {
+        assistantRecognitionRef.current?.stop();
+      } catch {}
+      setIsAssistantListening(false);
+      stopAllVoicePlayback();
+      setIsAssistantSpeaking(false);
+    }
+    return () => {
+      clearAssistantCallTimers();
+    };
+  }, [isWhatsAppOpen]);
+
+  const stopAssistantMic = () => {
+    try {
+      assistantRecognitionRef.current?.stop();
+    } catch {}
+    setIsAssistantListening(false);
+  };
+
+  const speakAssistantVoice = async (text: string, allowAutoListenAfter = false) => {
+    if (!assistantSpeakerRef.current || !text.trim()) return;
+    stopAssistantMic();
+    setIsAssistantSpeaking(true);
+    try {
+      const isEn = !/[\u0980-\u09FF]/.test(text) && lang === 'en';
+      await speakClearText(text, {
+        voice: assistantFemaleVoice,
+        style: SMART_BD_GIRL_STYLE,
+        speed: settings.aiCallSettings?.voiceSpeed || 0.96,
+        lang: isEn ? 'en' : 'bn',
+        preferStudioTts: true,
+        fastStartMs: 20000,
+        onStart: () => setIsAssistantSpeaking(true),
+        onEnd: () => {
+          setIsAssistantSpeaking(false);
+          if (allowAutoListenAfter && autoListenRef.current && assistantSpeakerRef.current) {
+            setTimeout(() => startAssistantMicListening(), 250);
+          }
+        }
+      });
+    } catch {
+      setIsAssistantSpeaking(false);
+    }
+  };
+
+  const askShopAssistant = async (rawQuery: string, viaVoice = false) => {
+    const query = rawQuery.trim();
+    if (!query || isAssistantThinking) return;
+    unlockVoiceAudio();
+    const nowTime = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+    const userMsg: ShopAssistantMessage = {
+      id: `u-${Date.now()}`,
+      role: 'user',
+      text: query,
+      time: nowTime
+    };
+
+    const nextHistory = [...assistantMessages, userMsg];
+    setAssistantMessages(nextHistory);
+    setAssistantInput('');
+    setIsAssistantThinking(true);
+
+    try {
+      const res = await fetch('/api/shop-assistant/ask', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          message: query,
+          history: nextHistory.slice(-8).map((m) => ({ role: m.role, text: m.text })),
+          lang,
+          customerPhone: customerProfile?.phone || undefined,
+          currentProductId: selectedProductForPage?.id || undefined,
+          catalogSummary: products.slice(0, 60).map((p) => ({
+            id: p.id,
+            title: p.title,
+            titleBn: p.titleBn,
+            price: p.price,
+            originalPrice: p.originalPrice,
+            stock: p.stock,
+            category: p.category,
+            categoryBn: p.categoryBn,
+            brand: p.brand,
+            images: p.images?.slice(0, 1) || [],
+            freeShipping: p.freeShipping,
+            isFlashSale: p.isFlashSale,
+            description: p.description?.slice(0, 100),
+            descriptionBn: p.descriptionBn?.slice(0, 100)
+          })),
+          storeConfig: {
+            storeName: settings.storeName,
+            hotline: settings.hotline,
+            deliveryFees: settings.deliveryFees,
+            freeShippingBar: settings.organicMarketing?.freeShippingBar,
+            promoPopup: settings.organicMarketing?.promoPopup,
+            promoCoupons: settings.promoCoupons
+          }
+        })
+      });
+
+      const data = await res.json().catch(() => null);
+      if (res.ok && data?.replyText) {
+        const botMsg: ShopAssistantMessage = {
+          id: `a-${Date.now()}`,
+          role: 'assistant',
+          text: String(data.replyText),
+          spokenText: String(data.spokenText || data.replyText),
+          time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+          products: Array.isArray(data.recommendedProducts) ? data.recommendedProducts : [],
+          matchedOrder: data.matchedOrder || undefined,
+          matchedCoupon: data.matchedCoupon || undefined,
+          quickFollowUps: Array.isArray(data.quickFollowUps) ? data.quickFollowUps : []
+        };
+        setAssistantMessages((prev) => [...prev, botMsg]);
+        if (assistantSpeakerRef.current) {
+          void speakAssistantVoice(botMsg.spokenText || botMsg.text, viaVoice || autoListenRef.current);
+        }
+      } else {
+        throw new Error(data?.error || 'Assistant unavailable');
+      }
+    } catch {
+      const errMsg: ShopAssistantMessage = {
+        id: `a-err-${Date.now()}`,
+        role: 'assistant',
+        text: t(
+          `দুঃখিত, এই মুহূর্তে উত্তর আনতে সমস্যা হয়েছে। আমাদের ডেলিভারি চার্জ ঢাকা ৳${settings.deliveryFees?.dhakaInside ?? 70} ও সারাদেশ ৳${settings.deliveryFees?.dhakaOutside ?? 130}। অনুগ্রহ করে আবার চেষ্টা করুন।`,
+          `Sorry, I had trouble fetching live details. Dhaka delivery is ৳${settings.deliveryFees?.dhakaInside ?? 70} and outside Dhaka is ৳${settings.deliveryFees?.dhakaOutside ?? 130}. Please try again.`
+        ),
+        time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+      };
+      setAssistantMessages((prev) => [...prev, errMsg]);
+    } finally {
+      setIsAssistantThinking(false);
+    }
+  };
+
+  const startAssistantMicListening = () => {
+    unlockVoiceAudio();
+    stopAllVoicePlayback();
+    setIsAssistantSpeaking(false);
+
+    const SpeechRec = (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
+    if (!SpeechRec) {
+      addToast(
+        'info',
+        t('মাইক্রোফোন সাপোর্ট নেই', 'Voice Mic Unavailable'),
+        t('এই ব্রাউজারে সরাসরি ভয়েস রেকর্ড সাপোর্ট করে না, নিচের বক্সে লিখে জিজ্ঞাসা করুন।', 'Type your question below if your browser restricts microphone capture.')
+      );
+      return;
+    }
+
+    if (isAssistantListening && assistantRecognitionRef.current) {
+      stopAssistantMic();
+      return;
+    }
+
+    try {
+      const recognition = new SpeechRec();
+      recognition.lang = assistantVoiceLang;
+      recognition.interimResults = false;
+      recognition.maxAlternatives = 1;
+
+      recognition.onstart = () => setIsAssistantListening(true);
+      recognition.onend = () => setIsAssistantListening(false);
+      recognition.onerror = () => setIsAssistantListening(false);
+      recognition.onresult = (event: any) => {
+        const spokenTranscript = String(event.results?.[0]?.[0]?.transcript || '').trim();
+        if (spokenTranscript) {
+          void askShopAssistant(spokenTranscript, true);
+        }
+      };
+
+      assistantRecognitionRef.current = recognition;
+      recognition.start();
+    } catch {
+      setIsAssistantListening(false);
+    }
+  };
+
+  const formatCallTimer = (secs: number) => {
+    const mins = Math.floor(secs / 60);
+    const rem = secs % 60;
+    return `${String(mins).padStart(2, '0')}:${String(rem).padStart(2, '0')}`;
+  };
+
+  const endVoiceAssistantCall = () => {
+    clearAssistantCallTimers();
+    stopAssistantMic();
+    stopAllVoicePlayback();
+    setIsAssistantSpeaking(false);
+    setAssistantCallPhase('ended');
+  };
+
+  const openShopAssistantTab = (startRingingCall = true) => {
+    unlockVoiceAudio();
+    stopAllVoicePlayback();
+    setIsAssistantSpeaking(false);
+    setActiveTab('call');
+
+    if (!startRingingCall) {
+      if (assistantCallPhase === 'idle') setAssistantCallPhase('connected');
+      return;
+    }
+
+    clearAssistantCallTimers();
+    setAssistantCallPhase('ringing');
+    setAssistantCallSeconds(0);
+    hasGreetedAssistantRef.current = true;
+
+    const greetLine = lang === 'en' ? SHOP_ASSISTANT_GREETING_EN : SHOP_ASSISTANT_GREETING_BN;
+    preloadStudioTts(greetLine, {
+      voice: assistantFemaleVoice,
+      style: SMART_BD_GIRL_STYLE,
+      lang: lang === 'en' ? 'en' : 'bn'
+    });
+
+    // Play authentic telephone ringback immediately (< 2 sec before pickup)
+    audioEngine.startOutgoingRingback();
+
+    callElapsedTimerRef.current = setInterval(() => {
+      setAssistantCallSeconds((prev) => prev + 1);
+    }, 1000);
+
+    // Auto-answer within 2 seconds (at 1.75s) with realistic pickup tone & natural human female voice
+    callAnswerTimerRef.current = setTimeout(() => {
+      audioEngine.stopPhoneRingtone();
+      audioEngine.playCallConnectedTone();
+      setAssistantCallPhase('connected');
+      setAssistantCallSeconds(0);
+      setTimeout(() => {
+        void speakAssistantVoice(greetLine, false);
+      }, 140);
+    }, 1750);
+  };
+
   const handleSend = async (textToSend?: string) => {
     const query = (textToSend || inputMessage).trim();
     if (!query || isSending) return;
@@ -227,7 +609,7 @@ export const WhatsAppAgentModal: React.FC = () => {
       setIsWhatsAppOpen(false);
       setIsSpinOpen(true);
     } else if (action === 'tab_call') {
-      setActiveTab('call');
+      openShopAssistantTab(true);
     } else if (action === 'tab_whatsapp') {
       setActiveTab('whatsapp');
     } else if (action === 'tab_flash') {
@@ -358,82 +740,119 @@ export const WhatsAppAgentModal: React.FC = () => {
 
   return (
     <>
-      {/* Floating Concierge & WhatsApp Launcher */}
+      {/* Bottom-Right Floating Chat Button: Picture Only */}
       {!isWhatsAppOpen && (
-        <button
-          type="button"
-          onClick={() => {
-            setUnreadReplyCount(0);
-            setIsWhatsAppOpen(true);
-          }}
-          className="fixed bottom-20 md:bottom-6 right-3 sm:right-6 z-40 bg-emerald-700 hover:bg-emerald-800 active:scale-95 text-white px-4 h-12 rounded-full shadow-xl shadow-emerald-950/25 flex items-center gap-2 transition-all duration-200 cursor-pointer border border-emerald-500/30"
-          title={t('সাপোর্ট ও লাইভ চ্যাট', 'Live Chat & Support')}
-          aria-label="Open Live Support & WhatsApp Chat"
-        >
-          <span className="relative">
-            <MessageCircle className="w-5 h-5" />
-            <span className="absolute -top-0.5 -right-0.5 w-2 h-2 rounded-full bg-emerald-300 ring-2 ring-emerald-700" />
-          </span>
-          <span className="text-xs font-semibold hidden sm:inline tracking-wide whitespace-nowrap">
-            {t('লাইভ সাপোর্ট', 'Live Chat')}
-          </span>
-          {unreadReplyCount > 0 && (
-            <span className="px-1.5 py-0.5 rounded-full bg-rose-500 text-white text-[10px] font-black leading-none tabular-nums">
-              {unreadReplyCount}
-            </span>
-          )}
-        </button>
+        <div className="fixed bottom-[74px] md:bottom-6 right-3 sm:right-6 z-40">
+          <button
+            type="button"
+            onClick={() => {
+              unlockVoiceAudio();
+              setUnreadReplyCount(0);
+              setIsWhatsAppOpen(true);
+              openShopAssistantTab(true);
+            }}
+            className="relative block w-14 h-14 sm:w-16 sm:h-16 rounded-full p-0.5 bg-white dark:bg-slate-900 ring-2 ring-emerald-500 shadow-[0_12px_28px_-6px_rgba(16,185,129,0.55)] hover:scale-105 active:scale-95 transition-transform duration-200 cursor-pointer"
+            title={assistantDisplayName}
+            aria-label={assistantDisplayName}
+          >
+            <img
+              src={assistantAvatar}
+              alt={assistantDisplayName}
+              referrerPolicy="no-referrer"
+              className="w-full h-full rounded-full object-cover"
+            />
+            {unreadReplyCount > 0 && (
+              <span className="absolute -top-1 -right-1 px-1.5 py-0.5 rounded-full bg-rose-600 text-white text-[10px] font-black leading-none tabular-nums shadow">
+                {unreadReplyCount}
+              </span>
+            )}
+          </button>
+        </div>
       )}
 
-      {/* Storefront Customer Support & WhatsApp Concierge Panel */}
+      {/* Storefront Support & Voice Assistant Drawer */}
       {isWhatsAppOpen && (
-        <div className="fixed inset-0 sm:inset-auto sm:bottom-6 sm:right-6 z-50 w-full sm:w-[420px] h-[100dvh] sm:h-[600px] sm:max-h-[86dvh] bg-white dark:bg-slate-900 rounded-none sm:rounded-2xl shadow-2xl border-0 sm:border sm:border-slate-200 dark:sm:border-slate-800 flex flex-col overflow-hidden animate-in fade-in slide-in-from-bottom-4 duration-200">
+        <div className="fixed inset-0 sm:inset-auto sm:bottom-6 sm:right-6 z-50 w-full sm:w-[420px] h-[100dvh] sm:h-[630px] sm:max-h-[88dvh] bg-white dark:bg-slate-900 rounded-none sm:rounded-2xl shadow-2xl border-0 sm:border sm:border-slate-200 dark:sm:border-slate-800 flex flex-col overflow-hidden animate-in fade-in slide-in-from-bottom-4 duration-200">
           {/* Header */}
-          <div className="bg-slate-900 px-3.5 sm:px-4 pt-[max(0.875rem,env(safe-area-inset-top))] pb-3.5 sm:py-3.5 text-white flex items-center justify-between gap-2 sm:gap-3 shrink-0 border-b border-slate-800">
-            <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
-              <div className="relative w-9 h-9 rounded-xl bg-emerald-600/20 border border-emerald-500/35 flex items-center justify-center text-emerald-400 shrink-0">
-                <Headphones className="w-4 h-4" />
-                <span className="absolute -bottom-0.5 -right-0.5 w-2.5 h-2.5 rounded-full bg-emerald-400 border-2 border-slate-900" />
-              </div>
+          <div className="bg-slate-950 px-3.5 sm:px-4 pt-[max(0.875rem,env(safe-area-inset-top))] pb-3 sm:py-3.5 text-white flex items-center justify-between gap-2 sm:gap-3 shrink-0 border-b border-slate-800">
+            <div className="flex items-center gap-2.5 min-w-0">
+              {activeTab === 'whatsapp' ? (
+                <div className="relative w-9 h-9 rounded-xl bg-[#25D366]/20 border border-[#25D366]/50 flex items-center justify-center text-[#25D366] shrink-0">
+                  <MessageCircle className="w-5 h-5" />
+                </div>
+              ) : (
+                <div className="relative w-9 h-9 rounded-full ring-2 ring-emerald-400/60 overflow-hidden bg-slate-900 shrink-0">
+                  <img
+                    src={assistantAvatar}
+                    alt={assistantDisplayName}
+                    referrerPolicy="no-referrer"
+                    className="w-full h-full object-cover"
+                  />
+                </div>
+              )}
               <div className="min-w-0">
                 <h4 className="text-sm font-bold text-white truncate tracking-tight">
-                  {settings.storeName} {t('লাইভ সাপোর্ট ডেস্ক', 'Support Desk')}
+                  {activeTab === 'whatsapp'
+                    ? `${settings.storeName} · WhatsApp`
+                    : activeTab === 'call'
+                    ? assistantDisplayName
+                    : `${settings.storeName} ${t('লাইভ সাপোর্ট', 'Live Support')}`}
                 </h4>
                 <p className="text-[11px] text-emerald-300/90 truncate">
-                  {currentSession?.manualMode
+                  {activeTab === 'whatsapp'
+                    ? t('অফিসিয়াল WhatsApp কাস্টমার কেয়ার', 'Official WhatsApp Customer Care')
+                    : activeTab === 'call'
+                    ? assistantCallPhase === 'ringing'
+                      ? t('কল যাচ্ছে... ২ সেকেন্ডের মধ্যে রিসিভ হবে', 'Ringing... Answering within 2s')
+                      : assistantCallPhase === 'connected'
+                      ? t('সরাসরি ভয়েস কল সংযুক্ত · বাংলা ও English', 'Voice Call Connected · Natural Human Voice')
+                      : t('ভয়েস শপ অ্যাসিস্ট্যান্ট · কল করুন', 'Voice Shop Assistant · Tap to Call')
+                    : currentSession?.manualMode
                     ? t('সরাসরি সাপোর্ট বিশেষজ্ঞ যুক্ত আছেন', 'Connected with Live Support Specialist')
-                    : t('অনলাইন · তাৎক্ষণিক উত্তর ও অর্ডার সহায়তা', 'Online · Instant Product & Order Assistance')}
+                    : t('লাইভ চ্যাট ও তাৎক্ষণিক পণ্য সহায়তা', 'Live Chat & Instant Product Help')}
                 </p>
               </div>
             </div>
 
-            <div className="flex items-center gap-1 shrink-0">
+            <div className="flex items-center gap-1.5 shrink-0">
+              {activeTab !== 'call' && (
+                <button
+                  type="button"
+                  onClick={() => openShopAssistantTab(true)}
+                  title={t('ভয়েস অ্যাসিস্ট্যান্টে কল করুন', 'Call Shop Assistant (2s Connect)')}
+                  className="px-2.5 py-1.5 text-[11px] font-bold bg-emerald-600 hover:bg-emerald-500 text-white rounded-lg transition-colors cursor-pointer flex items-center gap-1 whitespace-nowrap shadow-xs"
+                >
+                  <PhoneCall className="w-3.5 h-3.5 shrink-0" />
+                  <span>{t('কল', 'Call')}</span>
+                </button>
+              )}
               <button
                 type="button"
-                onClick={openRealWhatsApp}
-                title={t('সরাসরি WhatsApp অ্যাপ খুলুন', 'Open Official WhatsApp Chat')}
-                className="px-2.5 py-1.5 text-[11px] font-semibold bg-emerald-600 hover:bg-emerald-500 text-white rounded-lg transition-colors cursor-pointer flex items-center gap-1 whitespace-nowrap"
-              >
-                <MessageCircle className="w-3.5 h-3.5 shrink-0" />
-                <span className="hidden sm:inline">WhatsApp</span>
-                <ArrowUpRight className="w-3 h-3 shrink-0" />
-              </button>
-              <button
-                type="button"
-                onClick={() => setIsWhatsAppOpen(false)}
-                className="p-2 text-slate-300 hover:text-white hover:bg-slate-800 rounded-lg transition-colors cursor-pointer"
+                onClick={() => {
+                  clearAssistantCallTimers();
+                  stopAllVoicePlayback();
+                  setIsWhatsAppOpen(false);
+                }}
+                className="p-2 bg-rose-600 hover:bg-rose-700 text-white rounded-lg transition-colors cursor-pointer shadow-xs"
                 aria-label="Close Support"
+                title={t('বন্ধ করুন', 'Close')}
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
           </div>
 
-          {/* 3 Clean Primary Navigation Tabs */}
+          {/* Unified 3-Mode Switcher (Chat · Voice Call · WhatsApp) */}
           <div className="grid grid-cols-3 bg-white dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 text-xs font-semibold shrink-0">
             <button
               type="button"
-              onClick={() => setActiveTab('chat')}
+              onClick={() => {
+                if (activeTab === 'call' && assistantCallPhase === 'ringing') {
+                  clearAssistantCallTimers();
+                  setAssistantCallPhase('idle');
+                }
+                setActiveTab('chat');
+              }}
               className={`py-2.5 px-1.5 sm:px-2 flex items-center justify-center gap-1 sm:gap-1.5 cursor-pointer border-b-2 transition-colors whitespace-nowrap ${
                 activeTab === 'chat'
                   ? 'border-emerald-700 text-emerald-700 dark:text-emerald-400 dark:border-emerald-400 bg-emerald-50/50 dark:bg-emerald-950/20'
@@ -445,7 +864,29 @@ export const WhatsAppAgentModal: React.FC = () => {
             </button>
             <button
               type="button"
-              onClick={() => setActiveTab('whatsapp')}
+              onClick={() => {
+                if (activeTab !== 'call' || assistantCallPhase === 'idle' || assistantCallPhase === 'ended') {
+                  openShopAssistantTab(true);
+                }
+              }}
+              className={`py-2.5 px-1.5 sm:px-2 flex items-center justify-center gap-1 sm:gap-1.5 cursor-pointer border-b-2 transition-colors whitespace-nowrap ${
+                activeTab === 'call'
+                  ? 'border-emerald-700 text-emerald-700 dark:text-emerald-400 dark:border-emerald-400 bg-emerald-50/50 dark:bg-emerald-950/20'
+                  : 'border-transparent text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+              }`}
+            >
+              <PhoneCall className="w-3.5 h-3.5 shrink-0 text-emerald-600 dark:text-emerald-400" />
+              <span className="truncate">{t('ভয়েস কল', 'Voice Call')}</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                if (activeTab === 'call' && assistantCallPhase === 'ringing') {
+                  clearAssistantCallTimers();
+                  setAssistantCallPhase('idle');
+                }
+                setActiveTab('whatsapp');
+              }}
               className={`py-2.5 px-1.5 sm:px-2 flex items-center justify-center gap-1 sm:gap-1.5 cursor-pointer border-b-2 transition-colors whitespace-nowrap ${
                 activeTab === 'whatsapp'
                   ? 'border-emerald-600 text-emerald-700 dark:text-emerald-400 dark:border-emerald-400 bg-emerald-50/50 dark:bg-emerald-950/20'
@@ -454,18 +895,6 @@ export const WhatsAppAgentModal: React.FC = () => {
             >
               <MessageCircle className="w-3.5 h-3.5 shrink-0 text-emerald-600 dark:text-emerald-400" />
               <span className="truncate">WhatsApp</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setActiveTab('call')}
-              className={`py-2.5 px-1.5 sm:px-2 flex items-center justify-center gap-1 sm:gap-1.5 cursor-pointer border-b-2 transition-colors whitespace-nowrap ${
-                activeTab === 'call'
-                  ? 'border-emerald-700 text-emerald-700 dark:text-emerald-400 dark:border-emerald-400 bg-emerald-50/50 dark:bg-emerald-950/20'
-                  : 'border-transparent text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
-              }`}
-            >
-              <PhoneCall className="w-3.5 h-3.5 shrink-0" />
-              <span className="truncate">{t('কল ডেস্ক', 'Call Desk')}</span>
             </button>
           </div>
 
@@ -930,11 +1359,11 @@ export const WhatsAppAgentModal: React.FC = () => {
                 </button>
                 <button
                   type="button"
-                  onClick={() => handleLaunchBackendCall()}
-                  className="whitespace-nowrap bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 px-2.5 py-1 rounded-lg font-medium cursor-pointer flex items-center gap-1 transition-colors"
+                  onClick={() => openShopAssistantTab(true)}
+                  className="whitespace-nowrap bg-emerald-600 hover:bg-emerald-500 text-white px-2.5 py-1 rounded-lg font-semibold cursor-pointer flex items-center gap-1 transition-colors"
                 >
-                  <PhoneCall className="w-3 h-3 text-emerald-600 dark:text-emerald-400" />
-                  <span>{t('কল ডেস্ক', 'Call Desk')}</span>
+                  <PhoneCall className="w-3 h-3" />
+                  <span>{t('ভয়েস কল', 'Voice Call')}</span>
                 </button>
               </div>
 
@@ -1138,115 +1567,683 @@ export const WhatsAppAgentModal: React.FC = () => {
             </div>
           )}
 
-          {/* TAB 3: LIVE BROWSER CALL */}
+          {/* TAB 3: RINGING -> 2s ANSWER -> VOICE SHOP ASSISTANT (Female Bangladeshi Natural Voice) */}
           {activeTab === 'call' && (
-            <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-4 pb-[max(1.25rem,env(safe-area-inset-bottom))] sm:pb-4 space-y-4 bg-slate-50/70 dark:bg-slate-950 text-slate-900 dark:text-slate-100">
-              <div className="p-4 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-center space-y-3 shadow-xs">
-                <div className="w-12 h-12 rounded-2xl mx-auto bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-200 dark:border-emerald-800 flex items-center justify-center text-emerald-700 dark:text-emerald-400">
-                  <PhoneCall className="w-6 h-6" />
-                </div>
-                <div>
-                  <h4 className="font-bold text-sm text-slate-900 dark:text-white">
-                    {t('সরাসরি ব্রাউজার ভয়েস কল', 'Live Browser Support Call')}
-                  </h4>
-                  <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-1 leading-relaxed">
-                    {t(
-                      'অতিরিক্ত কোনো অ্যাপ ছাড়াই সরাসরি ব্রাউজার থেকে আমাদের কাস্টমার কেয়ার ডেস্কে কল করুন।',
-                      'Connect directly with our customer care desk from your browser with real-time voice support.'
-                    )}
-                  </p>
-                </div>
-
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-left">
-                  <div>
-                    <label className="block text-[10px] font-semibold text-slate-500 dark:text-slate-400 mb-1">
-                      {t('আপনার নাম', 'Your Name')}
-                    </label>
-                    <input
-                      type="text"
-                      value={callerName}
-                      onChange={(e) => setCallerName(e.target.value)}
-                      placeholder={t('নাম লিখুন', 'Caller name')}
-                      className="w-full px-3 py-2 rounded-lg bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-base sm:text-xs text-slate-900 dark:text-white focus:outline-none focus:border-emerald-600"
-                    />
+            <div className="min-h-0 flex-1 flex flex-col bg-slate-50/80 dark:bg-slate-950 text-slate-900 dark:text-slate-100">
+              {assistantCallPhase === 'ringing' ? (
+                /* Realistic Phone Ringing Screen (< 2s Auto-Receive) */
+                <div className="flex-1 flex flex-col items-center justify-between p-6 text-center bg-gradient-to-b from-slate-950 via-emerald-950/90 to-slate-950 text-white">
+                  <div className="space-y-1 pt-2">
+                    <p className="text-xs font-semibold text-emerald-300 tracking-wide">
+                      {t('buyonebd.com ভয়েস সাপোর্ট লাইন', 'buyonebd.com Voice Line')}
+                    </p>
+                    <p className="text-[11px] text-slate-400 tabular-nums">
+                      {t(`রিং হচ্ছে... ${formatCallTimer(assistantCallSeconds)}`, `Ringing... ${formatCallTimer(assistantCallSeconds)}`)}
+                    </p>
                   </div>
-                  <div>
-                    <label className="block text-[10px] font-semibold text-slate-500 dark:text-slate-400 mb-1">
-                      {t('মোবাইল নম্বর', 'Mobile Number')}
-                    </label>
-                    <input
-                      type="tel"
-                      value={callerPhone}
-                      onChange={(e) => setCallerPhone(e.target.value)}
-                      placeholder="01XXXXXXXXX"
-                      className="w-full px-3 py-2 rounded-lg bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-base sm:text-xs text-slate-900 dark:text-white font-mono focus:outline-none focus:border-emerald-600"
-                    />
-                  </div>
-                </div>
 
-                <div className="flex flex-col gap-2 pt-1">
-                  <button
-                    type="button"
-                    onClick={() => handleLaunchBackendCall()}
-                    className="w-full py-2.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white font-semibold text-xs flex items-center justify-center gap-2 shadow-sm cursor-pointer transition-colors"
-                  >
-                    <PhoneCall className="w-4 h-4" />
-                    <span>{t('সাপোর্ট ডেস্কে কল করুন', 'Call Support Desk')}</span>
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={playVoiceSample}
-                    className="w-full py-2 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 font-semibold text-xs flex items-center justify-center gap-2 cursor-pointer border border-slate-200 dark:border-slate-700 transition-colors"
-                  >
-                    <Volume2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
-                    <span>
-                      {isPlayingVoiceSample
-                        ? t('ভয়েস স্যাম্পল চলছে...', 'Playing Sample...')
-                        : t('ভয়েস স্যাম্পল শুনুন', 'Preview Support Voice')}
-                    </span>
-                  </button>
-                </div>
-              </div>
-
-              {orders.length > 0 && (
-                <div className="space-y-2">
-                  <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 block">
-                    {t('সাম্প্রতিক অর্ডার সম্পর্কে কল:', 'Call About a Recent Order:')}
-                  </span>
-                  {orders.slice(0, 2).map((ord) => (
-                    <div
-                      key={ord.id}
-                      className="p-3 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5"
-                    >
-                      <div className="min-w-0">
-                        <span className="font-mono text-xs font-bold text-emerald-700 dark:text-emerald-400">#{ord.id}</span>
-                        <p className="text-[11px] text-slate-600 dark:text-slate-300 truncate tabular-nums">
-                          {ord.customer.name} · ৳{ord.pricing.total}
-                        </p>
-                      </div>
-                      <div className="flex items-center gap-1.5 shrink-0">
-                        <button
-                          type="button"
-                          onClick={() => handleLaunchBackendCall(ord)}
-                          className="flex-1 sm:flex-initial px-2.5 py-1.5 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-[11px] font-semibold cursor-pointer whitespace-nowrap"
-                        >
-                          {t('কল ডেস্ক', 'Call Desk')}
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setIsWhatsAppOpen(false);
-                            startAICall(ord);
-                          }}
-                          className="flex-1 sm:flex-initial px-2.5 py-1.5 rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 text-[11px] font-semibold cursor-pointer border border-slate-200 dark:border-slate-700 whitespace-nowrap"
-                        >
-                          {t('অটো কল', 'Verify Call')}
-                        </button>
+                  <div className="flex flex-col items-center gap-5">
+                    <div className="relative flex items-center justify-center">
+                      <span className="absolute w-36 h-36 rounded-full border border-emerald-400/25 animate-ping" />
+                      <span className="absolute w-28 h-28 rounded-full border border-emerald-400/45 animate-pulse" />
+                      <div className="relative w-24 h-24 rounded-full ring-4 ring-emerald-400/80 overflow-hidden bg-slate-900 shadow-2xl">
+                        <img
+                          src={assistantAvatar}
+                          alt={assistantDisplayName}
+                          referrerPolicy="no-referrer"
+                          className="w-full h-full object-cover"
+                        />
                       </div>
                     </div>
-                  ))}
+
+                    <div className="space-y-1.5">
+                      <h3 className="text-lg font-extrabold tracking-tight text-white">
+                        {assistantDisplayName}
+                      </h3>
+                      <p className="text-xs text-emerald-200/90 max-w-xs mx-auto">
+                        {t('কল সংযুক্ত হচ্ছে... ২ সেকেন্ডের মধ্যে রিসিভ করা হবে', 'Connecting call... answering within 2 seconds')}
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="pb-4 flex flex-col items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={endVoiceAssistantCall}
+                      aria-label="Cancel Call"
+                      className="w-14 h-14 rounded-full bg-rose-600 hover:bg-rose-700 active:scale-95 text-white flex items-center justify-center shadow-xl shadow-rose-950/50 cursor-pointer transition-all"
+                    >
+                      <PhoneOff className="w-6 h-6" />
+                    </button>
+                    <span className="text-[11px] font-semibold text-rose-300">
+                      {t('কল কাটুন', 'End Call')}
+                    </span>
+                  </div>
                 </div>
+              ) : assistantCallPhase === 'ended' ? (
+                /* Ended Call Screen with Quick Redial */
+                <div className="flex-1 flex flex-col items-center justify-center p-6 text-center bg-gradient-to-b from-slate-950 to-slate-900 text-white space-y-5">
+                  <div className="w-18 h-18 rounded-full ring-2 ring-emerald-500/60 overflow-hidden bg-slate-800">
+                    <img
+                      src={assistantAvatar}
+                      alt={assistantDisplayName}
+                      referrerPolicy="no-referrer"
+                      className="w-full h-full object-cover"
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <h4 className="text-base font-extrabold text-white">
+                      {t('ভয়েস কল সম্পন্ন হয়েছে', 'Voice Call Ended')}
+                    </h4>
+                    <p className="text-xs text-slate-400 tabular-nums">
+                      {t(`কলের স্থায়িত্ব: ${formatCallTimer(assistantCallSeconds)}`, `Duration: ${formatCallTimer(assistantCallSeconds)}`)}
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-2.5">
+                    <button
+                      type="button"
+                      onClick={() => openShopAssistantTab(true)}
+                      className="px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs flex items-center gap-2 cursor-pointer transition-colors"
+                    >
+                      <PhoneCall className="w-4 h-4" />
+                      <span>{t('আবার কল করুন', 'Call Again')}</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setActiveTab('chat')}
+                      className="px-4 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 font-semibold text-xs cursor-pointer transition-colors"
+                    >
+                      {t('লাইভ চ্যাটে যান', 'Open Chat')}
+                    </button>
+                  </div>
+                </div>
+              ) : (
+                <>
+              {/* Active Connected In-Call Top Bar */}
+              <div className="px-3.5 py-2.5 bg-gradient-to-r from-slate-950 via-emerald-950 to-slate-950 text-white border-b border-emerald-800/50 shrink-0">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <div className="relative w-10 h-10 rounded-full ring-2 ring-emerald-400/70 bg-slate-900 shrink-0">
+                      <img
+                        src={assistantAvatar}
+                        alt={assistantDisplayName}
+                        referrerPolicy="no-referrer"
+                        className="w-full h-full rounded-full object-cover"
+                      />
+                      {isAssistantSpeaking && (
+                        <span className="absolute -inset-1 rounded-full border-2 border-emerald-400 animate-ping opacity-60 pointer-events-none" />
+                      )}
+                    </div>
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-1.5">
+                        <span className="text-xs font-extrabold text-white truncate">
+                          {assistantDisplayName}
+                        </span>
+                        <span className="text-[10px] font-mono text-emerald-300 tabular-nums shrink-0">
+                          · {formatCallTimer(assistantCallSeconds)}
+                        </span>
+                      </div>
+                      <p className="text-[10.5px] text-emerald-200/90 truncate">
+                        {isAssistantSpeaking
+                          ? t('কথা বলছেন · মানুষের মতো স্বাভাবিক কণ্ঠ', 'Speaking · Natural Human Voice')
+                          : isAssistantListening
+                          ? t('শুনছেন... আপনার প্রশ্ন বলুন', 'Listening to your question...')
+                          : isAssistantThinking
+                          ? t('পণ্য ও তথ্য খুঁজছেন...', 'Checking live catalog...')
+                          : t('কানেক্টেড · পণ্য, দাম বা অর্ডার জিজ্ঞাসা করুন', 'Connected · Ask about products or orders')}
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="flex items-center gap-1 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const nextLang = assistantVoiceLang === 'bn-BD' ? 'en-US' : 'bn-BD';
+                        setAssistantVoiceLang(nextLang);
+                      }}
+                      title={t('ভয়েস ভাষা পরিবর্তন', 'Switch Speech Language')}
+                      className="px-2 py-1 rounded-md bg-slate-800 hover:bg-slate-700 text-[10px] font-mono font-bold text-emerald-300 border border-slate-700 cursor-pointer"
+                    >
+                      {assistantVoiceLang === 'bn-BD' ? 'BN' : 'EN'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const next = !assistantSpeakerOn;
+                        setAssistantSpeakerOn(next);
+                        if (!next) {
+                          stopAllVoicePlayback();
+                          setIsAssistantSpeaking(false);
+                        } else {
+                          unlockVoiceAudio();
+                        }
+                      }}
+                      aria-label={assistantSpeakerOn ? 'Mute Assistant Voice' : 'Unmute Assistant Voice'}
+                      title={assistantSpeakerOn ? t('স্পিকার বন্ধ করুন', 'Mute Voice') : t('স্পিকার চালু করুন', 'Unmute Voice')}
+                      className={`p-1.5 rounded-lg border cursor-pointer transition-colors ${
+                        assistantSpeakerOn
+                          ? 'bg-emerald-600/30 border-emerald-500/50 text-emerald-200'
+                          : 'bg-slate-800 border-slate-700 text-slate-400'
+                      }`}
+                    >
+                      {assistantSpeakerOn ? <Volume2 className="w-3.5 h-3.5" /> : <VolumeX className="w-3.5 h-3.5" />}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        unlockVoiceAudio();
+                        const greet = lang === 'en' ? SHOP_ASSISTANT_GREETING_EN : SHOP_ASSISTANT_GREETING_BN;
+                        void speakAssistantVoice(greet, false);
+                      }}
+                      title={t('স্বাগত বার্তা আবার শুনুন', 'Replay Greeting')}
+                      className="p-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 cursor-pointer"
+                    >
+                      <RotateCcw className="w-3.5 h-3.5" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={endVoiceAssistantCall}
+                      title={t('কল কাটুন', 'End Call')}
+                      aria-label="Hang Up Call"
+                      className="px-2 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-700 text-white font-bold text-[10px] flex items-center gap-1 cursor-pointer transition-colors"
+                    >
+                      <PhoneOff className="w-3 h-3" />
+                      <span className="hidden sm:inline">{t('কাটুন', 'End')}</span>
+                    </button>
+                  </div>
+                </div>
+
+                {/* Hands-free voice bar + Delivery Estimator toggle */}
+                <div className="mt-2 pt-2 border-t border-emerald-800/40 flex flex-wrap items-center justify-between gap-2 text-[10.5px]">
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={startAssistantMicListening}
+                      className={`px-3 py-1.5 rounded-lg font-bold flex items-center gap-1.5 cursor-pointer transition-colors ${
+                        isAssistantListening
+                          ? 'bg-rose-600 text-white'
+                          : 'bg-emerald-500 hover:bg-emerald-400 text-slate-950'
+                      }`}
+                    >
+                      {isAssistantListening ? <MicOff className="w-3.5 h-3.5" /> : <Mic className="w-3.5 h-3.5" />}
+                      <span>
+                        {isAssistantListening
+                          ? t('মাইক বন্ধ করুন', 'Stop Listening')
+                          : t('কথা বলতে ট্যাপ করুন', 'Tap to Speak')}
+                      </span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => setShowDeliveryEstimator((v) => !v)}
+                      className={`px-2.5 py-1.5 rounded-lg font-bold flex items-center gap-1 border cursor-pointer transition-colors ${
+                        showDeliveryEstimator
+                          ? 'bg-emerald-700/70 border-emerald-400 text-white'
+                          : 'bg-slate-900/70 border-emerald-700/60 text-emerald-200 hover:bg-slate-800'
+                      }`}
+                      title={t('ডেলিভারি চার্জ ও সময় হিসাব করুন', 'Calculate Delivery Fee & ETA')}
+                    >
+                      <Calculator className="w-3.5 h-3.5" />
+                      <span>{t('ডেলিভারি হিসাব', 'Delivery Calc')}</span>
+                      {showDeliveryEstimator ? <ChevronUp className="w-3 h-3" /> : <ChevronDown className="w-3 h-3" />}
+                    </button>
+                  </div>
+
+                  <label className="flex items-center gap-1.5 text-emerald-100/90 cursor-pointer select-none">
+                    <input
+                      type="checkbox"
+                      checked={autoListenHandsFree}
+                      onChange={(e) => setAutoListenHandsFree(e.target.checked)}
+                      className="w-3.5 h-3.5 accent-emerald-400 rounded"
+                    />
+                    <span>{t('অটো-লিসেন', 'Auto-Mic')}</span>
+                  </label>
+                </div>
+
+                {/* Inline Delivery Fee & Free Shipping Estimator */}
+                {showDeliveryEstimator && (() => {
+                  const dhakaIn = Number(settings.deliveryFees?.dhakaInside ?? 70);
+                  const dhakaSubFee = Number(settings.deliveryFees?.dhakaSub ?? 100);
+                  const dhakaOutFee = Number(settings.deliveryFees?.dhakaOutside ?? 130);
+                  const cartSub = cart.reduce((sum, item) => sum + getPartnerPriceInfo(item.product, item.quantity).unitPrice * item.quantity, 0);
+                  const freeCfg = settings.organicMarketing?.freeShippingBar;
+                  const threshold = Number(freeCfg?.thresholdBdt ?? 1500);
+                  const unlockedFree = Boolean(freeCfg?.enabled && cartSub >= threshold);
+                  const selectedFee = unlockedFree
+                    ? 0
+                    : estimatorZone === 'dhakaInside'
+                    ? dhakaIn
+                    : estimatorZone === 'dhakaSub'
+                    ? dhakaSubFee
+                    : dhakaOutFee;
+                  return (
+                    <div className="mt-2 p-2.5 rounded-xl bg-slate-900/90 border border-emerald-700/50 space-y-2 text-[11px]">
+                      <div className="grid grid-cols-3 gap-1.5">
+                        {[
+                          { id: 'dhakaInside' as const, label: t(`ঢাকা ৳${dhakaIn}`, `Dhaka ৳${dhakaIn}`), eta: t('২৪-৪৮ ঘণ্টা', '24-48h') },
+                          { id: 'dhakaSub' as const, label: t(`সাব-ঢাকা ৳${dhakaSubFee}`, `Sub ৳${dhakaSubFee}`), eta: t('৪৮ ঘণ্টা', '48h') },
+                          { id: 'dhakaOutside' as const, label: t(`সারাদেশ ৳${dhakaOutFee}`, `Nation ৳${dhakaOutFee}`), eta: t('৪৮-৭২ ঘণ্টা', '48-72h') }
+                        ].map((z) => (
+                          <button
+                            key={z.id}
+                            type="button"
+                            onClick={() => setEstimatorZone(z.id)}
+                            className={`py-1.5 px-2 rounded-lg border text-center cursor-pointer transition-colors ${
+                              estimatorZone === z.id
+                                ? 'bg-emerald-600 border-emerald-400 text-white font-bold'
+                                : 'bg-slate-950/70 border-slate-700 text-slate-300'
+                            }`}
+                          >
+                            <span className="block text-[10.5px]">{z.label}</span>
+                            <span className="block text-[9px] opacity-80">{z.eta}</span>
+                          </button>
+                        ))}
+                      </div>
+                      <div className="flex items-center justify-between text-[10.5px] text-emerald-200 tabular-nums">
+                        <span>
+                          {unlockedFree
+                            ? t('আপনার কার্টে ফ্রি ডেলিভারি আনলক হয়েছে!', 'Free shipping unlocked on your cart!')
+                            : t(
+                                `আনুমানিক চার্জ: ৳${selectedFee} · ফ্রি ডেলিভারির জন্য ৳${threshold}+ অর্ডার`,
+                                `Estimated fee: ৳${selectedFee} · Free ship at ৳${threshold}+`
+                              )}
+                        </span>
+                        <span className="font-mono font-black text-emerald-300">৳{selectedFee}</span>
+                      </div>
+                    </div>
+                  );
+                })()}
+
+                {/* Currently Viewed Product Quick Context Bar */}
+                {selectedProductForPage && (
+                  <div className="mt-2 pt-2 border-t border-emerald-800/40 flex items-center justify-between gap-2 text-[10.5px]">
+                    <span className="text-emerald-100/90 truncate flex items-center gap-1.5 min-w-0">
+                      <Sparkles className="w-3.5 h-3.5 text-amber-300 shrink-0" />
+                      <span className="truncate">
+                        {lang === 'bn'
+                          ? selectedProductForPage.titleBn || selectedProductForPage.title
+                          : selectedProductForPage.title}
+                      </span>
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        void askShopAssistant(
+                          lang === 'bn'
+                            ? `${selectedProductForPage.titleBn || selectedProductForPage.title} এই পণ্যটির দাম, স্টক ও ডেলিভারি সম্পর্কে বলুন`
+                            : `Tell me the price, stock and delivery info for ${selectedProductForPage.title}`,
+                          false
+                        )
+                      }
+                      className="px-2 py-1 rounded-md bg-amber-400 hover:bg-amber-300 text-slate-950 font-extrabold text-[10px] shrink-0 cursor-pointer whitespace-nowrap"
+                    >
+                      {t('এই পণ্য নিয়ে জানুন →', 'Ask About This →')}
+                    </button>
+                  </div>
+                )}
+              </div>
+
+              {/* Conversation & Live Product Recommendations Stream */}
+              <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-3 space-y-3 text-xs">
+                {assistantMessages.map((msg) => {
+                  const isUser = msg.role === 'user';
+                  return (
+                    <div key={msg.id} className={`flex flex-col ${isUser ? 'items-end' : 'items-start'}`}>
+                      {!isUser && (
+                        <div className="flex items-center gap-1.5 mb-1 px-0.5">
+                          <img
+                            src={assistantAvatar}
+                            alt={assistantDisplayName}
+                            referrerPolicy="no-referrer"
+                            className="w-4 h-4 rounded-full object-cover border border-emerald-500/60"
+                          />
+                          <span className="text-[10px] font-semibold text-emerald-700 dark:text-emerald-400">
+                            {assistantDisplayName}
+                          </span>
+                        </div>
+                      )}
+                      <div
+                        className={`max-w-[92%] rounded-2xl px-3.5 py-2.5 shadow-xs ${
+                          isUser
+                            ? 'bg-emerald-700 text-white rounded-br-sm'
+                            : 'bg-white dark:bg-slate-900 text-slate-800 dark:text-slate-100 rounded-bl-sm border border-slate-200 dark:border-slate-800'
+                        }`}
+                      >
+                        <p className="whitespace-pre-line break-words leading-relaxed text-[12.5px]">
+                          {msg.text}
+                        </p>
+
+                        {/* Live Order Status Card inside Shop Assistant */}
+                        {!isUser && msg.matchedOrder && (
+                          <div className="mt-2.5 p-2.5 rounded-xl bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800/70 space-y-1.5">
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="text-[11px] font-mono font-black text-emerald-800 dark:text-emerald-300 flex items-center gap-1">
+                                <Truck className="w-3.5 h-3.5" />
+                                #{msg.matchedOrder.id}
+                              </span>
+                              <span className="px-2 py-0.5 rounded-md bg-emerald-600 text-white text-[10px] font-bold">
+                                {lang === 'bn' ? msg.matchedOrder.statusLabelBn : msg.matchedOrder.statusLabelEn}
+                              </span>
+                            </div>
+                            {msg.matchedOrder.itemsSummary && (
+                              <p className="text-[11px] text-slate-700 dark:text-slate-300 truncate">
+                                {msg.matchedOrder.itemsSummary}
+                              </p>
+                            )}
+                            <div className="flex items-center justify-between gap-2 text-[11px] font-bold text-slate-800 dark:text-slate-200 tabular-nums">
+                              <span>{t('মোট বিল:', 'Total:')} ৳{msg.matchedOrder.total.toLocaleString()}</span>
+                              <button
+                                type="button"
+                                onClick={() => handleQuickAction(`view_track_${msg.matchedOrder!.id}`)}
+                                className="px-2.5 py-1 rounded-lg bg-slate-900 dark:bg-emerald-600 text-white text-[10px] font-bold cursor-pointer hover:opacity-90 flex items-center gap-1"
+                              >
+                                <ArrowUpRight className="w-3 h-3" />
+                                <span>{t('ট্র্যাকিং দেখুন', 'Track Page')}</span>
+                              </button>
+                            </div>
+                          </div>
+                        )}
+
+                        {/* 1-Click Promo Coupon Card inside Shop Assistant */}
+                        {!isUser && msg.matchedCoupon && (
+                          <div className="mt-2.5 p-2.5 rounded-xl bg-amber-50 dark:bg-amber-950/30 border border-dashed border-amber-400 dark:border-amber-700 flex items-center justify-between gap-2">
+                            <div className="min-w-0">
+                              <span className="inline-flex items-center gap-1 text-[10px] font-bold text-amber-700 dark:text-amber-300">
+                                <Tag className="w-3 h-3" />
+                                {lang === 'bn' ? msg.matchedCoupon.discountTextBn : msg.matchedCoupon.discountTextEn}
+                              </span>
+                              <p className="font-mono font-black text-sm text-slate-900 dark:text-white tracking-wider">
+                                {msg.matchedCoupon.code}
+                              </p>
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                navigator.clipboard?.writeText(msg.matchedCoupon!.code).catch(() => {});
+                                setCopiedCouponCode(msg.matchedCoupon!.code);
+                                addToast('success', t('কুপন কোড কপি হয়েছে!', 'Coupon Code Copied!'), msg.matchedCoupon!.code);
+                                setTimeout(() => setCopiedCouponCode(null), 2000);
+                              }}
+                              className="px-3 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 font-black text-[10.5px] shrink-0 cursor-pointer flex items-center gap-1"
+                            >
+                              {copiedCouponCode === msg.matchedCoupon.code ? (
+                                <Check className="w-3.5 h-3.5" />
+                              ) : (
+                                <Copy className="w-3.5 h-3.5" />
+                              )}
+                              <span>
+                                {copiedCouponCode === msg.matchedCoupon.code
+                                  ? t('কপি হয়েছে', 'Copied')
+                                  : t('কোড কপি', 'Copy Code')}
+                              </span>
+                            </button>
+                          </div>
+                        )}
+
+                        {/* Direct Interactive Product Cards shown when customer asks for products */}
+                        {!isUser && Array.isArray(msg.products) && msg.products.length > 0 && (
+                          <div className="mt-2.5 pt-2.5 border-t border-slate-100 dark:border-slate-800 space-y-2">
+                            {msg.products.map((rp) => {
+                              const liveProd: Product | undefined = products.find((p) => p.id === rp.id);
+                              const titleShow =
+                                lang === 'bn'
+                                  ? liveProd?.titleBn || rp.titleBn || rp.title
+                                  : liveProd?.title || rp.title;
+                              const unitPrice = liveProd ? getPartnerPriceInfo(liveProd, 1).unitPrice : rp.price;
+                              const origPrice = liveProd?.originalPrice || rp.originalPrice;
+                              const stockCount = liveProd ? liveProd.stock : rp.stock;
+                              const thumb = liveProd?.images?.[0] || rp.image;
+
+                              return (
+                                <div
+                                  key={`${msg.id}-prod-${rp.id}`}
+                                  className="p-2.5 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 space-y-2"
+                                >
+                                  <div className="flex items-center gap-2.5">
+                                    {thumb ? (
+                                      <img
+                                        src={thumb}
+                                        alt={titleShow}
+                                        referrerPolicy="no-referrer"
+                                        className="w-14 h-14 rounded-lg object-cover border border-slate-200 dark:border-slate-700 shrink-0"
+                                      />
+                                    ) : (
+                                      <div className="w-14 h-14 rounded-lg bg-slate-200 dark:bg-slate-800 flex items-center justify-center shrink-0">
+                                        <Package className="w-5 h-5 text-slate-400" />
+                                      </div>
+                                    )}
+                                    <div className="min-w-0 flex-1">
+                                      <p className="text-[11.5px] font-bold text-slate-900 dark:text-white line-clamp-2 leading-snug">
+                                        {titleShow}
+                                      </p>
+                                      <div className="flex items-baseline gap-1.5 mt-1 tabular-nums">
+                                        <span className="text-xs font-black text-emerald-700 dark:text-emerald-400">
+                                          ৳{Number(unitPrice || 0).toLocaleString()}
+                                        </span>
+                                        {origPrice && Number(origPrice) > Number(unitPrice) && (
+                                          <span className="text-[10px] text-slate-400 line-through">
+                                            ৳{Number(origPrice).toLocaleString()}
+                                          </span>
+                                        )}
+                                        <span
+                                          className={`text-[10px] font-semibold ${
+                                            stockCount > 0
+                                              ? 'text-emerald-600 dark:text-emerald-400'
+                                              : 'text-rose-500'
+                                          }`}
+                                        >
+                                          {stockCount > 0 ? t('· স্টকে আছে', '· In Stock') : t('· স্টক শেষ', '· Out of Stock')}
+                                        </span>
+                                      </div>
+                                    </div>
+                                  </div>
+
+                                  {liveProd && (
+                                    <div className="grid grid-cols-3 gap-1.5">
+                                      <button
+                                        type="button"
+                                        onClick={() => {
+                                          openProductPage(liveProd);
+                                          setIsWhatsAppOpen(false);
+                                        }}
+                                        className="py-1.5 px-2 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 hover:border-emerald-500 text-slate-700 dark:text-slate-200 text-[10.5px] font-semibold flex items-center justify-center gap-1 cursor-pointer"
+                                      >
+                                        <Eye className="w-3 h-3" />
+                                        <span>{t('দেখুন', 'View')}</span>
+                                      </button>
+                                      <button
+                                        type="button"
+                                        disabled={liveProd.stock <= 0}
+                                        onClick={() => {
+                                          addToCart(liveProd, 1);
+                                        }}
+                                        className="py-1.5 px-2 rounded-lg bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 disabled:opacity-40 text-slate-800 dark:text-slate-100 text-[10.5px] font-semibold flex items-center justify-center gap-1 cursor-pointer"
+                                      >
+                                        <ShoppingCart className="w-3 h-3" />
+                                        <span>{t('কার্ট', '+ Cart')}</span>
+                                      </button>
+                                      <button
+                                        type="button"
+                                        disabled={liveProd.stock <= 0}
+                                        onClick={() => {
+                                          openOneClickCheckout(liveProd);
+                                          setIsWhatsAppOpen(false);
+                                        }}
+                                        className="py-1.5 px-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 disabled:opacity-40 text-white text-[10.5px] font-bold flex items-center justify-center gap-1 cursor-pointer"
+                                      >
+                                        <ShoppingBag className="w-3 h-3" />
+                                        <span>{t('অর্ডার', 'Order')}</span>
+                                      </button>
+                                    </div>
+                                  )}
+                                </div>
+                              );
+                            })}
+                          </div>
+                        )}
+
+                        {/* Quick follow-up prompts */}
+                        {!isUser && Array.isArray(msg.quickFollowUps) && msg.quickFollowUps.length > 0 && (
+                          <div className="flex flex-wrap gap-1.5 mt-2 pt-2 border-t border-slate-100 dark:border-slate-800">
+                            {msg.quickFollowUps.map((fq, fqIdx) => (
+                              <button
+                                key={`${msg.id}-fq-${fqIdx}`}
+                                type="button"
+                                onClick={() => void askShopAssistant(fq, false)}
+                                className="px-2 py-1 rounded-lg bg-emerald-50 dark:bg-emerald-950/60 hover:bg-emerald-100 dark:hover:bg-emerald-900/60 border border-emerald-200 dark:border-emerald-800 text-emerald-800 dark:text-emerald-300 font-semibold text-[10.5px] cursor-pointer text-left"
+                              >
+                                {fq}
+                              </button>
+                            ))}
+                          </div>
+                        )}
+
+                        <div
+                          className={`flex items-center justify-between gap-2 mt-1.5 text-[10px] tabular-nums ${
+                            isUser ? 'text-emerald-100/80' : 'text-slate-400'
+                          }`}
+                        >
+                          {!isUser ? (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                unlockVoiceAudio();
+                                void speakAssistantVoice(msg.spokenText || msg.text, false);
+                              }}
+                              className="inline-flex items-center gap-1 font-bold text-emerald-600 dark:text-emerald-400 hover:underline cursor-pointer"
+                            >
+                              <Volume2 className="w-3 h-3" />
+                              <span>{t('ভয়েসে শুনুন', 'Listen')}</span>
+                            </button>
+                          ) : (
+                            <span />
+                          )}
+                          <span>{msg.time}</span>
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })}
+
+                {isAssistantThinking && (
+                  <div className="inline-flex items-center gap-2 bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 text-[11px] px-3.5 py-2.5 rounded-2xl rounded-bl-sm border border-slate-200 dark:border-slate-800 shadow-2xs">
+                    <span className="flex items-center gap-1">
+                      <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-bounce" style={{ animationDelay: '0ms' }} />
+                      <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-bounce" style={{ animationDelay: '150ms' }} />
+                      <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-bounce" style={{ animationDelay: '300ms' }} />
+                    </span>
+                    <span className="font-medium">{t('শপ অ্যাসিস্ট্যান্ট উত্তর তৈরি করছে...', 'Checking catalog & preparing reply...')}</span>
+                  </div>
+                )}
+
+                {/* Collapsible Secondary Browser Call to Live Agent */}
+                <div className="pt-2">
+                  <button
+                    type="button"
+                    onClick={() => setShowDirectCallOptions((v) => !v)}
+                    className="text-[11px] font-semibold text-slate-500 dark:text-slate-400 hover:text-emerald-600 dark:hover:text-emerald-400 flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <PhoneCall className="w-3.5 h-3.5" />
+                    <span>
+                      {showDirectCallOptions
+                        ? t('সরাসরি ব্রাউজার কল অপশন লুকান', 'Hide Direct Support Call')
+                        : t('প্রয়োজনে সরাসরি সাপোর্ট টিমে কল করুন →', 'Need direct agent call? →')}
+                    </span>
+                  </button>
+
+                  {showDirectCallOptions && (
+                    <div className="mt-2 p-3 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 space-y-2.5">
+                      <div className="grid grid-cols-2 gap-2">
+                        <input
+                          type="text"
+                          value={callerName}
+                          onChange={(e) => setCallerName(e.target.value)}
+                          placeholder={t('আপনার নাম', 'Your name')}
+                          className="w-full px-2.5 py-1.5 rounded-lg bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-xs text-slate-900 dark:text-white"
+                        />
+                        <input
+                          type="tel"
+                          value={callerPhone}
+                          onChange={(e) => setCallerPhone(e.target.value)}
+                          placeholder="01XXXXXXXXX"
+                          className="w-full px-2.5 py-1.5 rounded-lg bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-xs text-slate-900 dark:text-white font-mono"
+                        />
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => handleLaunchBackendCall()}
+                        className="w-full py-2 rounded-lg bg-slate-900 dark:bg-emerald-700 hover:bg-slate-800 dark:hover:bg-emerald-600 text-white font-semibold text-[11px] flex items-center justify-center gap-1.5 cursor-pointer"
+                      >
+                        <PhoneCall className="w-3.5 h-3.5" />
+                        <span>{t('সরাসরি সাপোর্ট ডেস্কে কল করুন', 'Start Live Agent Call')}</span>
+                      </button>
+                    </div>
+                  )}
+                </div>
+
+                <div ref={assistantEndRef} />
+              </div>
+
+              {/* Quick Topic & Budget Filter Strip */}
+              <div className="bg-white dark:bg-slate-900 px-3 py-1.5 border-t border-slate-200 dark:border-slate-800 flex items-center gap-1.5 overflow-x-auto scrollbar-none text-[11px] shrink-0">
+                {[
+                  t('সব প্রোডাক্ট দেখাও', 'Show top products'),
+                  t('৫০০ টাকার নিচে পণ্য', 'Products under 500'),
+                  t('১০০০ টাকার নিচে পণ্য', 'Products under 1000'),
+                  t('ফ্রি ডেলিভারি পণ্য', 'Free delivery items'),
+                  t('ফ্ল্যাশ সেল অফার', 'Flash sale deals'),
+                  t('আমার অর্ডার ট্র্যাক করুন', 'Track my order'),
+                  t('ডিসকাউন্ট কুপন আছে?', 'Discount offers?'),
+                  t('ডেলিভারি চার্জ কত?', 'Delivery charges?')
+                ].map((chip) => (
+                  <button
+                    key={chip}
+                    type="button"
+                    onClick={() => void askShopAssistant(chip, false)}
+                    className="whitespace-nowrap bg-slate-100 dark:bg-slate-800 hover:bg-emerald-50 dark:hover:bg-emerald-950/60 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 px-2.5 py-1 rounded-lg font-medium cursor-pointer transition-colors"
+                  >
+                    {chip}
+                  </button>
+                ))}
+              </div>
+
+              {/* Voice + Text Composer */}
+              <div className="bg-white dark:bg-slate-900 px-3 pt-2 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:py-2.5 flex items-center gap-2 border-t border-slate-200 dark:border-slate-800 shrink-0">
+                <button
+                  type="button"
+                  onClick={startAssistantMicListening}
+                  aria-label="Speak to Shop Assistant"
+                  title={isAssistantListening ? t('মাইক থামান', 'Stop Microphone') : t('মাইকে কথা বলুন', 'Speak Question')}
+                  className={`p-2.5 rounded-xl cursor-pointer shrink-0 transition-colors ${
+                    isAssistantListening
+                      ? 'bg-rose-600 text-white animate-pulse'
+                      : 'bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-400 border border-emerald-200 dark:border-emerald-800 hover:bg-emerald-100'
+                  }`}
+                >
+                  {isAssistantListening ? <MicOff className="w-4 h-4" /> : <Mic className="w-4 h-4" />}
+                </button>
+                <input
+                  type="text"
+                  placeholder={t('যেকোনো পণ্য বা প্রশ্ন লিখুন বা মাইকে বলুন...', 'Ask about any product, price, or delivery...')}
+                  value={assistantInput}
+                  onChange={(e) => setAssistantInput(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') void askShopAssistant(assistantInput, false);
+                  }}
+                  className="flex-1 bg-slate-100 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-slate-900 dark:text-white placeholder-slate-400 text-base sm:text-xs rounded-xl px-3.5 py-2.5 focus:outline-none focus:border-emerald-600 focus:ring-1 focus:ring-emerald-600 min-w-0"
+                />
+                <button
+                  type="button"
+                  onClick={() => void askShopAssistant(assistantInput, false)}
+                  disabled={isAssistantThinking || !assistantInput.trim()}
+                  aria-label="Ask Shop Assistant"
+                  className="p-2.5 bg-emerald-700 hover:bg-emerald-800 text-white rounded-xl cursor-pointer shrink-0 disabled:opacity-40 transition-colors"
+                >
+                  <Send className="w-4 h-4" />
+                </button>
+              </div>
+                </>
               )}
             </div>
           )}

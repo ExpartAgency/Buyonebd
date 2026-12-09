@@ -300,7 +300,7 @@ export const CustomerDashboardModal: React.FC = () => {
               <button
                 type="button"
                 onClick={() => setIsCustomerDashboardOpen(false)}
-                className="p-2 rounded-xl bg-white/10 hover:bg-white/20 text-slate-300 hover:text-white transition-colors cursor-pointer shrink-0"
+                className="p-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white transition-colors cursor-pointer shrink-0"
                 aria-label="Close"
               >
                 <X className="w-4 h-4 sm:w-5 sm:h-5" />
@@ -640,7 +640,7 @@ export const CustomerDashboardModal: React.FC = () => {
                                     dismissNotification(n.id);
                                   }}
                                   aria-label={t('সরান', 'Dismiss')}
-                                  className="p-1 rounded-lg text-slate-400 hover:text-rose-500 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+                                  className="p-1 rounded-lg bg-rose-600 hover:bg-rose-700 text-white cursor-pointer transition-colors"
                                 >
                                   <X className="w-3.5 h-3.5" />
                                 </button>
@@ -774,7 +774,18 @@ export const CustomerDashboardModal: React.FC = () => {
                     {settings.walletSettings?.enabled !== false && (
                       <button
                         type="button"
-                        onClick={() => setIsAddBalanceOpen((prev) => !prev)}
+                        onClick={() => {
+                          setIsAddBalanceOpen((prev) => {
+                            const next = !prev;
+                            if (next) {
+                              setTopUpError('');
+                              if (!topUpSender.trim() && customerProfile.phone) {
+                                setTopUpSender(customerProfile.phone);
+                              }
+                            }
+                            return next;
+                          });
+                        }}
                         className="px-4 py-2.5 rounded-2xl bg-white hover:bg-emerald-50 text-emerald-800 font-black text-xs shadow-xl flex items-center justify-center gap-1.5 cursor-pointer transition-all"
                       >
                         <PlusCircle className="w-4 h-4 text-emerald-600" />
@@ -900,7 +911,8 @@ export const CustomerDashboardModal: React.FC = () => {
                       <button
                         type="button"
                         onClick={() => setIsAddBalanceOpen(false)}
-                        className="p-1.5 rounded-lg text-slate-400 hover:text-slate-600 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer shrink-0"
+                        aria-label="Close Add Balance"
+                        className="p-1.5 rounded-lg bg-rose-600 hover:bg-rose-700 text-white cursor-pointer shrink-0 transition-colors"
                       >
                         <X className="w-4 h-4" />
                       </button>

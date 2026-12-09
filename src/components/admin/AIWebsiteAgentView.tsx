@@ -837,7 +837,7 @@ export const AIWebsiteAgentView: React.FC<AIWebsiteAgentViewProps> = ({ onNaviga
                         type="button"
                         disabled={isBusy}
                         onClick={() => dismissAIReviewTask(task.id)}
-                        className="px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-rose-900/60 text-slate-300 hover:text-rose-200 font-bold flex items-center gap-1 cursor-pointer"
+                        className="px-3 py-1.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white font-bold flex items-center gap-1 cursor-pointer transition-colors"
                       >
                         <X className="w-3.5 h-3.5" />
                         <span>{at('বাতিল', 'Dismiss')}</span>
