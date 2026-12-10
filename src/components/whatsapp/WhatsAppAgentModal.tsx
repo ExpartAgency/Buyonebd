@@ -185,6 +185,8 @@ export const WhatsAppAgentModal: React.FC = () => {
   const [showDirectCallOptions, setShowDirectCallOptions] = useState(false);
   const [assistantCallPhase, setAssistantCallPhase] = useState<'idle' | 'ringing' | 'connected' | 'ended'>('idle');
   const [assistantCallSeconds, setAssistantCallSeconds] = useState(0);
+  const [assistantMicHint, setAssistantMicHint] = useState('');
+  const micHintTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const leadNameRef = useRef<HTMLInputElement>(null);
   const leadPhoneRef = useRef<HTMLInputElement>(null);
@@ -405,6 +407,7 @@ export const WhatsAppAgentModal: React.FC = () => {
     return () => {
       clearAssistantCallTimers();
       stopAssistantMic(true);
+      if (micHintTimerRef.current) clearTimeout(micHintTimerRef.current);
     };
   }, [isWhatsAppOpen]);
 
@@ -497,6 +500,304 @@ export const WhatsAppAgentModal: React.FC = () => {
     }
   };
 
+  const showQuietMicHint = (msg: string) => {
+    if (micHintTimerRef.current) clearTimeout(micHintTimerRef.current);
+    setAssistantMicHint(msg);
+    micHintTimerRef.current = setTimeout(() => {
+      setAssistantMicHint('');
+    }, 3500);
+  };
+
+  const buildLocalClientAssistantReply = (rawQuery: string) => {
+    const q = rawQuery.trim().toLowerCase();
+    const askEn = lang === 'en' && !/[\u0980-\u09FF]/.test(rawQuery);
+    const storeName = settings.storeName || 'BuyOne BD';
+    const hotline = settings.hotline || '+8801917942662';
+    const dhakaIn = Number(settings.deliveryFees?.dhakaInside ?? 70);
+    const dhakaSub = Number(settings.deliveryFees?.dhakaSub ?? 100);
+    const dhakaOut = Number(settings.deliveryFees?.dhakaOutside ?? 130);
+    const freeCfg = settings.organicMarketing?.freeShippingBar;
+    const promoPopup = settings.organicMarketing?.promoPopup;
+    const activeCoupons = (settings.promoCoupons || []).filter((c) => c && c.active !== false);
+
+    const primaryCoupon = promoPopup?.couponCode
+      ? {
+          code: String(promoPopup.couponCode).trim().toUpperCase(),
+          discountTextBn: `৳${promoPopup.discountAmount || 100} তাৎক্ষণিক ডিসকাউন্ট`,
+          discountTextEn: `৳${promoPopup.discountAmount || 100} Instant Discount`,
+          minOrder: Number(promoPopup.minOrder || 0)
+        }
+      : activeCoupons[0]
+      ? {
+          code: String(activeCoupons[0].code).trim().toUpperCase(),
+          discountTextBn:
+            activeCoupons[0].discountType === 'free_shipping'
+              ? 'ফ্রি ডেলিভারি কুপন'
+              : activeCoupons[0].discountType === 'percent'
+              ? `${activeCoupons[0].value}% স্পেশাল ছাড়`
+              : `৳${activeCoupons[0].value} ডিসকাউন্ট`,
+          discountTextEn:
+            activeCoupons[0].discountType === 'free_shipping'
+              ? 'Free Shipping Coupon'
+              : activeCoupons[0].discountType === 'percent'
+              ? `${activeCoupons[0].value}% OFF`
+              : `৳${activeCoupons[0].value} OFF`,
+          minOrder: Number(activeCoupons[0].minOrder || 0)
+        }
+      : {
+          code: 'WELCOME100',
+          discountTextBn: '৳১০০ তাৎক্ষণিক ডিসকাউন্ট',
+          discountTextEn: '৳100 Instant Discount',
+          minOrder: 0
+        };
+
+    const toCard = (p: Product): ShopAssistantRecommendedProduct => ({
+      id: p.id,
+      title: p.title,
+      titleBn: p.titleBn || p.title,
+      price: getPartnerPriceInfo(p, 1).unitPrice,
+      originalPrice: p.originalPrice,
+      stock: p.stock,
+      image: p.images?.[0] || '',
+      category: p.category,
+      categoryBn: p.categoryBn || p.category,
+      freeShipping: p.freeShipping
+    });
+
+    // 1. Order tracking match
+    const orderIdMatch = rawQuery.match(/\b(BD-\d{3,10})\b/i);
+    const phoneInQueryMatch = rawQuery.match(/(?:\+?88)?(01[3-9]\d{8,9})/);
+    const isOrderIntent =
+      /(অর্ডার\s*ট্র্যাক|অর্ডার\s*অবস্থা|অর্ডার\s*কোথায়|আমার\s*অর্ডার|অর্ডার\s*স্ট্যাটাস|track\s*order|order\s*status|where\s*is\s*my\s*order|tracking)/i.test(
+        rawQuery
+      ) || Boolean(orderIdMatch);
+    if (isOrderIntent) {
+      const targetOrderId = orderIdMatch ? orderIdMatch[1].toUpperCase() : '';
+      const targetPhoneRaw = phoneInQueryMatch ? phoneInQueryMatch[1] : String(customerProfile?.phone || '').trim();
+      const targetDigits = targetPhoneRaw.replace(/[^0-9]/g, '').replace(/^88(?=01)/, '');
+      const foundOrd = targetOrderId
+        ? orders.find((o) => String(o.id).toUpperCase() === targetOrderId)
+        : targetDigits.length >= 10
+        ? orders.find((o) => {
+            const oDigits = String(o.customer?.phone || '').replace(/[^0-9]/g, '').replace(/^88(?=01)/, '');
+            return oDigits.length >= 10 && (oDigits === targetDigits || oDigits.slice(-10) === targetDigits.slice(-10));
+          })
+        : undefined;
+
+      if (foundOrd) {
+        const statusLabels: Record<string, { bn: string; en: string }> = {
+          pending: { bn: 'অপেক্ষমাণ (Pending)', en: 'Pending Verification' },
+          ai_confirmed: { bn: 'কনফার্ম হয়েছে (Confirmed)', en: 'Confirmed' },
+          processing: { bn: 'প্যাকেজিং চলছে (Processing)', en: 'Processing' },
+          shipped: { bn: 'কুরিয়ারে পাঠানো হয়েছে (Shipped)', en: 'Shipped' },
+          delivered: { bn: 'ডেলিভারি সম্পন্ন (Delivered)', en: 'Delivered' },
+          cancelled: { bn: 'বাতিল হয়েছে (Cancelled)', en: 'Cancelled' },
+          on_hold: { bn: 'হোল্ডে রয়েছে (On Hold)', en: 'On Hold' }
+        };
+        const st = statusLabels[foundOrd.status] || { bn: foundOrd.status, en: foundOrd.status };
+        const matchedOrder: ShopAssistantMatchedOrder = {
+          id: foundOrd.id,
+          status: foundOrd.status,
+          statusLabelBn: st.bn,
+          statusLabelEn: st.en,
+          total: Number(foundOrd.pricing?.total || 0),
+          itemsSummary:
+            foundOrd.items
+              ?.slice(0, 2)
+              .map((it) => `${(askEn ? it.productTitle : it.productTitleBn || it.productTitle) || 'Item'} ×${it.quantity || 1}`)
+              .join(', ') || 'BuyOne BD Order',
+          courierProvider: foundOrd.courier?.provider,
+          trackingCode: foundOrd.courier?.consignmentId || foundOrd.courier?.trackingCode
+        };
+        return {
+          replyText: askEn
+            ? `Order #${matchedOrder.id} is currently ${matchedOrder.statusLabelEn} (Total: ৳${matchedOrder.total.toLocaleString()}).`
+            : `আপনার অর্ডার #${matchedOrder.id}-এর বর্তমান অবস্থা: ${matchedOrder.statusLabelBn}। মোট বিল: ৳${matchedOrder.total.toLocaleString()}।`,
+          spokenText: askEn
+            ? `Your order ${matchedOrder.id} is currently ${matchedOrder.statusLabelEn} for ${matchedOrder.total} taka.`
+            : `আপনার অর্ডার ${matchedOrder.id} বর্তমানে ${matchedOrder.statusLabelBn} অবস্থায় আছে, মোট মূল্য ${matchedOrder.total} টাকা।`,
+          recommendedProducts: [],
+          matchedOrder,
+          matchedCoupon: undefined,
+          quickFollowUps: askEn ? ['Track page', 'Delivery fees'] : ['ট্র্যাকিং পেজ দেখুন', 'ডেলিভারি চার্জ কত?'],
+          assistantAction: null
+        };
+      }
+    }
+
+    // 2. Spin wheel / reseller / cart navigation
+    if (/(স্পিন|চাকা|লাকি\s*হুইল|spin|wheel|lucky\s*draw)/i.test(rawQuery)) {
+      return {
+        replyText: askEn
+          ? 'Opening our Lucky Spin & Win wheel for you! Spin to unlock instant discounts and free delivery.'
+          : 'আমাদের লাকি স্পিন হুইল ওপেন করছি! স্পিন করে এখনই ডিসকাউন্ট ও ফ্রি ডেলিভারি জিতে নিন।',
+        spokenText: askEn
+          ? 'Opening the Lucky Spin wheel so you can win instant discounts!'
+          : 'আমি আপনার জন্য লাকি স্পিন হুইল ওপেন করে দিচ্ছি!',
+        recommendedProducts: [],
+        matchedCoupon: primaryCoupon,
+        quickFollowUps: askEn ? ['Show top products', 'Delivery charges?'] : ['সেরা প্রোডাক্ট দেখাও', 'ডেলিভারি চার্জ কত?'],
+        assistantAction: { type: 'open_spin' }
+      };
+    }
+
+    if (/(রিসেলার|অ্যাফিলিয়েট|ব্যবসা|reseller|affiliate|wholesale)/i.test(rawQuery)) {
+      return {
+        replyText: askEn
+          ? 'Our Reseller & Affiliate Portal is open! Join with zero investment and earn on every order.'
+          : 'আমাদের রিসেলার ও অ্যাফিলিয়েট পোর্টালে বিনা পুঁজিতে ব্যবসা শুরু করে প্রতিটি অর্ডারে আয় করতে পারবেন!',
+        spokenText: askEn
+          ? 'Opening the Reseller Portal so you can start earning with zero investment.'
+          : 'রিসেলার পোর্টাল খুলে দিচ্ছি, আপনি বিনা পুঁজিতে ব্যবসা শুরু করতে পারবেন।',
+        recommendedProducts: [],
+        quickFollowUps: askEn ? ['Show products'] : ['সব প্রোডাক্ট দেখাও'],
+        assistantAction: { type: 'open_reseller' }
+      };
+    }
+
+    if (/(আমার\s*কার্ট|কার্ট\s*দেখাও|কার্টে\s*কি|open\s*cart|my\s*cart|view\s*cart)/i.test(rawQuery)) {
+      const count = cart.reduce((s, c) => s + c.quantity, 0);
+      const sub = cart.reduce((s, c) => s + getPartnerPriceInfo(c.product, c.quantity).unitPrice * c.quantity, 0);
+      return {
+        replyText: askEn
+          ? `Your cart currently has ${count} item(s) totaling ৳${sub.toLocaleString()}.`
+          : `আপনার কার্টে এখন ${count}টি পণ্য রয়েছে, মোট মূল্য ৳${sub.toLocaleString()}।`,
+        spokenText: askEn
+          ? `You have ${count} items in your cart totaling ${sub} taka.`
+          : `আপনার কার্টে ${count}টি পণ্য রয়েছে, মোট মূল্য ${sub} টাকা।`,
+        recommendedProducts: [],
+        quickFollowUps: askEn ? ['Delivery charges?', 'Any coupon?'] : ['ডেলিভারি চার্জ কত?', 'ডিসকাউন্ট কুপন আছে?'],
+        assistantAction: count > 0 ? { type: 'open_cart' } : null
+      };
+    }
+
+    // 3. Budget & keyword product matching
+    const bnMap: Record<string, string> = { '০': '0', '১': '1', '২': '2', '৩': '3', '৪': '4', '৫': '5', '৬': '6', '৭': '7', '৮': '8', '৯': '9' };
+    const normQ = q.replace(/[০-৯]/g, (d) => bnMap[d] || d);
+    const maxPriceMatch = normQ.match(/(?:under|below|within|max|নিচে|মধ্যে|কম|ভিতরে)\s*(?:৳|tk|bdt|টাকা)?\s*(\d{2,6})|(\d{2,6})\s*(?:৳|tk|bdt|টাকার?)?\s*(?:নিচে|মধ্যে|ভিতরে|কম|under|below)/i);
+    const maxBudget = maxPriceMatch ? Number(maxPriceMatch[1] || maxPriceMatch[2]) : 0;
+
+    let matchedProds: Product[] = [];
+    if (maxBudget > 0) {
+      matchedProds = products
+        .filter((p) => Number(p.price) > 0 && Number(p.price) <= maxBudget)
+        .sort((a, b) => Number(a.price) - Number(b.price))
+        .slice(0, 3);
+    } else if (/ফ্রি\s*ডেলিভারি|free\s*shipping|free\s*delivery/i.test(normQ) && /পণ্য|product|item|দেখাও|show/i.test(normQ)) {
+      matchedProds = products.filter((p) => p.freeShipping).slice(0, 3);
+    } else if (/ফ্ল্যাশ|flash|deal|হট\s*অফার/i.test(normQ)) {
+      matchedProds = products.filter((p) => p.isFlashSale || (p.originalPrice && p.originalPrice > p.price)).slice(0, 3);
+    } else {
+      const tokens = normQ.split(/[\s,?!।]+/).filter((t) => t.length >= 2);
+      const aliasRules: [RegExp, string[]][] = [
+        [/(স্মার্টওয়াচ|ঘড়ি|watch)/i, ['watch', 'smartwatch', 'ঘড়ি']],
+        [/(ইয়ারবাড|হেডফোন|এয়ারপড|earbud|airpod|headphone|tws|neckband)/i, ['earbud', 'airpod', 'tws', 'headphone', 'neckband']],
+        [/(লাইট|ল্যাম্প|light|lamp|mosquito|মশা)/i, ['light', 'lamp', 'led', 'mosquito']],
+        [/(কিচেন|রান্না|অয়েল|স্প্রে|chopper|oil|kitchen)/i, ['kitchen', 'oil', 'chopper', 'slicer']],
+        [/(ফ্যান|fan|cooler)/i, ['fan', 'cooler']],
+        [/(ট্রিমার|শেভার|trimmer|shaver)/i, ['trimmer', 'shaver']],
+        [/(চার্জার|পাওয়ার|charger|power\s*bank)/i, ['charger', 'power', 'cable']]
+      ];
+      for (const [rx, terms] of aliasRules) {
+        if (rx.test(normQ)) tokens.push(...terms);
+      }
+      if (tokens.length > 0) {
+        matchedProds = products
+          .map((p) => {
+            const hay = `${p.title} ${p.titleBn} ${p.category} ${p.categoryBn || ''} ${p.brand || ''}`.toLowerCase();
+            const hits = tokens.reduce((acc, tk) => (hay.includes(tk) ? acc + 1 : acc), 0);
+            return { p, hits };
+          })
+          .filter((x) => x.hits > 0)
+          .sort((a, b) => b.hits - a.hits)
+          .slice(0, 3)
+          .map((x) => x.p);
+      }
+    }
+
+    if (matchedProds.length === 0 && selectedProductForPage && /(এই\s*পণ্য|এটা|this\s*product|details|দাম\s*কত)/i.test(normQ)) {
+      matchedProds = [selectedProductForPage];
+    }
+
+    if (matchedProds.length > 0) {
+      const top = matchedProds[0];
+      const topTitle = askEn ? top.title : top.titleBn || top.title;
+      const topPrice = getPartnerPriceInfo(top, 1).unitPrice;
+      const wantsBuy = /(কিনব|অর্ডার\s*করব|চেকআউট|add\s*to\s*cart|buy\s*now|order\s*now)/i.test(normQ);
+      return {
+        replyText: askEn
+          ? `${topTitle} is available for ৳${topPrice.toLocaleString()} (${top.stock > 0 ? 'In Stock' : 'Limited'}). Tap below to view, add to cart, or order in 1 click!`
+          : `${topTitle} এখন ৳${topPrice.toLocaleString()} টাকায় স্টকে রয়েছে। নিচের কার্ড থেকে বিস্তারিত দেখুন, কার্টে যোগ করুন অথবা ১-ক্লিকে অর্ডার করুন!`,
+        spokenText: askEn
+          ? `${topTitle} is available for ${topPrice} taka with cash on delivery across Bangladesh.`
+          : `${topTitle} এখন ${topPrice} টাকায় পাওয়া যাচ্ছে। সারা বাংলাদেশে ক্যাশ অন ডেলিভারিতে অর্ডার করতে পারবেন।`,
+        recommendedProducts: matchedProds.map(toCard),
+        quickFollowUps: askEn ? ['Delivery charges?', 'Discount offers?'] : ['ডেলিভারি চার্জ কত?', 'ডিসকাউন্ট কুপন আছে?'],
+        assistantAction: wantsBuy && top.stock > 0 ? { type: 'open_checkout', productId: top.id, quantity: 1 } : null
+      };
+    }
+
+    // 4. Coupon / discount intent
+    if (/(discount|coupon|offer|promo|ছাড়|ডিসকাউন্ট|কুপন|অফার)/i.test(normQ)) {
+      return {
+        replyText: askEn
+          ? `Use coupon code "${primaryCoupon.code}" at checkout for ${primaryCoupon.discountTextEn}!${freeCfg?.enabled ? ` Also enjoy FREE delivery on orders of ৳${freeCfg.thresholdBdt || 1500}+.` : ''}`
+          : `চেকআউটে "${primaryCoupon.code}" কুপন কোড ব্যবহার করলে ${primaryCoupon.discountTextBn} পাবেন!`,
+        spokenText: askEn
+          ? `You can use promo code ${primaryCoupon.code} at checkout for ${primaryCoupon.discountTextEn}!`
+          : `আপনি চেকআউটে ${primaryCoupon.code} কুপন কোড ব্যবহার করে ${primaryCoupon.discountTextBn} পেতে পারেন!`,
+        recommendedProducts: products.filter((p) => p.isFlashSale).slice(0, 2).map(toCard),
+        matchedCoupon: primaryCoupon,
+        quickFollowUps: askEn ? ['Show top products', 'Delivery charges?'] : ['সেরা প্রোডাক্ট দেখাও', 'ডেলিভারি চার্জ কত?'],
+        assistantAction: null
+      };
+    }
+
+    // 5. Delivery, payment & return policies
+    if (/(delivery|shipping|courier|charge|fee|ডেলিভারি|চার্জ|কুরিয়ার|খরচ|ভাড়া)/i.test(normQ)) {
+      return {
+        replyText: askEn
+          ? `Delivery fees via Steadfast & Pathao Cash on Delivery: Dhaka City ৳${dhakaIn} (24-48h), Sub-Dhaka ৳${dhakaSub}, Outside Dhaka ৳${dhakaOut} (48-72h).${freeCfg?.enabled ? ` Orders ৳${freeCfg.thresholdBdt || 1500}+ get FREE delivery!` : ''}`
+          : `আমাদের ডেলিভারি চার্জ: ঢাকা সিটি ৳${dhakaIn} (২৪-৪৮ ঘণ্টা), সাব-ঢাকা ৳${dhakaSub} এবং সারা বাংলাদেশ ৳${dhakaOut} (৪৮-৭২ ঘণ্টা)। স্টেডফাস্ট ও পাঠাও কুরিয়ারে ক্যাশ অন ডেলিভারি পাবেন।`,
+        spokenText: askEn
+          ? `Dhaka city delivery is ${dhakaIn} taka and nationwide delivery is ${dhakaOut} taka with Cash on Delivery.`
+          : `ঢাকা সিটিতে ডেলিভারি চার্জ ${dhakaIn} টাকা এবং সারাদেশে ${dhakaOut} টাকা, সম্পূর্ণ ক্যাশ অন ডেলিভারিতে অর্ডার করতে পারবেন।`,
+        recommendedProducts: products.filter((p) => p.freeShipping).slice(0, 2).map(toCard),
+        quickFollowUps: askEn ? ['Show top products', 'Payment methods?'] : ['সেরা প্রোডাক্ট দেখাও', 'পেমেন্ট পদ্ধতি কি কি?'],
+        assistantAction: null
+      };
+    }
+
+    if (/(payment|bkash|nagad|rocket|cod|cash|পেমেন্ট|বিকাশ|নগদ|রকেট|ক্যাশ)/i.test(normQ)) {
+      return {
+        replyText: askEn
+          ? `You can pay via 100% Cash on Delivery nationwide, or bKash / Nagad / Rocket (${hotline}). Plus 7-day easy replacement warranty!`
+          : `আপনি সারা বাংলাদেশে ১০০% ক্যাশ অন ডেলিভারি অথবা বিকাশ, নগদ ও রকেটের (${hotline}) মাধ্যমে পেমেন্ট করতে পারবেন। সাথে ৭ দিনের সহজ রিপ্লেসমেন্ট সুবিধা রয়েছে।`,
+        spokenText: askEn
+          ? `We accept 100 percent Cash on Delivery nationwide as well as bKash, Nagad, and Rocket.`
+          : `আপনি সারা দেশে ক্যাশ অন ডেলিভারি অথবা বিকাশ, নগদ ও রকেটের মাধ্যমে পেমেন্ট করতে পারবেন।`,
+        recommendedProducts: [],
+        quickFollowUps: askEn ? ['Show top products', 'Delivery charges?'] : ['সেরা প্রোডাক্ট দেখাও', 'ডেলিভারি চার্জ কত?'],
+        assistantAction: null
+      };
+    }
+
+    // 6. General store greeting / catalog showcase
+    const showcase = products.slice(0, 3);
+    const firstShowTitle = showcase[0] ? (askEn ? showcase[0].title : showcase[0].titleBn || showcase[0].title) : storeName;
+    return {
+      replyText: askEn
+        ? `At ${storeName}, we deliver across all 64 districts via Cash on Delivery (Dhaka ৳${dhakaIn}, Nationwide ৳${dhakaOut}). Ask me any product name, budget, or Order ID—or check out popular items like ${firstShowTitle} below!`
+        : `${storeName}-এ স্বাগতম! ঢাকায় ৳${dhakaIn} ও সারাদেশে ৳${dhakaOut} টাকায় ক্যাশ অন ডেলিভারি পাবেন। নিচের জনপ্রিয় পণ্যগুলো দেখুন অথবা যেকোনো পণ্য বা অর্ডার সম্পর্কে জিজ্ঞাসা করুন।`,
+      spokenText: askEn
+        ? `At ${storeName}, you can ask me about any product, price, or delivery fee, or order directly in one click.`
+        : `${storeName}-এ আপনি যেকোনো পণ্যের দাম, স্টক, কুপন বা ডেলিভারি সম্পর্কে আমাকে জিজ্ঞাসা করতে পারেন।`,
+      recommendedProducts: showcase.map(toCard),
+      quickFollowUps: askEn ? ['Delivery charges?', 'Discount offers?'] : ['ডেলিভারি চার্জ কত?', 'ডিসকাউন্ট ও কুপন আছে?'],
+      assistantAction: null
+    };
+  };
+
   const askShopAssistant = async (rawQuery: string, viaVoice = false) => {
     const query = rawQuery.trim();
     if (!query || isAssistantBusyRef.current) return;
@@ -516,6 +817,7 @@ export const WhatsAppAgentModal: React.FC = () => {
     setAssistantMessages(nextHistory);
     setAssistantInput('');
     setIsAssistantThinking(true);
+    setAssistantMicHint('');
 
     try {
       const cartItemsPayload = cart.map((ci) => ({
@@ -526,52 +828,71 @@ export const WhatsAppAgentModal: React.FC = () => {
       }));
       const cartSubtotal = cartItemsPayload.reduce((sum, item) => sum + item.unitPrice * item.quantity, 0);
 
-      const res = await fetch('/api/shop-assistant/ask', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          message: query,
-          history: nextHistory.slice(-8).map((m) => ({ role: m.role, text: m.text })),
-          lang,
-          customerPhone: customerProfile?.phone || undefined,
-          currentProductId: selectedProductForPage?.id || undefined,
-          includeAudio: assistantSpeakerRef.current,
-          voice: assistantFemaleVoice,
-          voiceStyle: resolvedAssistantTone,
-          cartSummary: {
-            items: cartItemsPayload,
-            subtotal: cartSubtotal,
-            itemCount: cart.reduce((s, c) => s + c.quantity, 0)
-          },
-          catalogSummary: products.slice(0, 80).map((p) => ({
-            id: p.id,
-            title: p.title,
-            titleBn: p.titleBn,
-            price: p.price,
-            originalPrice: p.originalPrice,
-            stock: p.stock,
-            category: p.category,
-            categoryBn: p.categoryBn,
-            brand: p.brand,
-            images: p.images?.slice(0, 1) || [],
-            freeShipping: p.freeShipping,
-            isFlashSale: p.isFlashSale,
-            description: p.description?.slice(0, 100),
-            descriptionBn: p.descriptionBn?.slice(0, 100)
-          })),
-          storeConfig: {
-            storeName: settings.storeName,
-            hotline: settings.hotline,
-            deliveryFees: settings.deliveryFees,
-            freeShippingBar: settings.organicMarketing?.freeShippingBar,
-            promoPopup: settings.organicMarketing?.promoPopup,
-            promoCoupons: settings.promoCoupons
-          }
-        })
+      // Lightweight catalog fallback only (no heavy base64/image strings; server reads full store.json directly)
+      const lightweightCatalog = products.slice(0, 25).map((p) => ({
+        id: p.id,
+        title: p.title,
+        titleBn: p.titleBn,
+        price: p.price,
+        originalPrice: p.originalPrice,
+        stock: p.stock,
+        category: p.category,
+        categoryBn: p.categoryBn,
+        brand: p.brand,
+        freeShipping: p.freeShipping,
+        isFlashSale: p.isFlashSale
+      }));
+
+      const payloadJson = JSON.stringify({
+        message: query,
+        history: nextHistory.slice(-8).map((m) => ({ role: m.role, text: m.text })),
+        lang,
+        customerPhone: customerProfile?.phone || undefined,
+        currentProductId: selectedProductForPage?.id || undefined,
+        includeAudio: assistantSpeakerRef.current,
+        voice: assistantFemaleVoice,
+        voiceStyle: resolvedAssistantTone,
+        cartSummary: {
+          items: cartItemsPayload,
+          subtotal: cartSubtotal,
+          itemCount: cart.reduce((s, c) => s + c.quantity, 0)
+        },
+        catalogSummary: lightweightCatalog,
+        storeConfig: {
+          storeName: settings.storeName,
+          hotline: settings.hotline,
+          deliveryFees: settings.deliveryFees,
+          freeShippingBar: settings.organicMarketing?.freeShippingBar,
+          promoPopup: settings.organicMarketing?.promoPopup,
+          promoCoupons: settings.promoCoupons
+        }
       });
 
-      const data = await res.json().catch(() => null);
-      if (res.ok && data?.replyText) {
+      const attemptAskFetch = async () => {
+        const controller = new AbortController();
+        const timeoutId = setTimeout(() => controller.abort(), 14500);
+        try {
+          const r = await fetch('/api/shop-assistant/ask', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: payloadJson,
+            signal: controller.signal
+          });
+          const bodyData = await r.json().catch(() => null);
+          return { ok: r.ok, status: r.status, data: bodyData };
+        } finally {
+          clearTimeout(timeoutId);
+        }
+      };
+
+      let result = await attemptAskFetch().catch(() => ({ ok: false, status: 0, data: null }));
+      if (!result.ok || !result.data?.replyText) {
+        await new Promise((r) => setTimeout(r, 250));
+        result = await attemptAskFetch().catch(() => ({ ok: false, status: 0, data: null }));
+      }
+
+      if (result.ok && result.data?.replyText) {
+        const data = result.data;
         const botMsg: ShopAssistantMessage = {
           id: `a-${Date.now()}`,
           role: 'assistant',
@@ -601,23 +922,36 @@ export const WhatsAppAgentModal: React.FC = () => {
           );
         }
       } else {
-        throw new Error(data?.error || 'Assistant unavailable');
+        throw new Error('use_local_reply');
       }
     } catch {
-      const errMsg: ShopAssistantMessage = {
-        id: `a-err-${Date.now()}`,
+      const localFallback = buildLocalClientAssistantReply(query);
+      const botMsg: ShopAssistantMessage = {
+        id: `a-${Date.now()}`,
         role: 'assistant',
-        text: t(
-          `দুঃখিত, এই মুহূর্তে উত্তর আনতে সমস্যা হয়েছে। আমাদের ডেলিভারি চার্জ ঢাকা ৳${settings.deliveryFees?.dhakaInside ?? 70} ও সারাদেশ ৳${settings.deliveryFees?.dhakaOutside ?? 130}। অনুগ্রহ করে আবার চেষ্টা করুন।`,
-          `Sorry, I had trouble fetching live details. Dhaka delivery is ৳${settings.deliveryFees?.dhakaInside ?? 70} and outside Dhaka is ৳${settings.deliveryFees?.dhakaOutside ?? 130}. Please try again.`
-        ),
-        time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+        text: localFallback.replyText,
+        spokenText: localFallback.spokenText,
+        time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+        products: localFallback.recommendedProducts,
+        matchedOrder: (localFallback as any).matchedOrder,
+        matchedCoupon: (localFallback as any).matchedCoupon,
+        quickFollowUps: localFallback.quickFollowUps
       };
       setAssistantMessages((prev) => {
-        const updated = [...prev, errMsg];
+        const updated = [...prev, botMsg];
         assistantMessagesRef.current = updated;
         return updated;
       });
+      if (localFallback.assistantAction) {
+        executeReturnedAssistantAction(localFallback.assistantAction);
+      }
+      if (assistantSpeakerRef.current) {
+        void speakAssistantVoice(
+          botMsg.spokenText || botMsg.text,
+          viaVoice || autoListenRef.current,
+          null
+        );
+      }
     } finally {
       isAssistantBusyRef.current = false;
       setIsAssistantThinking(false);
@@ -627,11 +961,7 @@ export const WhatsAppAgentModal: React.FC = () => {
   const startBrowserSpeechFallback = () => {
     const SpeechRec = (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
     if (!SpeechRec) {
-      addToast(
-        'info',
-        t('মাইক্রোফোন সাপোর্ট নেই', 'Voice Mic Unavailable'),
-        t('এই ব্রাউজারে সরাসরি ভয়েস রেকর্ড সাপোর্ট করে না, নিচের বক্সে লিখে জিজ্ঞাসা করুন।', 'Type your question below if your browser restricts microphone capture.')
-      );
+      showQuietMicHint(t('মাইক পাওয়া যায়নি, নিচের বক্সে লিখে জিজ্ঞাসা করুন', 'Mic unavailable — type your question below'));
       return;
     }
 
@@ -647,11 +977,7 @@ export const WhatsAppAgentModal: React.FC = () => {
         setIsAssistantListening(false);
         const errCode = String(ev?.error || '');
         if (errCode === 'not-allowed' || errCode === 'service-not-allowed') {
-          addToast(
-            'warning',
-            t('মাইক্রোফোন অনুমতি প্রয়োজন', 'Microphone Permission Needed'),
-            t('ব্রাউজারে মাইক্রোফোন Allow করুন অথবা নিচের বক্সে লিখে প্রশ্ন করুন।', 'Please allow microphone access in your browser or type your question below.')
-          );
+          showQuietMicHint(t('মাইক্রোফোন Allow করুন অথবা নিচে লিখে জিজ্ঞাসা করুন', 'Allow microphone access or type below'));
         }
       };
       recognition.onresult = (event: any) => {
@@ -680,17 +1006,24 @@ export const WhatsAppAgentModal: React.FC = () => {
         reader.onerror = () => reject(new Error('read_failed'));
         reader.readAsDataURL(audioBlob);
       });
-      const resp = await fetch('/api/shop-assistant/transcribe', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          audioBase64: base64Data,
-          mimeType,
-          lang: assistantVoiceLang === 'en-US' ? 'en' : 'bn'
-        })
-      });
-      const data = await resp.json().catch(() => null);
-      transcript = String(data?.transcript || '').trim();
+      const controller = new AbortController();
+      const timeoutId = setTimeout(() => controller.abort(), 11000);
+      try {
+        const resp = await fetch('/api/shop-assistant/transcribe', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            audioBase64: base64Data,
+            mimeType,
+            lang: assistantVoiceLang === 'en-US' ? 'en' : 'bn'
+          }),
+          signal: controller.signal
+        });
+        const data = await resp.json().catch(() => null);
+        transcript = String(data?.transcript || '').trim();
+      } finally {
+        clearTimeout(timeoutId);
+      }
     } catch {
       transcript = '';
     } finally {
@@ -701,11 +1034,7 @@ export const WhatsAppAgentModal: React.FC = () => {
     if (transcript && isWhatsAppOpenRef.current) {
       await askShopAssistant(transcript, true);
     } else if (isWhatsAppOpenRef.current) {
-      addToast(
-        'info',
-        t('কথা বোঝা যায়নি', 'Could Not Hear Clearly'),
-        t('মাইকের কাছে স্পষ্ট করে বলুন অথবা নিচের বক্সে লিখুন।', 'Please speak clearly closer to your mic or type below.')
-      );
+      showQuietMicHint(t('আবার বলুন বা নিচের বক্সে লিখুন', 'Tap mic to speak or type below'));
     }
   };
 
@@ -843,11 +1172,7 @@ export const WhatsAppAgentModal: React.FC = () => {
       setIsAssistantListening(false);
       const errName = String(err?.name || '');
       if (errName === 'NotAllowedError' || errName === 'PermissionDeniedError') {
-        addToast(
-          'warning',
-          t('মাইক্রোফোন অনুমতি প্রয়োজন', 'Microphone Permission Needed'),
-          t('ব্রাউজারে মাইক্রোফোন Allow করুন অথবা নিচের বক্সে লিখে প্রশ্ন করুন।', 'Please allow microphone access in your browser or type your question below.')
-        );
+        showQuietMicHint(t('মাইক্রোফোন Allow করুন অথবা নিচে লিখে জিজ্ঞাসা করুন', 'Allow microphone access or type below'));
       } else {
         startBrowserSpeechFallback();
       }
@@ -2020,8 +2345,10 @@ export const WhatsAppAgentModal: React.FC = () => {
                           · {formatCallTimer(assistantCallSeconds)}
                         </span>
                       </div>
-                      <p className="text-[10.5px] text-emerald-200/90 truncate">
-                        {isAssistantSpeaking
+                      <p className={`text-[10.5px] truncate ${assistantMicHint ? 'text-amber-200 font-semibold' : 'text-emerald-200/90'}`}>
+                        {assistantMicHint
+                          ? assistantMicHint
+                          : isAssistantSpeaking
                           ? t('কথা বলছেন · মানুষের মতো স্বাভাবিক কণ্ঠ', 'Speaking · Natural Human Voice')
                           : isAssistantListening
                           ? t('শুনছেন... আপনার প্রশ্ন বলুন', 'Listening to your question...')

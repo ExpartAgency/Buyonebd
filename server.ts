@@ -1106,8 +1106,23 @@ Be helpful, concise, and guide customers smoothly from browsing to 1-click check
       return res.json({ ...localResult, reply: sanitizeCustomerFacingReply(localResult.reply), mode: 'free_auto_fallback' });
     }
   } catch (err: any) {
-    console.error('Chat endpoint error:', err);
-    return res.status(500).json({ error: err.message || 'Chat generation failed' });
+    console.error('Chat endpoint safe recovery:', err?.message || err);
+    const bodyLang = req.body?.lang === 'en' ? 'en' : 'bn';
+    const savedSafe = loadStoreData() || {};
+    const localSafe = buildSmartLocalChatReply({
+      message: String(req.body?.message || ''),
+      lang: bodyLang,
+      storeName: savedSafe?.settings?.storeName || 'BuyOne BD',
+      hotline: savedSafe?.settings?.hotline || '+8801917942662',
+      products: getVisibleCatalogProducts(savedSafe),
+      orders: Array.isArray(savedSafe?.orders) ? savedSafe.orders : [],
+      assistantDraft: Boolean(req.body?.assistantDraft)
+    });
+    return res.json({
+      ...localSafe,
+      reply: sanitizeCustomerFacingReply(localSafe.reply),
+      mode: 'safe_recovery'
+    });
   }
 });
 
@@ -1233,7 +1248,7 @@ async function generateAssistantStructuredReply(params: {
   contents: any[];
 }): Promise<{ parsed: any; model: string } | null> {
   const candidateModels = ['gemini-4-hydrogen', 'gemini-3.5-flash-lite'];
-  const callStructured = async (modelName: string, timeoutMs = 14000) => {
+  const callStructured = async (modelName: string, timeoutMs = 9500) => {
     const response: any = await Promise.race([
       ttsAi.models.generateContent({
         model: modelName,
@@ -1319,9 +1334,9 @@ async function generateAssistantStructuredReply(params: {
       const isTransient503 = status === 503 || /503|UNAVAILABLE|high demand/i.test(msg);
       if (isTransient503) {
         // Immediate short backoff retry for transient 503 demand spike — never lock out the model
-        await new Promise((r) => setTimeout(r, 450));
+        await new Promise((r) => setTimeout(r, 350));
         try {
-          const { parsed: retryParsed } = await callStructured(modelName, 12000);
+          const { parsed: retryParsed } = await callStructured(modelName, 7500);
           if (retryParsed && retryParsed.replyText) {
             delete lastAssistantErrors[modelName];
             return { parsed: retryParsed, model: modelName };
@@ -1331,7 +1346,7 @@ async function generateAssistantStructuredReply(params: {
         }
       } else if (status === 429 || /429|RESOURCE_EXHAUSTED|quota/i.test(msg)) {
         const isDaily = /RequestsPerDay|PerDayPerProject/i.test(msg);
-        assistantModelCooldownUntil.set(modelName, Date.now() + (isDaily ? 15 * 60_000 : 45_000));
+        assistantModelCooldownUntil.set(modelName, Date.now() + (isDaily ? 60 * 60_000 : 45_000));
       }
     }
   }
@@ -1340,7 +1355,7 @@ async function generateAssistantStructuredReply(params: {
   const flashLiteCooldown = assistantModelCooldownUntil.get('gemini-3.5-flash-lite') || 0;
   if (Date.now() >= flashLiteCooldown) {
     try {
-      await new Promise((r) => setTimeout(r, 350));
+      await new Promise((r) => setTimeout(r, 250));
       const retryResp: any = await Promise.race([
         ttsAi.models.generateContent({
           model: 'gemini-3.5-flash-lite',
@@ -1350,7 +1365,7 @@ async function generateAssistantStructuredReply(params: {
             responseMimeType: 'application/json'
           }
         }),
-        new Promise<never>((_, reject) => setTimeout(() => reject(new Error('assistant_retry_timeout')), 12000))
+        new Promise<never>((_, reject) => setTimeout(() => reject(new Error('assistant_retry_timeout')), 7500))
       ]);
       const rawTxt = String(retryResp?.text || '').replace(/^```json\s*|```$/gi, '').trim();
       const objMatch = rawTxt.match(/\{[\s\S]*\}/);
@@ -1415,7 +1430,8 @@ app.post('/api/shop-assistant/transcribe', async (req, res) => {
 
     return res.json({ transcript: '', model: 'empty' });
   } catch (err: any) {
-    return res.status(500).json({ error: err?.message || 'Transcription failed' });
+    console.warn('[Transcribe] Safe recovery:', err?.message || err);
+    return res.json({ transcript: '', model: 'empty' });
   }
 });
 
@@ -1545,17 +1561,21 @@ app.post('/api/shop-assistant/ask', async (req, res) => {
         const itemsList = Array.isArray(foundOrd.items) ? foundOrd.items : [];
         const itemsSummary = itemsList
           .slice(0, 2)
-          .map((it: any) => `${it.title || it.product?.title || 'Item'} ×${it.quantity || 1}`)
+          .map((it: any) => `${it.productTitleBn || it.productTitle || it.title || it.product?.title || 'Item'} ×${it.quantity || 1}`)
           .join(', ');
         matchedOrderOut = {
           id: String(foundOrd.id),
           status: stKey,
           statusLabelBn: stLabel.bn,
           statusLabelEn: stLabel.en,
-          total: Number(foundOrd.total || 0),
+          total: Number(foundOrd.pricing?.total ?? foundOrd.total ?? 0),
           itemsSummary: itemsSummary || 'BuyOne BD Order',
           courierProvider: foundOrd.courier?.provider ? String(foundOrd.courier.provider) : undefined,
-          trackingCode: foundOrd.courier?.consignmentId ? String(foundOrd.courier.consignmentId) : undefined,
+          trackingCode: foundOrd.courier?.consignmentId
+            ? String(foundOrd.courier.consignmentId)
+            : foundOrd.courier?.trackingCode
+            ? String(foundOrd.courier.trackingCode)
+            : undefined,
           createdAt: foundOrd.createdAt
         };
       }
@@ -1820,7 +1840,7 @@ app.post('/api/shop-assistant/ask', async (req, res) => {
             style: typeof voiceStyle === 'string' ? voiceStyle : undefined,
             lang: targetLang
           }),
-          new Promise<null>((resolve) => setTimeout(() => resolve(null), 9500))
+          new Promise<null>((resolve) => setTimeout(() => resolve(null), 5500))
         ]);
         return ttsRes?.audioUrl || null;
       } catch {
@@ -2005,8 +2025,35 @@ JSON Output Rules:
     const fbAudio = await maybeSynthesizeInlineAudio(fallbackPayload.spokenText || fallbackPayload.replyText, fbLang);
     return res.json({ ...fallbackPayload, audioUrl: fbAudio, mode: 'smart_catalog_fallback' });
   } catch (err: any) {
-    console.error('Shop assistant endpoint error:', err);
-    return res.status(500).json({ error: err?.message || 'Shop assistant error' });
+    console.warn('Shop assistant safe recovery triggered:', err?.message || err);
+    const savedSafe = loadStoreData() || {};
+    const feesSafe = savedSafe?.settings?.deliveryFees || { dhakaInside: 70, dhakaSub: 100, dhakaOutside: 130 };
+    const safeProds = getVisibleCatalogProducts(savedSafe).slice(0, 3).map((p: any) => ({
+      id: String(p.id),
+      title: String(p.title || ''),
+      titleBn: String(p.titleBn || p.title || ''),
+      price: Number(p.price) || 0,
+      originalPrice: Number(p.originalPrice) || undefined,
+      stock: Number(p.stock ?? 0),
+      image: Array.isArray(p.images) ? p.images[0] : p.image || '',
+      category: String(p.category || ''),
+      categoryBn: String(p.categoryBn || p.category || ''),
+      freeShipping: Boolean(p.freeShipping)
+    }));
+    const askEnSafe = req.body?.lang === 'en' && !/[\u0980-\u09FF]/.test(String(req.body?.message || ''));
+    return res.status(200).json({
+      replyText: askEnSafe
+        ? `At buyonebd.com, Dhaka delivery is ৳${feesSafe.dhakaInside ?? 70}, Sub-Dhaka ৳${feesSafe.dhakaSub ?? 100}, and nationwide delivery is ৳${feesSafe.dhakaOutside ?? 130} with Cash on Delivery and a 7-day easy replacement guarantee. Browse our top items below!`
+        : `buyonebd.com-এ ঢাকা সিটির ভেতরে ডেলিভারি ৳${feesSafe.dhakaInside ?? 70}, সাব-ঢাকা ৳${feesSafe.dhakaSub ?? 100} ও সারাদেশে ৳${feesSafe.dhakaOutside ?? 130}। হাতে পেয়ে চেক করে ক্যাশ অন ডেলিভারিতে পেমেন্ট ও ৭ দিনের রিপ্লেসমেন্ট সুবিধা রয়েছে!`,
+      spokenText: askEnSafe
+        ? `At buyonebd.com, delivery starts from ${feesSafe.dhakaInside ?? 70} taka with Cash on Delivery and 7-day replacement guarantee.`
+        : `বাইওয়ান বিডি ডট কমে ঢাকায় ডেলিভারি ${feesSafe.dhakaInside ?? 70} টাকা এবং সারাদেশে ${feesSafe.dhakaOutside ?? 130} টাকা। হাতে পেয়ে চেক করে পেমেন্ট করতে পারবেন।`,
+      recommendedProducts: safeProds,
+      quickFollowUps: askEnSafe
+        ? ['Show top products', 'Delivery charges?', 'Any discount code?']
+        : ['সব প্রোডাক্ট দেখাও', 'ডিসকাউন্ট কুপন আছে?'],
+      mode: 'safe_recovery'
+    });
   }
 });
 
