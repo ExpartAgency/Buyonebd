@@ -291,38 +291,107 @@ export const AIVoiceCallModal: React.FC = () => {
     }
   };
 
-  const handleToggleVoiceMic = () => {
-    unlockVoiceAudio();
-    const SpeechRec = (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
-    if (!SpeechRec || !activeBrowserCall) return;
+  const callMediaRecorderRef = useRef<MediaRecorder | null>(null);
+  const callMediaStreamRef = useRef<MediaStream | null>(null);
+  const callRecordedChunksRef = useRef<Blob[]>([]);
 
-    if (isListeningMic && recognitionRef.current) {
-      recognitionRef.current.stop();
+  const handleToggleVoiceMic = async () => {
+    unlockVoiceAudio();
+    if (!activeBrowserCall) return;
+
+    if (isListeningMic) {
+      try {
+        recognitionRef.current?.stop();
+      } catch {}
+      try {
+        if (callMediaRecorderRef.current && callMediaRecorderRef.current.state !== 'inactive') {
+          callMediaRecorderRef.current.stop();
+        }
+      } catch {}
       setIsListeningMic(false);
       return;
     }
 
-    try {
-      const recognition = new SpeechRec();
-      recognition.lang = lang === 'bn' ? 'bn-BD' : 'en-US';
-      recognition.interimResults = false;
-      recognition.maxAlternatives = 1;
+    const SpeechRec = (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
+    if (SpeechRec) {
+      try {
+        const recognition = new SpeechRec();
+        recognition.lang = lang === 'bn' ? 'bn-BD' : 'en-US';
+        recognition.interimResults = false;
+        recognition.maxAlternatives = 1;
 
-      recognition.onstart = () => setIsListeningMic(true);
-      recognition.onend = () => setIsListeningMic(false);
-      recognition.onerror = () => setIsListeningMic(false);
-      recognition.onresult = (event: any) => {
-        const spoken = event.results?.[0]?.[0]?.transcript;
-        if (spoken && activeBrowserCall) {
-          appendBrowserCallMessage(activeBrowserCall.id, 'customer', spoken, spoken);
-          askAndSpeakAiBrowserReply(spoken);
-        }
-      };
+        recognition.onstart = () => setIsListeningMic(true);
+        recognition.onend = () => setIsListeningMic(false);
+        recognition.onerror = () => setIsListeningMic(false);
+        recognition.onresult = (event: any) => {
+          const spoken = event.results?.[0]?.[0]?.transcript;
+          if (spoken && activeBrowserCall) {
+            appendBrowserCallMessage(activeBrowserCall.id, 'customer', spoken, spoken);
+            askAndSpeakAiBrowserReply(spoken);
+          }
+        };
 
-      recognitionRef.current = recognition;
-      recognition.start();
-    } catch {
-      setIsListeningMic(false);
+        recognitionRef.current = recognition;
+        recognition.start();
+        return;
+      } catch {
+        setIsListeningMic(false);
+      }
+    }
+
+    if (typeof navigator !== 'undefined' && navigator.mediaDevices?.getUserMedia && typeof MediaRecorder !== 'undefined') {
+      try {
+        callRecordedChunksRef.current = [];
+        const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+        callMediaStreamRef.current = stream;
+        const recorder = new MediaRecorder(stream);
+        const mimeType = recorder.mimeType || 'audio/webm';
+        callMediaRecorderRef.current = recorder;
+
+        recorder.ondataavailable = (ev) => {
+          if (ev.data && ev.data.size > 0) callRecordedChunksRef.current.push(ev.data);
+        };
+        recorder.onstop = async () => {
+          try {
+            callMediaStreamRef.current?.getTracks().forEach((tr) => tr.stop());
+          } catch {}
+          callMediaStreamRef.current = null;
+          callMediaRecorderRef.current = null;
+          setIsListeningMic(false);
+          const chunks = callRecordedChunksRef.current.slice();
+          callRecordedChunksRef.current = [];
+          if (chunks.length === 0) return;
+          const blob = new Blob(chunks, { type: mimeType });
+          const b64: string = await new Promise((resolve) => {
+            const r = new FileReader();
+            r.onloadend = () => resolve(String(r.result || ''));
+            r.onerror = () => resolve('');
+            r.readAsDataURL(blob);
+          });
+          if (!b64) return;
+          const trResp = await fetch('/api/shop-assistant/transcribe', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ audioBase64: b64, mimeType: mimeType.split(';')[0], lang: lang === 'en' ? 'en' : 'bn' })
+          }).then((r) => r.json()).catch(() => null);
+          const spoken = String(trResp?.transcript || '').trim();
+          if (spoken && activeBrowserCall) {
+            appendBrowserCallMessage(activeBrowserCall.id, 'customer', spoken, spoken);
+            askAndSpeakAiBrowserReply(spoken);
+          }
+        };
+        recorder.start(250);
+        setIsListeningMic(true);
+        setTimeout(() => {
+          try {
+            if (callMediaRecorderRef.current && callMediaRecorderRef.current.state === 'recording') {
+              callMediaRecorderRef.current.stop();
+            }
+          } catch {}
+        }, 7000);
+      } catch {
+        setIsListeningMic(false);
+      }
     }
   };
 

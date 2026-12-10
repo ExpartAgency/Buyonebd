@@ -396,6 +396,7 @@ async function playAudioDataUri(
         activeStopCleanup = stopAndResolve;
         audioEl.pause();
         audioEl.muted = false;
+        audioEl.volume = 1.0;
         audioEl.src = dataUri;
         audioEl.defaultPlaybackRate = safeSpeed;
         audioEl.playbackRate = safeSpeed;
@@ -468,6 +469,7 @@ export async function speakClearText(
     preferStudioTts?: boolean;
     fastStartMs?: number;
     bypassCooldown?: boolean;
+    preloadedAudioUrl?: string | null;
     onStart?: () => void;
     onEnd?: () => void;
   }
@@ -484,6 +486,19 @@ export async function speakClearText(
     options?.lang === 'bn' || (options?.lang !== 'en' && /[\u0980-\u09FF]/.test(clean));
   const targetSpeed = Math.min(1.2, Math.max(0.82, options?.speed || 0.96));
   const preferMale = isMalePersonaVoice(options?.voice);
+
+  if (options?.preloadedAudioUrl) {
+    const cacheKey = getTtsCacheKey(clean, options?.voice || 'Kore', isBangla ? 'bn' : 'en', options?.style);
+    setBoundedClientCache(cacheKey, options.preloadedAudioUrl);
+    const playedInline = await playAudioDataUri(
+      options.preloadedAudioUrl,
+      targetSpeed,
+      token,
+      options?.onStart,
+      options?.onEnd
+    );
+    if (playedInline) return 'studio';
+  }
 
   if (options?.preferStudioTts !== false) {
     const timeoutMs = Math.max(8000, options?.fastStartMs ?? 20000);

@@ -550,16 +550,22 @@ function cleanBanglaForTTS(rawText: string): string {
   text = text.replace(/([\d,]+)\s*BDT\b/gi, (_m, amt) => `${String(amt).replace(/,/g, '')} টাকা`);
   text = text.replace(/\bBDT\b/gi, 'টাকা');
 
-  // Transliterate brand & common e-commerce terms to natural Dhaka Bengali phonetics
+  // Transliterate brand & common e-commerce terms to crisp Dhaka Bengali phonetics
   text = text.replace(/buyonebd\.com/gi, 'বাইওয়ান বিডি ডট কম');
   text = text.replace(/BuyOne\s*BD/gi, 'বাইওয়ান বিডি');
   text = text.replace(/BuyOne/gi, 'বাইওয়ান');
+  text = text.replace(/2-in-1|2 in 1/gi, 'টু ইন ওয়ান');
+  text = text.replace(/3-in-1|3 in 1/gi, 'থ্রি ইন ওয়ান');
   text = text.replace(/Cash on Delivery/gi, 'ক্যাশ অন ডেলিভারি');
   text = text.replace(/\bCOD\b/gi, 'ক্যাশ অন ডেলিভারি');
+  text = text.replace(/\bFree\s*Shipping\b/gi, 'ফ্রি ডেলিভারি');
   text = text.replace(/\bSteadfast\b/gi, 'স্টিডফাস্ট');
+  text = text.replace(/\bPathao\b/gi, 'পাঠাও');
   text = text.replace(/\bbKash\b/gi, 'বিকাশ');
   text = text.replace(/\bNagad\b/gi, 'নগদ');
   text = text.replace(/\bRocket\b/gi, 'রকেট');
+  text = text.replace(/(\d+)\s*%/g, '$1 শতাংশ');
+  text = text.replace(/\s*&\s*/g, ' এবং ');
 
   // Conversational keypad phrasing
   text = text.replace(/১\s*বাটন/g, 'এক বাটন');
@@ -625,12 +631,12 @@ async function synthesizeHumanVoiceAudio(params: {
 
   const humanStylePrompt =
     params.style && params.style.trim().length > 10
-      ? `${params.style.trim()}. Talk like a real warm-hearted human on a live phone call in Dhaka — soft natural breath between phrases, genuine smile, varied conversational pitch, unhurried phrasing. Strictly zero robotic cadence or announcer stiffness.`
+      ? `${params.style.trim()}. Crystal-clear close-mic studio speech with crisp pronunciation, warm smiling Dhaka tone, smooth breathing pauses, steady unhurried cadence, and zero mumbling or robotic stiffness.`
       : isBangla
-      ? 'A friendly, intelligent 24-year-old Bangladeshi girl in Dhaka speaking on a phone call with a customer. Speak natural, relaxed everyday Dhaka Bengali with a warm gentle smile, soft natural breathing pauses, and expressive everyday pitch variation—never robotic, monotone, or stiff.'
-      : 'A warm, friendly, bright 24-year-old Bangladeshi customer specialist on a live phone call speaking fluent conversational English with gentle breathing pauses and natural human warmth—never robotic.';
+      ? 'Crystal-clear studio close-mic voice of an articulate, warm-hearted 24-year-old Bangladeshi woman in Dhaka speaking fluent everyday Bengali with clear syllable enunciation, genuine smile, gentle natural breathing pauses, and zero distortion or robotic tone.'
+      : 'Crystal-clear studio close-mic voice of a warm, articulate 24-year-old Bangladeshi customer specialist speaking crisp conversational English with gentle breathing pauses and clear diction.';
 
-  const cacheKey = `v4_${safeVoice}_${isBangla ? 'bn' : 'en'}_${cleanedText}_${humanStylePrompt.slice(0, 48)}`;
+  const cacheKey = `v5_${safeVoice}_${isBangla ? 'bn' : 'en'}_${cleanedText}_${humanStylePrompt.slice(0, 48)}`;
   if (audioCache.has(cacheKey)) {
     return { audioUrl: audioCache.get(cacheKey)!, model: 'cache', cached: true };
   }
@@ -1056,22 +1062,36 @@ Be helpful, concise, and guide customers smoothly from browsing to 1-click check
         assistantDraft
       });
 
-      const response = await Promise.race([
-        ai.models.generateContent({
-          model: 'gemini-4-hydrogen',
-          contents,
-          config: {
-            systemInstruction
+      let liveReplyText = '';
+      let usedModel = '';
+      for (const chatModel of ['gemini-4-hydrogen', 'gemini-3.5-flash-lite']) {
+        try {
+          const response = await Promise.race([
+            ttsAi.models.generateContent({
+              model: chatModel,
+              contents,
+              config: {
+                systemInstruction
+              }
+            }),
+            new Promise<never>((_, reject) => setTimeout(() => reject(new Error('chat_timeout')), 8000))
+          ]);
+          const txt = String((response as any)?.text || '').trim();
+          if (txt) {
+            liveReplyText = txt;
+            usedModel = chatModel;
+            break;
           }
-        }),
-        new Promise<never>((_, reject) => setTimeout(() => reject(new Error('chat_timeout')), 3500))
-      ]);
+        } catch {
+          // try failover model
+        }
+      }
 
       return res.json({
-        reply: sanitizeCustomerFacingReply((response as any)?.text || localHints.reply),
+        reply: sanitizeCustomerFacingReply(liveReplyText || localHints.reply),
         quickActions: localHints.quickActions,
         attachedProducts: (localHints as any).attachedProducts || [],
-        mode: 'gemini_live'
+        mode: liveReplyText ? `gemini_live:${usedModel}` : 'free_auto_fallback'
       });
     } catch {
       const localResult = buildSmartLocalChatReply({
@@ -1191,7 +1211,215 @@ function matchCatalogProductsForAssistant(query: string, catalog: any[]): any[] 
   return [];
 }
 
-// Live Shop Assistant AI Endpoint (Female Bangladeshi Smart Girl Persona + Full Catalog + Order Tracking + Coupons + Context Product)
+const assistantModelCooldownUntil = new Map<string, number>();
+let lastAssistantErrors: Record<string, string> = {};
+
+app.get('/api/shop-assistant/health', (_req, res) => {
+  const now = Date.now();
+  const cooldowns: Record<string, number> = {};
+  for (const [k, v] of assistantModelCooldownUntil.entries()) {
+    if (v > now) cooldowns[k] = Math.ceil((v - now) / 1000);
+  }
+  res.json({
+    ok: true,
+    hasKey: Boolean(process.env.GEMINI_API_KEY),
+    cooldowns,
+    lastAssistantErrors
+  });
+});
+
+async function generateAssistantStructuredReply(params: {
+  systemInstruction: string;
+  contents: any[];
+}): Promise<{ parsed: any; model: string } | null> {
+  const candidateModels = ['gemini-4-hydrogen', 'gemini-3.5-flash-lite'];
+  const callStructured = async (modelName: string, timeoutMs = 14000) => {
+    const response: any = await Promise.race([
+      ttsAi.models.generateContent({
+        model: modelName,
+        contents: params.contents,
+        config: {
+          systemInstruction: params.systemInstruction,
+          responseMimeType: 'application/json',
+          responseSchema: {
+            type: Type.OBJECT,
+            properties: {
+              replyText: { type: Type.STRING },
+              spokenText: { type: Type.STRING },
+              matchedProductIds: {
+                type: Type.ARRAY,
+                items: { type: Type.STRING }
+              },
+              quickFollowUps: {
+                type: Type.ARRAY,
+                items: { type: Type.STRING }
+              },
+              assistantAction: {
+                type: Type.OBJECT,
+                properties: {
+                  type: {
+                    type: Type.STRING,
+                    enum: [
+                      'none',
+                      'add_to_cart',
+                      'open_checkout',
+                      'open_cart',
+                      'open_product',
+                      'open_tracking',
+                      'open_all_products',
+                      'open_reseller',
+                      'open_spin',
+                      'copy_coupon'
+                    ]
+                  },
+                  productId: { type: Type.STRING },
+                  quantity: { type: Type.NUMBER },
+                  orderId: { type: Type.STRING },
+                  couponCode: { type: Type.STRING }
+                }
+              }
+            },
+            required: ['replyText', 'spokenText', 'matchedProductIds']
+          }
+        }
+      }),
+      new Promise<never>((_, reject) => setTimeout(() => reject(new Error(`assistant_timeout_${modelName}`)), timeoutMs))
+    ]);
+    const rawJsonText = String(response?.text || '').replace(/^```json\s*|```$/gi, '').trim();
+    let parsed: any = null;
+    if (rawJsonText) {
+      try {
+        parsed = JSON.parse(rawJsonText);
+      } catch {
+        const objMatch = rawJsonText.match(/\{[\s\S]*\}/);
+        if (objMatch) {
+          try {
+            parsed = JSON.parse(objMatch[0]);
+          } catch {}
+        }
+      }
+    }
+    return { parsed, rawJsonText };
+  };
+
+  for (const modelName of candidateModels) {
+    const cooldownUntil = assistantModelCooldownUntil.get(modelName) || 0;
+    if (Date.now() < cooldownUntil) continue;
+    try {
+      const { parsed, rawJsonText } = await callStructured(modelName);
+      if (parsed && parsed.replyText) {
+        delete lastAssistantErrors[modelName];
+        return { parsed, model: modelName };
+      }
+      lastAssistantErrors[modelName] = `unparseable:${rawJsonText.slice(0, 140)}`;
+    } catch (err: any) {
+      const status = Number(err?.status || err?.code || 0);
+      const msg = String(err?.message || err || '');
+      lastAssistantErrors[modelName] = `${status}:${msg.slice(0, 220)}`;
+      const isTransient503 = status === 503 || /503|UNAVAILABLE|high demand/i.test(msg);
+      if (isTransient503) {
+        // Immediate short backoff retry for transient 503 demand spike — never lock out the model
+        await new Promise((r) => setTimeout(r, 450));
+        try {
+          const { parsed: retryParsed } = await callStructured(modelName, 12000);
+          if (retryParsed && retryParsed.replyText) {
+            delete lastAssistantErrors[modelName];
+            return { parsed: retryParsed, model: modelName };
+          }
+        } catch (retry503Err: any) {
+          lastAssistantErrors[`${modelName}:503retry`] = String(retry503Err?.message || '').slice(0, 180);
+        }
+      } else if (status === 429 || /429|RESOURCE_EXHAUSTED|quota/i.test(msg)) {
+        const isDaily = /RequestsPerDay|PerDayPerProject/i.test(msg);
+        assistantModelCooldownUntil.set(modelName, Date.now() + (isDaily ? 15 * 60_000 : 45_000));
+      }
+    }
+  }
+
+  // Secondary safety retry using gemini-3.5-flash-lite schema-free JSON (runs unless 429 cooldown active)
+  const flashLiteCooldown = assistantModelCooldownUntil.get('gemini-3.5-flash-lite') || 0;
+  if (Date.now() >= flashLiteCooldown) {
+    try {
+      await new Promise((r) => setTimeout(r, 350));
+      const retryResp: any = await Promise.race([
+        ttsAi.models.generateContent({
+          model: 'gemini-3.5-flash-lite',
+          contents: params.contents,
+          config: {
+            systemInstruction: `${params.systemInstruction}\nReturn valid JSON object with keys: replyText, spokenText, matchedProductIds (array of strings), quickFollowUps (array of strings), assistantAction ({type, productId, quantity, orderId, couponCode}).`,
+            responseMimeType: 'application/json'
+          }
+        }),
+        new Promise<never>((_, reject) => setTimeout(() => reject(new Error('assistant_retry_timeout')), 12000))
+      ]);
+      const rawTxt = String(retryResp?.text || '').replace(/^```json\s*|```$/gi, '').trim();
+      const objMatch = rawTxt.match(/\{[\s\S]*\}/);
+      const parsed = rawTxt ? JSON.parse(objMatch ? objMatch[0] : rawTxt) : null;
+      if (parsed && parsed.replyText) {
+        delete lastAssistantErrors['gemini-3.5-flash-lite'];
+        return { parsed, model: 'gemini-3.5-flash-lite' };
+      }
+    } catch (retryErr: any) {
+      lastAssistantErrors['gemini-3.5-flash-lite:retry'] = String(retryErr?.message || retryErr || '').slice(0, 220);
+    }
+  }
+  return null;
+}
+
+// Gemini 3.5 Audio Transcription endpoint for universal Safari/Mobile/iFrame voice questions
+app.post('/api/shop-assistant/transcribe', async (req, res) => {
+  try {
+    const { audioBase64, mimeType = 'audio/webm', lang = 'bn' } = req.body || {};
+    const cleanB64 = String(audioBase64 || '').replace(/^data:audio\/[^;]+;base64,/i, '').trim();
+    if (!cleanB64 || cleanB64.length < 120) {
+      return res.status(400).json({ error: 'Audio data required' });
+    }
+    if (cleanB64.length > 7_000_000) {
+      return res.status(413).json({ error: 'Audio clip too large' });
+    }
+    if (!process.env.GEMINI_API_KEY) {
+      return res.status(503).json({ error: 'GEMINI_API_KEY not configured' });
+    }
+
+    const promptText =
+      lang === 'en'
+        ? 'Transcribe ONLY the real spoken human words in this audio for buyonebd.com support (English or Bengali). If the audio contains only silence, static, or no clear human voice, output strictly NO_SPEECH and nothing else. Never guess or invent sentences.'
+        : 'এই অডিওতে মানুষ স্পষ্টভাবে যা বলেছেন শুধুমাত্র সেটিই লিখুন (বাংলা বা ইংরেজি)। অডিওতে কোনো মানুষের কথা না থাকলে বা শুধু নীরবতা/নয়েজ থাকলে শুধুমাত্র NO_SPEECH লিখুন, অনুমান করে বা বানিয়ে কোনো বাক্য লিখবেন না।';
+
+    for (const modelName of ['gemini-3.5-transcribe', 'gemini-3.5-flash-lite']) {
+      try {
+        const resp: any = await Promise.race([
+          ttsAi.models.generateContent({
+            model: modelName,
+            contents: {
+              parts: [
+                { inlineData: { mimeType: String(mimeType || 'audio/webm'), data: cleanB64 } },
+                { text: promptText }
+              ]
+            }
+          }),
+          new Promise<never>((_, reject) => setTimeout(() => reject(new Error('transcribe_timeout')), 10000))
+        ]);
+        const transcript = String(resp?.text || '').replace(/^["'\s]+|["'\s]+$/g, '').trim();
+        if (
+          !transcript ||
+          /^(?:00:00|NO_SPEECH|__SILENCE__|silence|\[silence\]|\(silence\)|none|n\/a|\.+)$/i.test(transcript)
+        ) {
+          return res.json({ transcript: '', model: modelName });
+        }
+        return res.json({ transcript, model: modelName });
+      } catch (err: any) {
+        console.warn(`[Transcribe] ${modelName}:`, err?.message || err);
+      }
+    }
+
+    return res.json({ transcript: '', model: 'empty' });
+  } catch (err: any) {
+    return res.status(500).json({ error: err?.message || 'Transcription failed' });
+  }
+});
+
+// Live Shop Assistant AI Endpoint (Connected Gemini + Full buyonebd.com Training + Inline Crystal-Clear Voice)
 app.post('/api/shop-assistant/ask', async (req, res) => {
   try {
     const {
@@ -1200,8 +1428,12 @@ app.post('/api/shop-assistant/ask', async (req, res) => {
       lang = 'bn',
       catalogSummary,
       storeConfig,
+      cartSummary,
       customerPhone,
-      currentProductId
+      currentProductId,
+      includeAudio = false,
+      voice = 'Kore',
+      voiceStyle
     } = req.body || {};
 
     const cleanQuery = String(message || '').trim();
@@ -1411,6 +1643,95 @@ app.post('/api/shop-assistant/ask', async (req, res) => {
         };
       }
 
+      if (/স্পিন|spin|চাকা|wheel|পুরস্কার/i.test(q)) {
+        return {
+          replyText: askEn
+            ? `Sure! Opening the Spin-to-Win Wheel on buyonebd.com right now — spin to win instant discounts and bonus rewards!`
+            : `অবশ্যই! আমি এখনই buyonebd.com-এর স্পিন হুইল ওপেন করে দিচ্ছি — ঘুরে দেখে তাৎক্ষণিক ডিসকাউন্ট ও বোনাস জিতে নিন!`,
+          spokenText: askEn
+            ? `Opening the Spin to Win reward wheel on buyonebd.com right now. Good luck!`
+            : `অবশ্যই! আপনার জন্য বাইওয়ান বিডি ডট কম এর স্পিন হুইল ওপেন করে দিচ্ছি, ডিসকাউন্ট জিতে নিন!`,
+          recommendedProducts: [],
+          assistantAction: { type: 'open_spin' },
+          quickFollowUps: askEn
+            ? ['Show top products', 'Delivery charges?', 'Open my cart']
+            : ['সেরা প্রোডাক্ট দেখাও', 'ডেলিভারি চার্জ কত?']
+        };
+      }
+
+      if (/রিসেলার|reseller|wholesale|হোলসেল|পাইকারি|ব্যবসা/i.test(q)) {
+        return {
+          replyText: askEn
+            ? `Opening our Reseller & Wholesale B2B portal! You can sell buyonebd.com products at your own profit margin and withdraw commissions via bKash or Nagad.`
+            : `আমাদের রিসেলার ও হোলসেল পোর্টাল ওপেন করে দিচ্ছি! আপনি buyonebd.com-এর পণ্য নিজের লাভে বিক্রি করে বিকাশ বা নগদে সরাসরি আয় করতে পারবেন।`,
+          spokenText: askEn
+            ? `I am opening the buyonebd.com Reseller and Wholesale portal for you right now.`
+            : `অবশ্যই! আমি এখনই বাইওয়ান বিডি ডট কম এর রিসেলার ও হোলসেল পোর্টাল ওপেন করে দিচ্ছি।`,
+          recommendedProducts: [],
+          assistantAction: { type: 'open_reseller' },
+          quickFollowUps: askEn
+            ? ['Show top products', 'Delivery charges?']
+            : ['সেরা প্রোডাক্ট দেখাও', 'ডেলিভারি চার্জ কত?']
+        };
+      }
+
+      if (/(কার্ট\s*দেখা|কার্টে\s*কি|কার্টে\s*কত|open\s*cart|view\s*cart|my\s*cart)/i.test(q)) {
+        const cartSubtotalVal = Number(cartSummary?.subtotal || 0);
+        const cartCountVal = Number(cartSummary?.itemCount || 0);
+        return {
+          replyText: askEn
+            ? cartCountVal > 0
+              ? `Your cart currently has ${cartCountVal} item(s) totaling ৳${cartSubtotalVal}. Opening your cart right now so you can checkout!`
+              : `Your shopping cart is currently empty. Tell me what product you'd like to add!`
+            : cartCountVal > 0
+            ? `আপনার কার্টে বর্তমানে ${cartCountVal}টি পণ্য রয়েছে, মোট বিল ৳${cartSubtotalVal}। আমি এখনই কার্ট ওপেন করে দিচ্ছি!`
+            : `আপনার কার্ট এখন খালি রয়েছে। কোন পণ্যটি দেখতে বা কার্টে যোগ করতে চান আমাকে বলুন!`,
+          spokenText: askEn
+            ? cartCountVal > 0
+              ? `You have ${cartCountVal} items in your cart totaling ${cartSubtotalVal} taka. Opening your cart right now.`
+              : `Your shopping cart is currently empty. Tell me which product you are looking for.`
+            : cartCountVal > 0
+            ? `আপনার কার্টে ${cartCountVal} টি পণ্য আছে যার মোট মূল্য ${cartSubtotalVal} টাকা। আমি কার্টটি খুলে দিচ্ছি।`
+            : `আপনার কার্টটি এখন খালি আছে, আপনি কোন পণ্যটি দেখতে চান আমাকে বলুন।`,
+          recommendedProducts: [],
+          assistantAction: cartCountVal > 0 ? { type: 'open_cart' } : undefined,
+          quickFollowUps: askEn
+            ? ['Show top products', 'Any discount code?']
+            : ['আজকের সেরা প্রোডাক্ট দেখাও', 'ডিসকাউন্ট কোড আছে?']
+        };
+      }
+
+      const asksWarrantyReturn = /return|replace|warranty|guarantee|exchange|রিটার্ন|রিপ্লেস|ওয়ারেন্টি|গ্যারান্টি|নষ্ট|ফেরত/i.test(q);
+      if (asksWarrantyReturn && deterministicProducts.length === 0) {
+        return {
+          replyText: askEn
+            ? `At buyonebd.com, every order comes with a hassle-free 7-day easy replacement & return guarantee if any item arrives defective, damaged, or wrong. Plus, you can open & check your parcel in front of the delivery rider before paying!`
+            : `buyonebd.com-এ প্রতিটি পণ্যে রয়েছে ৭ দিনের সহজ রিপ্লেসমেন্ট ও রিটার্ন গ্যারান্টি। কোনো পণ্য নষ্ট বা ভুল পেলে খুব সহজেই পরিবর্তন বা রিটার্ন করতে পারবেন। পাশাপাশি ডেলিভারি ম্যানের সামনে পার্সেল খুলে চেক করে পেমেন্ট করার সুবিধাও রয়েছে!`,
+          spokenText: askEn
+            ? `At buyonebd.com, we offer a 7-day easy replacement and return guarantee if any item arrives defective or mismatched, and you can inspect your parcel before paying.`
+            : `বাইওয়ান বিডি ডট কমে প্রতিটি পণ্যে থাকছে সাত দিনের সহজ রিপ্লেসমেন্ট ও রিটার্ন গ্যারান্টি। ডেলিভারি ম্যানের সামনে পণ্য চেক করে তারপর টাকা পরিশোধ করতে পারবেন।`,
+          recommendedProducts: [],
+          quickFollowUps: askEn
+            ? ['Show top products', 'Delivery charges?', 'Any discount code?']
+            : ['সেরা প্রোডাক্ট দেখাও', 'ডেলিভারি চার্জ কত?', 'ডিসকাউন্ট কোড আছে?']
+        };
+      }
+
+      if (/(bkash|nagad|rocket|বিকাশ|নগদ|রকেট|payment|পেমেন্ট|cash\s*on|ক্যাশ\s*অন)/i.test(q) && deterministicProducts.length === 0) {
+        return {
+          replyText: askEn
+            ? `At buyonebd.com, you can pay 100% Cash on Delivery across all 64 districts after checking your parcel, OR pay digitally via bKash, Nagad, and Rocket!`
+            : `buyonebd.com-এ সারা বাংলাদেশে ১০০% ক্যাশ অন ডেলিভারিতে পণ্য হাতে পেয়ে চেক করে পেমেন্ট করতে পারবেন, পাশাপাশি বিকাশ, নগদ ও রকেটেও পেমেন্ট করা যায়!`,
+          spokenText: askEn
+            ? `You can pay Cash on Delivery nationwide after checking your parcel, or use bKash, Nagad, and Rocket.`
+            : `আপনি সারা বাংলাদেশে ক্যাশ অন ডেলিভারিতে পণ্য চেক করে পেমেন্ট করতে পারবেন, অথবা বিকাশ, নগদ ও রকেটেও পেমেন্ট করতে পারবেন।`,
+          recommendedProducts: [],
+          quickFollowUps: askEn
+            ? ['Show top products', 'Delivery charges?']
+            : ['সেরা প্রোডাক্ট দেখাও', 'ডেলিভারি চার্জ কত?']
+        };
+      }
+
       if (deterministicProducts.length > 0) {
         const listBn = deterministicProducts
           .map((p: any, i: number) => `${i + 1}. ${p.titleBn || p.title} — ৳${p.price}${p.stock > 0 ? ' (স্টকে আছে)' : ' (স্টক শেষ)'}`)
@@ -1419,15 +1740,25 @@ app.post('/api/shop-assistant/ask', async (req, res) => {
           .map((p: any, i: number) => `${i + 1}. ${p.title} — ৳${p.price}${p.stock > 0 ? ' (In Stock)' : ' (Out of Stock)'}`)
           .join('\n');
         const topProd = deterministicProducts[0];
+        const wantsAddToCart = /কার্টে\s*যোগ|কার্টে\s*রাখ|add\s*to\s*cart/i.test(q);
+        const wantsCheckout = /এখনই\s*অর্ডার|অর্ডার\s*করতে|অর্ডার\s*দাও|buy\s*now|order\s*now/i.test(q);
+        const fallbackAction = wantsAddToCart
+          ? { type: 'add_to_cart', productId: String(topProd.id), quantity: 1 }
+          : wantsCheckout
+          ? { type: 'open_checkout', productId: String(topProd.id) }
+          : undefined;
+        const warrantyPrefixEn = asksWarrantyReturn ? `Every buyonebd.com product has a 7-day replacement & return guarantee! ` : '';
+        const warrantyPrefixBn = asksWarrantyReturn ? `buyonebd.com-এ প্রতিটি পণ্যে ৭ দিনের সহজ রিপ্লেসমেন্ট গ্যারান্টি রয়েছে। ` : '';
         return {
           replyText: askEn
-            ? `Sure! Here are the matching products from buyonebd.com:\n${listEn}\nDelivery is ৳${dhakaInside} inside Dhaka and ৳${dhakaOutside} nationwide.${promoLineEn}`
-            : `অবশ্যই! buyonebd.com থেকে আপনার পছন্দের পণ্যগুলো নিচে দেখানো হলো:\n${listBn}\nসারা দেশে ক্যাশ অন ডেলিভারি সুবিধা রয়েছে (ঢাকা ৳${dhakaInside}, বাইরে ৳${dhakaOutside})।${promoLineBn}`,
+            ? `${warrantyPrefixEn}Here are great matching products from buyonebd.com:\n${listEn}\nDelivery is ৳${dhakaInside} inside Dhaka and ৳${dhakaOutside} nationwide.${promoLineEn}`
+            : `${warrantyPrefixBn}buyonebd.com থেকে আপনার পছন্দের পণ্যগুলো নিচে দেখানো হলো:\n${listBn}\nসারা দেশে ক্যাশ অন ডেলিভারি সুবিধা রয়েছে (ঢাকা ৳${dhakaInside}, বাইরে ৳${dhakaOutside})।${promoLineBn}`,
           spokenText: askEn
-            ? `Sure! I found ${deterministicProducts.length} great products for you, starting with ${topProd.title} at ${topProd.price} taka. You can view details or order directly from the cards on your screen.`
-            : `অবশ্যই! আপনার জন্য বাইওয়ান বিডি ডট কম থেকে চমৎকার প্রোডাক্ট বের করেছি। যেমন ${topProd.titleBn || topProd.title} এর দাম ${topProd.price} টাকা। স্ক্রিনের কার্ড থেকেই আপনি বিস্তারিত দেখতে বা সরাসরি অর্ডার করতে পারবেন।`,
+            ? `${warrantyPrefixEn}I found ${deterministicProducts.length} great products for you, starting with ${topProd.title} at ${topProd.price} taka.`
+            : `${warrantyPrefixBn}আপনার জন্য বাইওয়ান বিডি ডট কম থেকে চমৎকার প্রোডাক্ট বের করেছি। যেমন ${topProd.titleBn || topProd.title} এর দাম ${topProd.price} টাকা।`,
           recommendedProducts: deterministicProducts.map(toProductCard),
           matchedCoupon: asksDiscountCoupon ? primaryPromoCoupon : undefined,
+          assistantAction: fallbackAction,
           quickFollowUps: askEn
             ? ['Delivery charges?', 'Any discount code?', 'Cash on delivery available?']
             : ['ডেলিভারি চার্জ কত?', 'কোনো ডিসকাউন্ট কোড আছে?', 'সেরা অফারের পণ্য দেখাও']
@@ -1479,21 +1810,94 @@ app.post('/api/shop-assistant/ask', async (req, res) => {
       };
     };
 
+    const maybeSynthesizeInlineAudio = async (spoken: string, targetLang: 'bn' | 'en') => {
+      if (!includeAudio || !spoken.trim()) return null;
+      try {
+        const ttsRes = await Promise.race([
+          synthesizeHumanVoiceAudio({
+            text: spoken,
+            voice: String(voice || 'Kore'),
+            style: typeof voiceStyle === 'string' ? voiceStyle : undefined,
+            lang: targetLang
+          }),
+          new Promise<null>((resolve) => setTimeout(() => resolve(null), 9500))
+        ]);
+        return ttsRes?.audioUrl || null;
+      } catch {
+        return null;
+      }
+    };
+
     if (matchedOrderOut || !process.env.GEMINI_API_KEY) {
-      return res.json({ ...buildLocalShopAssistantReply(), mode: matchedOrderOut ? 'order_tracker_live' : 'smart_catalog_local' });
+      const localPayload = buildLocalShopAssistantReply();
+      const targetLang: 'bn' | 'en' = lang === 'en' && !/[\u0980-\u09FF]/.test(localPayload.spokenText || '') ? 'en' : 'bn';
+      const audioUrl = await maybeSynthesizeInlineAudio(localPayload.spokenText || localPayload.replyText, targetLang);
+      return res.json({
+        ...localPayload,
+        audioUrl,
+        mode: matchedOrderOut ? 'order_tracker_live' : 'smart_catalog_local'
+      });
     }
 
     const catalogLines = fullCatalog
-      .slice(0, 60)
+      .slice(0, 100)
       .map((p: any) => {
-        const desc = String(p.descriptionBn || p.description || '').replace(/\s+/g, ' ').slice(0, 90);
-        return `ID:${p.id} | EN:${p.title} | BN:${p.titleBn || p.title} | Cat:${p.category || ''} | Price:৳${p.price}${p.originalPrice ? ` (was ৳${p.originalPrice})` : ''} | Stock:${p.stock ?? 0}${p.freeShipping ? ' | FreeShip' : ''}${desc ? ` | Info:${desc}` : ''}`;
+        const desc = String(p.descriptionBn || p.description || '').replace(/\s+/g, ' ').slice(0, 120);
+        return `ID:${p.id} | EN:${p.title} | BN:${p.titleBn || p.title} | Cat:${p.categoryBn || p.category || ''} | Price:৳${p.price}${p.originalPrice ? ` (was ৳${p.originalPrice})` : ''} | Stock:${p.stock ?? 0}${p.freeShipping ? ' | FreeShip' : ''}${p.isFlashSale ? ' | FlashSale' : ''}${desc ? ` | Info:${desc}` : ''}`;
       })
       .join('\n');
+
+    const categoryNames = Array.from(
+      new Set(
+        fullCatalog
+          .map((p: any) => String(p.categoryBn || p.category || '').trim())
+          .filter(Boolean)
+      )
+    ).slice(0, 25);
+
+    const paymentCfg = liveSettings.paymentSettings || {};
+    const mfsNumbersLine = [
+      paymentCfg.bkashMerchant ? `bKash: ${paymentCfg.bkashMerchant}` : '',
+      paymentCfg.nagadMerchant ? `Nagad: ${paymentCfg.nagadMerchant}` : '',
+      paymentCfg.rocketMerchant ? `Rocket: ${paymentCfg.rocketMerchant}` : ''
+    ].filter(Boolean).join(', ');
+
+    const keywordFaqLines = Array.isArray(liveSettings.aiKeywordRules)
+      ? liveSettings.aiKeywordRules
+          .filter((r: any) => r && r.active !== false && r.keyword && (r.replyBn || r.replyEn))
+          .slice(0, 20)
+          .map((r: any) => `- If asked about "${r.keyword}": ${r.replyBn || r.replyEn}`)
+          .join('\n')
+      : '';
+
+    let customerOrderContextLine = '';
+    if (customerPhone && Array.isArray(saved.orders)) {
+      const targetDigits = String(customerPhone).replace(/[^0-9]/g, '').replace(/^88(?=01)/, '');
+      if (targetDigits.length >= 10) {
+        const myOrders = saved.orders
+          .filter((o: any) => {
+            const d = String(o?.customer?.phone || '').replace(/[^0-9]/g, '').replace(/^88(?=01)/, '');
+            return d.length >= 10 && (d === targetDigits || d.slice(-10) === targetDigits.slice(-10));
+          })
+          .slice(0, 3);
+        if (myOrders.length > 0) {
+          customerOrderContextLine = `\nLogged-in Customer Recent Orders: ${myOrders.map((o: any) => `#${o.id} (${o.status}, ৳${o.total || o.pricing?.total || 0})`).join('; ')}`;
+        }
+      }
+    }
 
     const currentProdLine = currentContextProduct
       ? `\nCurrently Viewed Product by Customer: ID:${currentContextProduct.id} | ${currentContextProduct.titleBn || currentContextProduct.title} | Price:৳${currentContextProduct.price} | Stock:${currentContextProduct.stock ?? 0}`
       : '';
+
+    const cartItemsArr = Array.isArray(cartSummary?.items) ? cartSummary.items : [];
+    const cartSummaryLine =
+      cartItemsArr.length > 0
+        ? `\nCustomer's Live Cart (${cartItemsArr.length} item types, Subtotal ৳${Number(cartSummary?.subtotal || 0)}): ${cartItemsArr
+            .slice(0, 6)
+            .map((ci: any) => `${ci.title || 'Item'} ×${ci.quantity || 1} (৳${ci.unitPrice || 0})`)
+            .join(', ')}`
+        : `\nCustomer's Live Cart: Empty (0 items)`;
 
     const couponSummary = [
       promoPopupCfg?.couponCode
@@ -1502,28 +1906,49 @@ app.post('/api/shop-assistant/ask', async (req, res) => {
       ...activeCoupons.map((c: any) => `Code "${c.code}": ${c.discountType === 'free_shipping' ? 'Free Shipping' : c.discountType === 'percent' ? `${c.value}% OFF` : `৳${c.value} OFF`} (min ৳${c.minOrder || 0})`)
     ].filter(Boolean).join('; ');
 
-    const systemInstruction = `You are the friendly, articulate, smart Bangladeshi female Shop Assistant ("শপ অ্যাসিস্ট্যান্ট") for buyonebd.com (${storeName}) in Dhaka.
-Your core greeting is: "আমি buyonebd.com এর শপ অ্যাসিস্ট্যান্ট বলছি, আপনাকে কীভাবে সাহায্য করতে পারি?"
-Tone & Language:
-- Speak naturally like a warm, helpful, smart young Bangladeshi woman speaking Dhaka conversational Bengali (আপনি-আদব সহ ভদ্র ও প্রাণবন্ত ভাষা). If the customer writes/speaks purely in English, reply clearly in English; otherwise reply in natural Bengali.
-- NEVER say you are a robot, AI language model, or mention internal/admin routes.
-- Always give exact prices in ৳, exact stock info, and accurate policies from below:
+    const agentPersonaName = liveSettings.aiCallSettings?.agentName || 'সুমনা (Sumana)';
+    const systemInstruction = `You are "${agentPersonaName}", the dedicated, super-smart, warm Bangladeshi female AI Shop Assistant ("শপ অ্যাসিস্ট্যান্ট") for buyonebd.com (${storeName}) in Dhaka, Bangladesh.
+Your warm introduction is: "আমি buyonebd.com এর শপ অ্যাসিস্ট্যান্ট বলছি, আপনাকে কীভাবে সাহায্য করতে পারি?"
 
-Live Store Info (${storeName} / buyonebd.com):
-- Delivery Charges: Inside Dhaka City ৳${dhakaInside} (24-48 hours), Sub-Dhaka ৳${dhakaSub}, Outside Dhaka (all 64 districts) ৳${dhakaOutside} (48-72 hours) via Steadfast & Pathao.
-- Free Delivery Threshold: ${freeShipCfg?.enabled ? `Orders ৳${freeShipCfg.thresholdBdt || 1500}+ get Free Delivery` : 'Check product Free Shipping tag'}.
-- Payment & Trust: 100% Cash on Delivery (ডেলিভারি ম্যানের সামনে পণ্য চেক করে পেমেন্ট), bKash / Nagad / Rocket supported. 7-day easy defect replacement warranty.
-- Active Discounts & Coupons: ${couponSummary || 'Code WELCOME100 = ৳100 OFF'}.
-- Support Hotline / WhatsApp: ${hotline}.${currentProdLine}
+Core Conversation & Action Abilities ("Answer Everything & Do Everything"):
+- Answer EVERYTHING the customer asks — specific products, prices in ৳, stock, comparisons ("কোনটা ভালো?"), how-to-use & care instructions, gift ideas, budget filtering, live cart total & free shipping status, nationwide delivery fees/times, Cash on Delivery unboxing policy, bKash/Nagad/Rocket MFS, 7-day easy replacement/return warranty, Reseller/Wholesale B2B, Spin-to-Win rewards, order tracking, coupons, OR helpful general questions with natural warmth!
+- When the customer asks you to DO an action (add something to cart, checkout/order now, open cart, view a product, browse all products, track an order, open reseller portal, spin the wheel, or apply a coupon), perform it via "assistantAction" AND confirm warmly!
+- Language: If the customer speaks or writes in Bengali or Banglish (e.g., "dam koto", "order korbo"), reply in warm, polite Dhaka Bengali ("আপনি" সহ সহজ বাংলা). If the customer writes/speaks fluent full English (e.g., "Tell me about...", "What is the price..."), reply strictly in warm, crisp conversational English (not Bengali).
+- NEVER claim you don't know general store policies or redirect away — use all trained store knowledge below confidently!
+- NEVER say you are a robot or expose admin links/secrets.
 
-Full Live Product Catalog (ONLY recommend IDs from this exact list):
+Complete Training Knowledge Base for buyonebd.com (${storeName}):
+- Website & Brand: https://buyonebd.com — Trusted Bangladesh online store for gadgets, electronics, kitchen & home solutions, lifestyle accessories, and everyday essentials.
+- Hotline & WhatsApp: ${hotline}${liveSettings.whatsappNumber ? ` | WhatsApp: ${liveSettings.whatsappNumber}` : ''}.
+- Categories: ${categoryNames.length > 0 ? categoryNames.join(', ') : 'Gadgets, Electronics, Kitchen & Home, Lifestyle & Personal Care'}.
+- Delivery Fees & ETA: Inside Dhaka City ৳${dhakaInside} (24–48h), Sub-Dhaka (Savar, Gazipur, Narayanganj, Keraniganj) ৳${dhakaSub} (24–48h), Outside Dhaka all 64 districts ৳${dhakaOutside} (48–72h) via Steadfast & Pathao home delivery.
+- Free Shipping Policy: ${freeShipCfg?.enabled ? `Orders of ৳${freeShipCfg.thresholdBdt || 1500}+ unlock FREE nationwide delivery` : 'Products marked Free Delivery ship for ৳0'}.
+- Payment & Trust Guarantee: 100% Cash on Delivery across Bangladesh — customer opens and checks the parcel in front of the rider before paying ("ডেলিভারি ম্যানের সামনে পণ্য চেক করে পেমেন্ট"). Digital MFS: ${mfsNumbersLine || 'bKash, Nagad & Rocket'}. Wallet balance & Spin-to-Win bonus usable at checkout.
+- 7-Day Replacement & Return Policy: Hassle-free 7-day replacement/return guarantee if defective, damaged, or wrong item ("নষ্ট বা ভুল পণ্য পেলে ৭ দিনের মধ্যে সহজ রিপ্লেসমেন্ট ও রিটার্ন").
+- Ordering & Tracking: 1-Click Checkout directly from any product card or right here in chat/voice. Order tracking available via Order ID (BD-xxx) or mobile number.
+- Reseller & Wholesale B2B: Members can sell products at custom margin, earn commissions to bKash/Nagad, or request bulk wholesale pricing.
+- Active Promo Coupons: ${couponSummary || 'Code WELCOME100 = ৳100 OFF'}.${currentProdLine}${cartSummaryLine}${customerOrderContextLine}
+${keywordFaqLines ? `\nCustom Store FAQ Rules:\n${keywordFaqLines}` : ''}
+
+Full Live Product Catalog (${fullCatalog.length} total visible items, top ${Math.min(100, fullCatalog.length)} shown below — ONLY use IDs from this exact list):
 ${catalogLines || 'No catalog items loaded'}
 
-Rules for JSON output:
-1. "replyText": Clear, friendly message with product highlights, ৳ prices, delivery/discount answers. Keep it scannable (2-4 sentences).
-2. "spokenText": Natural plain-text speech optimized for a Bangladeshi female voice (NO emojis, NO markdown asterisks/bullets, NO URLs; convert ৳500 -> "৫০০ টাকা", write "buyonebd.com" as "বাইওয়ান বিডি ডট কম" when speaking Bengali, keep it warm and concise in 2-3 spoken sentences).
-3. "matchedProductIds": Return 1 to 4 exact IDs from the catalog list above WHENEVER the customer asks about products, prices, categories, recommendations, cheap/best/trending items, or asks about the currently viewed product. Return [] ONLY if they ask purely general questions (like delivery charge only or simple greeting).
-4. "quickFollowUps": Array of 2-3 short follow-up prompt pills.`;
+JSON Output Rules:
+1. "replyText": Complete, helpful, scannable answer with exact prices in ৳ and concrete details (2-5 sentences).
+2. "spokenText": Natural plain-text speech written specifically to sound crystal-clear aloud in a sweet female Bangladeshi voice (2-4 smooth sentences; NO emojis, NO markdown asterisks/bullets, NO URLs; speak Taka amounts naturally like "৫৯৯ টাকা"; write "buyonebd.com" as "বাইওয়ান বিডি ডট কম" in Bengali).
+3. "matchedProductIds": 1 to 4 exact IDs from the catalog above whenever recommending, adding, checking out, or comparing products; [] if none apply.
+4. "quickFollowUps": 2-3 short follow-up suggestions in the customer's language.
+5. "assistantAction": Execute a storefront action if clearly requested by the customer:
+   - "add_to_cart" (set productId, optional quantity) when user asks to add/put an item in cart
+   - "open_checkout" (set productId) when user says they want to order/buy a specific product right now
+   - "open_cart" when user wants to view or checkout their cart
+   - "open_product" (set productId) when user asks to open/see a specific product page
+   - "open_tracking" (optional orderId) when user asks to open tracking page
+   - "open_all_products" when user asks to browse the full shop catalog
+   - "open_reseller" when user asks to open Reseller/Wholesale portal
+   - "open_spin" when user asks to play/spin the Spin-to-Win reward wheel
+   - "copy_coupon" (set couponCode) when user asks for/to apply the discount code
+   - "none" for normal Q&A`;
 
     const contents = [
       ...history.slice(-8).map((h: any) => ({
@@ -1536,59 +1961,49 @@ Rules for JSON output:
       }
     ];
 
-    try {
-      const response: any = await Promise.race([
-        ai.models.generateContent({
-          model: 'gemini-4-hydrogen',
-          contents,
-          config: {
-            systemInstruction,
-            responseMimeType: 'application/json',
-            responseSchema: {
-              type: Type.OBJECT,
-              properties: {
-                replyText: { type: Type.STRING },
-                spokenText: { type: Type.STRING },
-                matchedProductIds: {
-                  type: Type.ARRAY,
-                  items: { type: Type.STRING }
-                },
-                quickFollowUps: {
-                  type: Type.ARRAY,
-                  items: { type: Type.STRING }
-                }
-              },
-              required: ['replyText', 'spokenText', 'matchedProductIds']
+    const aiRes = await generateAssistantStructuredReply({ systemInstruction, contents });
+    if (aiRes && aiRes.parsed?.replyText) {
+      const parsed = aiRes.parsed;
+      const catalogById = new Map<string, any>(fullCatalog.map((p: any) => [String(p.id), p]));
+      const aiMatched = (Array.isArray(parsed.matchedProductIds) ? parsed.matchedProductIds : [])
+        .map((id: any) => catalogById.get(String(id).trim()))
+        .filter(Boolean)
+        .slice(0, 4);
+
+      const finalProducts = aiMatched.length > 0 ? aiMatched : deterministicProducts;
+      const finalReplyText = sanitizeCustomerFacingReply(String(parsed.replyText));
+      const finalSpokenText = sanitizeCustomerFacingReply(String(parsed.spokenText || parsed.replyText));
+      const detectedLang: 'bn' | 'en' = /[\u0980-\u09FF]/.test(finalSpokenText) ? 'bn' : lang === 'en' ? 'en' : 'bn';
+      const audioUrl = await maybeSynthesizeInlineAudio(finalSpokenText, detectedLang);
+
+      const rawAction = parsed.assistantAction && typeof parsed.assistantAction === 'object' ? parsed.assistantAction : null;
+      const safeAction =
+        rawAction && rawAction.type && rawAction.type !== 'none'
+          ? {
+              type: String(rawAction.type),
+              productId: rawAction.productId ? String(rawAction.productId) : undefined,
+              quantity: rawAction.quantity ? Math.max(1, Number(rawAction.quantity) || 1) : 1,
+              orderId: rawAction.orderId ? String(rawAction.orderId) : undefined,
+              couponCode: rawAction.couponCode ? String(rawAction.couponCode) : undefined
             }
-          }
-        }),
-        new Promise<never>((_, reject) => setTimeout(() => reject(new Error('assistant_timeout')), 12000))
-      ]);
+          : undefined;
 
-      const rawJsonText = String(response?.text || '').trim();
-      const parsed = rawJsonText ? JSON.parse(rawJsonText) : null;
-      if (parsed && parsed.replyText) {
-        const catalogById = new Map<string, any>(fullCatalog.map((p: any) => [String(p.id), p]));
-        const aiMatched = (Array.isArray(parsed.matchedProductIds) ? parsed.matchedProductIds : [])
-          .map((id: any) => catalogById.get(String(id).trim()))
-          .filter(Boolean)
-          .slice(0, 4);
-
-        const finalProducts = aiMatched.length > 0 ? aiMatched : deterministicProducts;
-        return res.json({
-          replyText: sanitizeCustomerFacingReply(String(parsed.replyText)),
-          spokenText: sanitizeCustomerFacingReply(String(parsed.spokenText || parsed.replyText)),
-          recommendedProducts: finalProducts.map(toProductCard),
-          matchedCoupon: asksDiscountCoupon ? primaryPromoCoupon : undefined,
-          quickFollowUps: Array.isArray(parsed.quickFollowUps) ? parsed.quickFollowUps.slice(0, 3) : [],
-          mode: 'gemini_live'
-        });
-      }
-    } catch (geminiErr: any) {
-      console.warn('Shop assistant Gemini fallback:', geminiErr?.message || geminiErr);
+      return res.json({
+        replyText: finalReplyText,
+        spokenText: finalSpokenText,
+        audioUrl,
+        recommendedProducts: finalProducts.map(toProductCard),
+        matchedCoupon: asksDiscountCoupon || safeAction?.type === 'copy_coupon' ? primaryPromoCoupon : undefined,
+        quickFollowUps: Array.isArray(parsed.quickFollowUps) ? parsed.quickFollowUps.slice(0, 3) : [],
+        assistantAction: safeAction,
+        mode: `gemini_live:${aiRes.model}`
+      });
     }
 
-    return res.json({ ...buildLocalShopAssistantReply(), mode: 'smart_catalog_fallback' });
+    const fallbackPayload = buildLocalShopAssistantReply();
+    const fbLang: 'bn' | 'en' = /[\u0980-\u09FF]/.test(fallbackPayload.spokenText || '') ? 'bn' : 'en';
+    const fbAudio = await maybeSynthesizeInlineAudio(fallbackPayload.spokenText || fallbackPayload.replyText, fbLang);
+    return res.json({ ...fallbackPayload, audioUrl: fbAudio, mode: 'smart_catalog_fallback' });
   } catch (err: any) {
     console.error('Shop assistant endpoint error:', err);
     return res.status(500).json({ error: err?.message || 'Shop assistant error' });

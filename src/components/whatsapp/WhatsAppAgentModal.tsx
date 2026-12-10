@@ -101,6 +101,8 @@ export const WhatsAppAgentModal: React.FC = () => {
     orders,
     visibleStoreProducts: products,
     cart,
+    setIsCartOpen,
+    openPartnerPortal,
     openOneClickCheckout,
     setTrackingSearchQuery,
     setActiveView,
@@ -178,7 +180,7 @@ export const WhatsAppAgentModal: React.FC = () => {
   const [isAssistantSpeaking, setIsAssistantSpeaking] = useState(false);
   const [isAssistantListening, setIsAssistantListening] = useState(false);
   const [assistantSpeakerOn, setAssistantSpeakerOn] = useState(true);
-  const [autoListenHandsFree, setAutoListenHandsFree] = useState(false);
+  const [autoListenHandsFree, setAutoListenHandsFree] = useState(true);
   const [assistantVoiceLang, setAssistantVoiceLang] = useState<'bn-BD' | 'en-US'>('bn-BD');
   const [showDirectCallOptions, setShowDirectCallOptions] = useState(false);
   const [assistantCallPhase, setAssistantCallPhase] = useState<'idle' | 'ringing' | 'connected' | 'ended'>('idle');
@@ -191,10 +193,25 @@ export const WhatsAppAgentModal: React.FC = () => {
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const assistantEndRef = useRef<HTMLDivElement>(null);
   const assistantRecognitionRef = useRef<any>(null);
+  const mediaRecorderRef = useRef<MediaRecorder | null>(null);
+  const mediaStreamRef = useRef<MediaStream | null>(null);
+  const audioCaptureCtxRef = useRef<AudioContext | null>(null);
+  const silenceCheckTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const recordedChunksRef = useRef<Blob[]>([]);
+  const suppressMicTranscribeRef = useRef<boolean>(false);
   const assistantSpeakerRef = useRef<boolean>(true);
   assistantSpeakerRef.current = assistantSpeakerOn;
-  const autoListenRef = useRef<boolean>(false);
+  const autoListenRef = useRef<boolean>(true);
   autoListenRef.current = autoListenHandsFree;
+  const isAssistantBusyRef = useRef<boolean>(false);
+  const assistantMessagesRef = useRef<ShopAssistantMessage[]>(assistantMessages);
+  assistantMessagesRef.current = assistantMessages;
+  const isWhatsAppOpenRef = useRef<boolean>(isWhatsAppOpen);
+  isWhatsAppOpenRef.current = isWhatsAppOpen;
+  const activeTabRef = useRef<'chat' | 'whatsapp' | 'call'>(activeTab);
+  activeTabRef.current = activeTab;
+  const assistantCallPhaseRef = useRef<'idle' | 'ringing' | 'connected' | 'ended'>(assistantCallPhase);
+  assistantCallPhaseRef.current = assistantCallPhase;
   const hasGreetedAssistantRef = useRef<boolean>(false);
   const prevNonCustomerCountRef = useRef<number>(0);
   const callAnswerTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -333,38 +350,75 @@ export const WhatsAppAgentModal: React.FC = () => {
     audioEngine.stopPhoneRingtone();
   };
 
+  const releaseMicHardware = () => {
+    if (silenceCheckTimerRef.current) {
+      clearInterval(silenceCheckTimerRef.current);
+      silenceCheckTimerRef.current = null;
+    }
+    if (mediaStreamRef.current) {
+      try {
+        mediaStreamRef.current.getTracks().forEach((tr) => tr.stop());
+      } catch {}
+      mediaStreamRef.current = null;
+    }
+    if (audioCaptureCtxRef.current) {
+      try {
+        audioCaptureCtxRef.current.close().catch(() => {});
+      } catch {}
+      audioCaptureCtxRef.current = null;
+    }
+  };
+
+  const stopAssistantMic = (discardPendingRecording = true) => {
+    suppressMicTranscribeRef.current = discardPendingRecording;
+    try {
+      assistantRecognitionRef.current?.stop();
+    } catch {}
+    assistantRecognitionRef.current = null;
+
+    if (mediaRecorderRef.current) {
+      try {
+        if (mediaRecorderRef.current.state !== 'inactive') {
+          mediaRecorderRef.current.stop();
+        }
+      } catch {}
+      if (discardPendingRecording) {
+        mediaRecorderRef.current = null;
+      }
+    }
+    if (discardPendingRecording) {
+      releaseMicHardware();
+    }
+    setIsAssistantListening(false);
+  };
+
   useEffect(() => {
     if (!isWhatsAppOpen) {
       hasGreetedAssistantRef.current = false;
       clearAssistantCallTimers();
       setAssistantCallPhase('idle');
       setAssistantCallSeconds(0);
-      try {
-        assistantRecognitionRef.current?.stop();
-      } catch {}
-      setIsAssistantListening(false);
+      stopAssistantMic(true);
       stopAllVoicePlayback();
       setIsAssistantSpeaking(false);
     }
     return () => {
       clearAssistantCallTimers();
+      stopAssistantMic(true);
     };
   }, [isWhatsAppOpen]);
-
-  const stopAssistantMic = () => {
-    try {
-      assistantRecognitionRef.current?.stop();
-    } catch {}
-    setIsAssistantListening(false);
-  };
 
   const resolvedAssistantTone = settings.aiCallSettings?.humanTone?.trim()
     ? `${settings.aiCallSettings.humanTone.trim()} — ${SMART_BD_GIRL_STYLE}`
     : SMART_BD_GIRL_STYLE;
 
-  const speakAssistantVoice = async (text: string, allowAutoListenAfter = false) => {
+  const speakAssistantVoice = async (
+    text: string,
+    allowAutoListenAfter = false,
+    preloadedAudioUrl?: string | null
+  ) => {
     if (!assistantSpeakerRef.current || !text.trim()) return;
-    stopAssistantMic();
+    stopAssistantMic(true);
     setIsAssistantSpeaking(true);
     try {
       const isEn = !/[\u0980-\u09FF]/.test(text) && lang === 'en';
@@ -375,11 +429,27 @@ export const WhatsAppAgentModal: React.FC = () => {
         lang: isEn ? 'en' : 'bn',
         preferStudioTts: true,
         fastStartMs: 20000,
+        preloadedAudioUrl,
         onStart: () => setIsAssistantSpeaking(true),
         onEnd: () => {
           setIsAssistantSpeaking(false);
-          if (allowAutoListenAfter && autoListenRef.current && assistantSpeakerRef.current) {
-            setTimeout(() => startAssistantMicListening(), 250);
+          if (
+            allowAutoListenAfter &&
+            autoListenRef.current &&
+            assistantSpeakerRef.current &&
+            isWhatsAppOpenRef.current &&
+            activeTabRef.current === 'call' &&
+            assistantCallPhaseRef.current === 'connected'
+          ) {
+            setTimeout(() => {
+              if (
+                isWhatsAppOpenRef.current &&
+                activeTabRef.current === 'call' &&
+                assistantCallPhaseRef.current === 'connected'
+              ) {
+                void startAssistantMicListening();
+              }
+            }, 220);
           }
         }
       });
@@ -388,9 +458,50 @@ export const WhatsAppAgentModal: React.FC = () => {
     }
   };
 
+  const executeReturnedAssistantAction = (action: any) => {
+    if (!action || typeof action !== 'object' || !action.type || action.type === 'none') return;
+    const type = String(action.type);
+    const prod = action.productId ? products.find((p) => p.id === String(action.productId)) : undefined;
+
+    if (type === 'add_to_cart' && prod) {
+      addToCart(prod, Math.max(1, Number(action.quantity) || 1));
+      addToast('success', t('কার্টে যোগ করা হয়েছে!', 'Added to Cart!'), lang === 'bn' ? prod.titleBn || prod.title : prod.title);
+    } else if (type === 'open_checkout' && prod) {
+      openOneClickCheckout(prod);
+    } else if (type === 'open_cart') {
+      setIsWhatsAppOpen(false);
+      setIsCartOpen(true);
+    } else if (type === 'open_product' && prod) {
+      openProductPage(prod);
+      setIsWhatsAppOpen(false);
+    } else if (type === 'open_tracking') {
+      if (action.orderId) setTrackingSearchQuery(String(action.orderId));
+      setActiveView('tracking');
+      navigateToPath('/tracking');
+      setIsWhatsAppOpen(false);
+    } else if (type === 'open_all_products') {
+      goHome();
+      openAllProductsPage();
+      setIsWhatsAppOpen(false);
+    } else if (type === 'open_reseller') {
+      setIsWhatsAppOpen(false);
+      openPartnerPortal('reseller');
+    } else if (type === 'open_spin') {
+      setIsWhatsAppOpen(false);
+      setIsSpinOpen(true);
+    } else if (type === 'copy_coupon' && action.couponCode) {
+      const code = String(action.couponCode).trim().toUpperCase();
+      navigator.clipboard?.writeText(code).catch(() => {});
+      setCopiedCouponCode(code);
+      addToast('success', t('কুপন কোড কপি হয়েছে!', 'Coupon Code Copied!'), code);
+    }
+  };
+
   const askShopAssistant = async (rawQuery: string, viaVoice = false) => {
     const query = rawQuery.trim();
-    if (!query || isAssistantThinking) return;
+    if (!query || isAssistantBusyRef.current) return;
+    isAssistantBusyRef.current = true;
+    stopAssistantMic(true);
     unlockVoiceAudio();
     const nowTime = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
     const userMsg: ShopAssistantMessage = {
@@ -400,12 +511,21 @@ export const WhatsAppAgentModal: React.FC = () => {
       time: nowTime
     };
 
-    const nextHistory = [...assistantMessages, userMsg];
+    const nextHistory = [...assistantMessagesRef.current, userMsg];
+    assistantMessagesRef.current = nextHistory;
     setAssistantMessages(nextHistory);
     setAssistantInput('');
     setIsAssistantThinking(true);
 
     try {
+      const cartItemsPayload = cart.map((ci) => ({
+        id: ci.product.id,
+        title: lang === 'bn' ? ci.product.titleBn || ci.product.title : ci.product.title,
+        quantity: ci.quantity,
+        unitPrice: getPartnerPriceInfo(ci.product, ci.quantity).unitPrice
+      }));
+      const cartSubtotal = cartItemsPayload.reduce((sum, item) => sum + item.unitPrice * item.quantity, 0);
+
       const res = await fetch('/api/shop-assistant/ask', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -415,7 +535,15 @@ export const WhatsAppAgentModal: React.FC = () => {
           lang,
           customerPhone: customerProfile?.phone || undefined,
           currentProductId: selectedProductForPage?.id || undefined,
-          catalogSummary: products.slice(0, 60).map((p) => ({
+          includeAudio: assistantSpeakerRef.current,
+          voice: assistantFemaleVoice,
+          voiceStyle: resolvedAssistantTone,
+          cartSummary: {
+            items: cartItemsPayload,
+            subtotal: cartSubtotal,
+            itemCount: cart.reduce((s, c) => s + c.quantity, 0)
+          },
+          catalogSummary: products.slice(0, 80).map((p) => ({
             id: p.id,
             title: p.title,
             titleBn: p.titleBn,
@@ -455,9 +583,22 @@ export const WhatsAppAgentModal: React.FC = () => {
           matchedCoupon: data.matchedCoupon || undefined,
           quickFollowUps: Array.isArray(data.quickFollowUps) ? data.quickFollowUps : []
         };
-        setAssistantMessages((prev) => [...prev, botMsg]);
+        setAssistantMessages((prev) => {
+          const updated = [...prev, botMsg];
+          assistantMessagesRef.current = updated;
+          return updated;
+        });
+
+        if (data.assistantAction) {
+          executeReturnedAssistantAction(data.assistantAction);
+        }
+
         if (assistantSpeakerRef.current) {
-          void speakAssistantVoice(botMsg.spokenText || botMsg.text, viaVoice || autoListenRef.current);
+          void speakAssistantVoice(
+            botMsg.spokenText || botMsg.text,
+            viaVoice || autoListenRef.current,
+            typeof data.audioUrl === 'string' ? data.audioUrl : null
+          );
         }
       } else {
         throw new Error(data?.error || 'Assistant unavailable');
@@ -472,17 +613,18 @@ export const WhatsAppAgentModal: React.FC = () => {
         ),
         time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
       };
-      setAssistantMessages((prev) => [...prev, errMsg]);
+      setAssistantMessages((prev) => {
+        const updated = [...prev, errMsg];
+        assistantMessagesRef.current = updated;
+        return updated;
+      });
     } finally {
+      isAssistantBusyRef.current = false;
       setIsAssistantThinking(false);
     }
   };
 
-  const startAssistantMicListening = () => {
-    unlockVoiceAudio();
-    stopAllVoicePlayback();
-    setIsAssistantSpeaking(false);
-
+  const startBrowserSpeechFallback = () => {
     const SpeechRec = (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
     if (!SpeechRec) {
       addToast(
@@ -490,11 +632,6 @@ export const WhatsAppAgentModal: React.FC = () => {
         t('মাইক্রোফোন সাপোর্ট নেই', 'Voice Mic Unavailable'),
         t('এই ব্রাউজারে সরাসরি ভয়েস রেকর্ড সাপোর্ট করে না, নিচের বক্সে লিখে জিজ্ঞাসা করুন।', 'Type your question below if your browser restricts microphone capture.')
       );
-      return;
-    }
-
-    if (isAssistantListening && assistantRecognitionRef.current) {
-      stopAssistantMic();
       return;
     }
 
@@ -515,12 +652,6 @@ export const WhatsAppAgentModal: React.FC = () => {
             t('মাইক্রোফোন অনুমতি প্রয়োজন', 'Microphone Permission Needed'),
             t('ব্রাউজারে মাইক্রোফোন Allow করুন অথবা নিচের বক্সে লিখে প্রশ্ন করুন।', 'Please allow microphone access in your browser or type your question below.')
           );
-        } else if (errCode === 'audio-capture') {
-          addToast(
-            'warning',
-            t('মাইক্রোফোন পাওয়া যায়নি', 'No Microphone Detected'),
-            t('অনুগ্রহ করে ডিভাইসের মাইক্রোফোন চেক করুন অথবা লিখে প্রশ্ন করুন।', 'Check your device microphone or type your question below.')
-          );
         }
       };
       recognition.onresult = (event: any) => {
@@ -537,6 +668,192 @@ export const WhatsAppAgentModal: React.FC = () => {
     }
   };
 
+  const transcribeAudioBlobWithGemini = async (audioBlob: Blob, mimeType: string) => {
+    if (!audioBlob || audioBlob.size < 450 || isAssistantBusyRef.current) return;
+    isAssistantBusyRef.current = true;
+    setIsAssistantThinking(true);
+    let transcript = '';
+    try {
+      const base64Data: string = await new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onloadend = () => resolve(String(reader.result || ''));
+        reader.onerror = () => reject(new Error('read_failed'));
+        reader.readAsDataURL(audioBlob);
+      });
+      const resp = await fetch('/api/shop-assistant/transcribe', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          audioBase64: base64Data,
+          mimeType,
+          lang: assistantVoiceLang === 'en-US' ? 'en' : 'bn'
+        })
+      });
+      const data = await resp.json().catch(() => null);
+      transcript = String(data?.transcript || '').trim();
+    } catch {
+      transcript = '';
+    } finally {
+      isAssistantBusyRef.current = false;
+      setIsAssistantThinking(false);
+    }
+
+    if (transcript && isWhatsAppOpenRef.current) {
+      await askShopAssistant(transcript, true);
+    } else if (isWhatsAppOpenRef.current) {
+      addToast(
+        'info',
+        t('কথা বোঝা যায়নি', 'Could Not Hear Clearly'),
+        t('মাইকের কাছে স্পষ্ট করে বলুন অথবা নিচের বক্সে লিখুন।', 'Please speak clearly closer to your mic or type below.')
+      );
+    }
+  };
+
+  const startAssistantMicListening = async () => {
+    unlockVoiceAudio();
+    stopAllVoicePlayback();
+    setIsAssistantSpeaking(false);
+
+    if (isAssistantListening) {
+      // Manual stop: preserve recorded audio and transcribe immediately
+      suppressMicTranscribeRef.current = false;
+      stopAssistantMic(false);
+      return;
+    }
+
+    if (isAssistantBusyRef.current) return;
+
+    const canRecord =
+      typeof navigator !== 'undefined' &&
+      Boolean(navigator.mediaDevices?.getUserMedia) &&
+      typeof MediaRecorder !== 'undefined';
+
+    if (!canRecord) {
+      startBrowserSpeechFallback();
+      return;
+    }
+
+    try {
+      suppressMicTranscribeRef.current = false;
+      recordedChunksRef.current = [];
+      const stream = await navigator.mediaDevices.getUserMedia({
+        audio: {
+          echoCancellation: true,
+          noiseSuppression: true,
+          autoGainControl: true
+        }
+      });
+      mediaStreamRef.current = stream;
+
+      const preferredTypes = ['audio/webm;codecs=opus', 'audio/webm', 'audio/mp4', 'audio/ogg;codecs=opus'];
+      const chosenMime =
+        preferredTypes.find((mt) => typeof MediaRecorder.isTypeSupported === 'function' && MediaRecorder.isTypeSupported(mt)) ||
+        '';
+      const recorder = chosenMime ? new MediaRecorder(stream, { mimeType: chosenMime }) : new MediaRecorder(stream);
+      const effectiveMime = recorder.mimeType || chosenMime || 'audio/webm';
+      mediaRecorderRef.current = recorder;
+
+      let heardSpeech = false;
+      let peakLevel = 0;
+      let lastLoudAt = Date.now();
+      const startedAt = Date.now();
+      let stopTriggered = false;
+
+      try {
+        const Ctx = (window as any).AudioContext || (window as any).webkitAudioContext;
+        if (Ctx) {
+          const actx: AudioContext = new Ctx();
+          if (actx.state === 'suspended') {
+            actx.resume().catch(() => {});
+          }
+          audioCaptureCtxRef.current = actx;
+          const src = actx.createMediaStreamSource(stream);
+          const analyser = actx.createAnalyser();
+          analyser.fftSize = 512;
+          src.connect(analyser);
+          const freqData = new Uint8Array(analyser.frequencyBinCount);
+          const timeData = new Uint8Array(analyser.fftSize);
+
+          silenceCheckTimerRef.current = setInterval(() => {
+            if (stopTriggered || !mediaRecorderRef.current || mediaRecorderRef.current.state !== 'recording') return;
+            analyser.getByteFrequencyData(freqData);
+            analyser.getByteTimeDomainData(timeData);
+
+            // Speech band focus (bins 1..48 ≈ 90Hz-4.5kHz) + time-domain peak deviation
+            let bandSum = 0;
+            const bandBins = Math.min(48, freqData.length);
+            for (let i = 1; i < bandBins; i++) bandSum += freqData[i];
+            const speechBandAvg = bandSum / Math.max(1, bandBins - 1);
+
+            let maxDeviation = 0;
+            for (let i = 0; i < timeData.length; i++) {
+              const dev = Math.abs(timeData[i] - 128);
+              if (dev > maxDeviation) maxDeviation = dev;
+            }
+
+            const level = Math.max(speechBandAvg, maxDeviation);
+            if (level > peakLevel) peakLevel = level;
+            const now = Date.now();
+
+            if (speechBandAvg > 14 || maxDeviation > 7) {
+              heardSpeech = true;
+              lastLoudAt = now;
+            }
+            const elapsed = now - startedAt;
+            const quietFor = now - lastLoudAt;
+            if ((heardSpeech && quietFor >= 1350) || (!heardSpeech && elapsed >= 6800) || elapsed >= 12000) {
+              stopTriggered = true;
+              const discardSilentAutoStop = !heardSpeech && peakLevel < 5;
+              suppressMicTranscribeRef.current = discardSilentAutoStop;
+              stopAssistantMic(discardSilentAutoStop);
+            }
+          }, 120);
+        }
+      } catch {
+        setTimeout(() => {
+          if (mediaRecorderRef.current && mediaRecorderRef.current.state === 'recording') {
+            stopAssistantMic(false);
+          }
+        }, 7000);
+      }
+
+      recorder.ondataavailable = (ev: BlobEvent) => {
+        if (ev.data && ev.data.size > 0) {
+          recordedChunksRef.current.push(ev.data);
+        }
+      };
+
+      recorder.onstop = () => {
+        const shouldSkip = suppressMicTranscribeRef.current;
+        const chunks = recordedChunksRef.current.slice();
+        recordedChunksRef.current = [];
+        mediaRecorderRef.current = null;
+        releaseMicHardware();
+        setIsAssistantListening(false);
+        if (!shouldSkip && chunks.length > 0) {
+          const blob = new Blob(chunks, { type: effectiveMime });
+          void transcribeAudioBlobWithGemini(blob, effectiveMime.split(';')[0]);
+        }
+      };
+
+      recorder.start(250);
+      setIsAssistantListening(true);
+    } catch (err: any) {
+      releaseMicHardware();
+      setIsAssistantListening(false);
+      const errName = String(err?.name || '');
+      if (errName === 'NotAllowedError' || errName === 'PermissionDeniedError') {
+        addToast(
+          'warning',
+          t('মাইক্রোফোন অনুমতি প্রয়োজন', 'Microphone Permission Needed'),
+          t('ব্রাউজারে মাইক্রোফোন Allow করুন অথবা নিচের বক্সে লিখে প্রশ্ন করুন।', 'Please allow microphone access in your browser or type your question below.')
+        );
+      } else {
+        startBrowserSpeechFallback();
+      }
+    }
+  };
+
   const formatCallTimer = (secs: number) => {
     const mins = Math.floor(secs / 60);
     const rem = secs % 60;
@@ -545,7 +862,7 @@ export const WhatsAppAgentModal: React.FC = () => {
 
   const endVoiceAssistantCall = () => {
     clearAssistantCallTimers();
-    stopAssistantMic();
+    stopAssistantMic(true);
     stopAllVoicePlayback();
     setIsAssistantSpeaking(false);
     setAssistantCallPhase('ended');
@@ -570,27 +887,26 @@ export const WhatsAppAgentModal: React.FC = () => {
     const greetLine = lang === 'en' ? SHOP_ASSISTANT_GREETING_EN : SHOP_ASSISTANT_GREETING_BN;
     preloadStudioTts(greetLine, {
       voice: assistantFemaleVoice,
-      style: SMART_BD_GIRL_STYLE,
+      style: resolvedAssistantTone,
       lang: lang === 'en' ? 'en' : 'bn'
     });
 
-    // Play authentic telephone ringback immediately (< 2 sec before pickup)
+    // Brief ringback tone, auto-received under 1 second (850ms)
     audioEngine.startOutgoingRingback();
 
     callElapsedTimerRef.current = setInterval(() => {
       setAssistantCallSeconds((prev) => prev + 1);
     }, 1000);
 
-    // Auto-answer within 2 seconds (at 1.75s) with realistic pickup tone & natural human female voice
     callAnswerTimerRef.current = setTimeout(() => {
       audioEngine.stopPhoneRingtone();
       audioEngine.playCallConnectedTone();
       setAssistantCallPhase('connected');
       setAssistantCallSeconds(0);
       setTimeout(() => {
-        void speakAssistantVoice(greetLine, false);
-      }, 140);
-    }, 1750);
+        void speakAssistantVoice(greetLine, true);
+      }, 45);
+    }, 850);
   };
 
   const handleSend = async (textToSend?: string) => {
@@ -823,7 +1139,7 @@ export const WhatsAppAgentModal: React.FC = () => {
                     ? t('অফিসিয়াল WhatsApp কাস্টমার কেয়ার', 'Official WhatsApp Customer Care')
                     : activeTab === 'call'
                     ? assistantCallPhase === 'ringing'
-                      ? t('কল যাচ্ছে... ২ সেকেন্ডের মধ্যে রিসিভ হবে', 'Ringing... Answering within 2s')
+                      ? t('কল যাচ্ছে... ১ সেকেন্ডের মধ্যে রিসিভ হবে', 'Ringing... Answering within 1s')
                       : assistantCallPhase === 'connected'
                       ? t('সরাসরি ভয়েস কল সংযুক্ত · বাংলা ও English', 'Voice Call Connected · Natural Human Voice')
                       : t('ভয়েস শপ অ্যাসিস্ট্যান্ট · কল করুন', 'Voice Shop Assistant · Tap to Call')
@@ -839,7 +1155,7 @@ export const WhatsAppAgentModal: React.FC = () => {
                 <button
                   type="button"
                   onClick={() => openShopAssistantTab(true)}
-                  title={t('ভয়েস অ্যাসিস্ট্যান্টে কল করুন', 'Call Shop Assistant (2s Connect)')}
+                  title={t('ভয়েস অ্যাসিস্ট্যান্টে কল করুন', 'Call Shop Assistant (<1s Connect)')}
                   className="px-2.5 py-1.5 text-[11px] font-bold bg-emerald-600 hover:bg-emerald-500 text-white rounded-lg transition-colors cursor-pointer flex items-center gap-1 whitespace-nowrap shadow-xs"
                 >
                   <PhoneCall className="w-3.5 h-3.5 shrink-0" />
@@ -850,6 +1166,7 @@ export const WhatsAppAgentModal: React.FC = () => {
                 type="button"
                 onClick={() => {
                   clearAssistantCallTimers();
+                  stopAssistantMic(true);
                   stopAllVoicePlayback();
                   setIsWhatsAppOpen(false);
                 }}
@@ -1587,11 +1904,11 @@ export const WhatsAppAgentModal: React.FC = () => {
             </div>
           )}
 
-          {/* TAB 3: RINGING -> 2s ANSWER -> VOICE SHOP ASSISTANT (Female Bangladeshi Natural Voice) */}
+          {/* TAB 3: RINGING -> <1s ANSWER -> VOICE SHOP ASSISTANT (Female Bangladeshi Natural Voice) */}
           {activeTab === 'call' && (
             <div className="min-h-0 flex-1 flex flex-col bg-slate-50/80 dark:bg-slate-950 text-slate-900 dark:text-slate-100">
               {assistantCallPhase === 'ringing' ? (
-                /* Realistic Phone Ringing Screen (< 2s Auto-Receive) */
+                /* Realistic Phone Ringing Screen (< 1s Auto-Receive) */
                 <div className="flex-1 flex flex-col items-center justify-between p-6 text-center bg-gradient-to-b from-slate-950 via-emerald-950/90 to-slate-950 text-white">
                   <div className="space-y-1 pt-2">
                     <p className="text-xs font-semibold text-emerald-300 tracking-wide">
@@ -1621,7 +1938,7 @@ export const WhatsAppAgentModal: React.FC = () => {
                         {assistantDisplayName}
                       </h3>
                       <p className="text-xs text-emerald-200/90 max-w-xs mx-auto">
-                        {t('কল সংযুক্ত হচ্ছে... ২ সেকেন্ডের মধ্যে রিসিভ করা হবে', 'Connecting call... answering within 2 seconds')}
+                        {t('কল সংযুক্ত হচ্ছে... ১ সেকেন্ডের মধ্যে রিসিভ করা হবে', 'Connecting call... answering within 1 second')}
                       </p>
                     </div>
                   </div>
