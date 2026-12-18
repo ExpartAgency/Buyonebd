@@ -24,19 +24,15 @@ import {
 import { useStore } from '../../context/StoreContext';
 import { Product, SocialPlatform } from '../../types';
 import { getAdminAuthHeaders } from '../../utils/adminAuth';
+import {
+  VIDEO_TRANSITIONS_100,
+  TRANSITION_CATEGORIES,
+  TransitionCategory,
+  TransitionStyle,
+  renderProTransition
+} from './videoTransitionsCatalog';
 
 type CreativeFormat = 'banner' | 'post' | 'portrait' | 'reel' | 'landscape';
-type TransitionStyle =
-  | 'ken_burns'
-  | 'slide'
-  | 'slide_up'
-  | 'crossfade'
-  | 'zoom_burst'
-  | 'split_curtain'
-  | 'rotate_flip'
-  | 'flash_strobe'
-  | 'blur_dissolve'
-  | 'diagonal_wipe';
 type FrameStyle = 'classic' | 'floating_glow' | 'neon_border' | 'glass_card' | 'bold_minimal';
 type FontStyle = 'sans' | 'serif' | 'mono';
 type StickerBadge =
@@ -91,19 +87,6 @@ const CREATIVE_THEMES: CreativeTheme[] = [
   { id: 'crimson_tech', label: 'Crimson Gaming Studio', bgStart: '#7f1d1d', bgEnd: '#09090b', accent: '#38bdf8', cardBg: '#f8fafc' }
 ];
 
-const TRANSITION_OPTIONS: { id: TransitionStyle; label: string }[] = [
-  { id: 'ken_burns', label: 'Ken Burns Pro Zoom & Pan' },
-  { id: 'slide', label: 'Dynamic Horizontal Slide' },
-  { id: 'slide_up', label: 'Reels Vertical Swipe Up' },
-  { id: 'crossfade', label: 'Smooth Cinema Crossfade' },
-  { id: 'zoom_burst', label: 'High-Energy Zoom Burst' },
-  { id: 'split_curtain', label: 'Center Split Curtain Reveal' },
-  { id: 'rotate_flip', label: '3D Tilt & Scale Card' },
-  { id: 'flash_strobe', label: 'Promo Beat Flash Cut' },
-  { id: 'blur_dissolve', label: 'Dreamy Soft Glow Dissolve' },
-  { id: 'diagonal_wipe', label: 'Angled Slash Wipe' }
-];
-
 const STICKER_OPTIONS: StickerBadge[] = [
   'NONE',
   'FLASH SALE',
@@ -146,6 +129,8 @@ export const CreativeMarketingStudio: React.FC<{ ta: (bn: string, en: string) =>
   } = useStore();
   const products = visibleStoreProducts.length > 0 ? visibleStoreProducts : allCatalogProducts;
   const [format, setFormat] = useState<CreativeFormat>('post');
+  const [transitionCategory, setTransitionCategory] = useState<'ALL' | TransitionCategory>('ALL');
+  const [transitionSearch, setTransitionSearch] = useState('');
   const [transitionStyle, setTransitionStyle] = useState<TransitionStyle>('ken_burns');
   const [selectedProductId, setSelectedProductId] = useState<string>(() => products[0]?.id || '');
   const [themeId, setThemeId] = useState<string>('emerald');
@@ -162,9 +147,16 @@ export const CreativeMarketingStudio: React.FC<{ ta: (bn: string, en: string) =>
   const [showSparkles, setShowSparkles] = useState(true);
   const [showProgressBar, setShowProgressBar] = useState(true);
   const [showHotlineFooter, setShowHotlineFooter] = useState(true);
-  const [videoDurationSec, setVideoDurationSec] = useState<number>(6);
+  const [videoDurationSec, setVideoDurationSec] = useState<number>(15);
   const [motionSpeed, setMotionSpeed] = useState<number>(1);
   const [pushPlatform, setPushPlatform] = useState<'facebook' | 'all'>('facebook');
+
+  const filteredTransitions = VIDEO_TRANSITIONS_100.filter((tr) => {
+    const matchCat = transitionCategory === 'ALL' || tr.category === transitionCategory;
+    const q = transitionSearch.trim().toLowerCase();
+    const matchSearch = !q || tr.label.toLowerCase().includes(q) || tr.category.toLowerCase().includes(q);
+    return matchCat && matchSearch;
+  });
 
   const [headline, setHeadline] = useState('MEGA FLASH OFFER');
   const [subtext, setSubtext] = useState('Cash on Delivery · 64 Districts Express');
@@ -419,95 +411,21 @@ export const CreativeMarketingStudio: React.FC<{ ta: (bn: string, en: string) =>
         const easeT = localT > 0.7 ? (localT - 0.7) / 0.3 : 0;
 
         try {
-          if (transition === 'ken_burns') {
-            const zoom = 1 + 0.1 * Math.sin(localT * Math.PI);
-            const pan = (localT - 0.5) * 32;
-            drawFitImage(currImg, px, cy, pw, ph, zoom, pan, 0);
-            if (count > 1 && easeT > 0) {
-              ctx.globalAlpha = easeT;
-              drawFitImage(nextImg, px, cy, pw, ph, 1.04, 0, 0);
-              ctx.globalAlpha = 1;
-            }
-          } else if (transition === 'slide') {
-            drawFitImage(currImg, px, cy, pw, ph, 1, -easeT * pw, 0);
-            if (count > 1 && easeT > 0) {
-              drawFitImage(nextImg, px, cy, pw, ph, 1, (1 - easeT) * pw, 0);
-            }
-          } else if (transition === 'slide_up') {
-            drawFitImage(currImg, px, cy, pw, ph, 1, 0, -easeT * ph);
-            if (count > 1 && easeT > 0) {
-              drawFitImage(nextImg, px, cy, pw, ph, 1, 0, (1 - easeT) * ph);
-            }
-          } else if (transition === 'zoom_burst') {
-            const zOut = 1 + easeT * 0.45;
-            ctx.globalAlpha = 1 - easeT;
-            drawFitImage(currImg, px, cy, pw, ph, zOut, 0, 0);
-            if (count > 1 && easeT > 0) {
-              ctx.globalAlpha = easeT;
-              drawFitImage(nextImg, px, cy, pw, ph, 0.85 + 0.15 * easeT, 0, 0);
-            }
-            ctx.globalAlpha = 1;
-          } else if (transition === 'split_curtain') {
-            drawFitImage(currImg, px, cy, pw, ph, 1, 0, 0);
-            if (count > 1 && easeT > 0) {
-              ctx.save();
-              ctx.beginPath();
-              const halfReveal = (pw / 2) * easeT;
-              ctx.rect(px + pw / 2 - halfReveal, cy, halfReveal * 2, ph);
-              ctx.clip();
-              drawFitImage(nextImg, px, cy, pw, ph, 1.02, 0, 0);
-              ctx.restore();
-            }
-          } else if (transition === 'rotate_flip') {
-            const scaleX = Math.max(0.08, Math.abs(Math.cos(easeT * Math.PI)));
-            const showNext = count > 1 && easeT > 0.5;
-            ctx.save();
-            ctx.translate(px + pw / 2, cy + ph / 2);
-            ctx.scale(scaleX, 1 - Math.sin(easeT * Math.PI) * 0.08);
-            drawFitImage(showNext ? nextImg : currImg, -pw / 2, -ph / 2, pw, ph, 1, 0, 0);
-            ctx.restore();
-          } else if (transition === 'flash_strobe') {
-            drawFitImage(count > 1 && easeT > 0.5 ? nextImg : currImg, px, cy, pw, ph, 1.03, 0, 0);
-            if (easeT > 0 && easeT < 0.85) {
-              ctx.fillStyle = `rgba(255,255,255,${Math.sin(easeT * Math.PI) * 0.68})`;
-              ctx.fillRect(px, cy, pw, ph);
-            }
-          } else if (transition === 'blur_dissolve') {
-            drawFitImage(currImg, px, cy, pw, ph, 1 + easeT * 0.08, 0, 0);
-            if (count > 1 && easeT > 0) {
-              ctx.globalAlpha = easeT;
-              drawFitImage(nextImg, px, cy, pw, ph, 1.05 - easeT * 0.05, 0, 0);
-              ctx.globalAlpha = 1;
-            }
-            if (easeT > 0) {
-              ctx.fillStyle = `${th.accent}${Math.round(Math.sin(easeT * Math.PI) * 70)
-                .toString(16)
-                .padStart(2, '0')}`;
-              ctx.fillRect(px, cy, pw, ph);
-            }
-          } else if (transition === 'diagonal_wipe') {
-            drawFitImage(currImg, px, cy, pw, ph, 1, 0, 0);
-            if (count > 1 && easeT > 0) {
-              ctx.save();
-              ctx.beginPath();
-              const reach = (pw + ph) * easeT;
-              ctx.moveTo(px, cy);
-              ctx.lineTo(px + reach, cy);
-              ctx.lineTo(px, cy + reach);
-              ctx.closePath();
-              ctx.clip();
-              drawFitImage(nextImg, px, cy, pw, ph, 1.02, 0, 0);
-              ctx.restore();
-            }
-          } else {
-            // Smooth Crossfade
-            drawFitImage(currImg, px, cy, pw, ph, 1.02, 0, 0);
-            if (count > 1 && easeT > 0) {
-              ctx.globalAlpha = easeT;
-              drawFitImage(nextImg, px, cy, pw, ph, 1.02, 0, 0);
-              ctx.globalAlpha = 1;
-            }
-          }
+          renderProTransition({
+            ctx,
+            px,
+            cy,
+            pw,
+            ph,
+            currImg,
+            nextImg,
+            hasMultiple: count > 1,
+            localT,
+            easeT,
+            accentColor: th.accent,
+            transitionId: transition,
+            drawFitImage
+          });
         } catch {
           ctx.fillStyle = '#0f172a';
           ctx.fillRect(px, cy, pw, ph);
@@ -761,7 +679,8 @@ export const CreativeMarketingStudio: React.FC<{ ta: (bn: string, en: string) =>
       const dt = (now - lastTs) / 1000;
       lastTs = now;
       if (isAnimatingPreview || isRecordingReel) {
-        const baseRate = selectedPhotos.length > 1 ? 0.18 : 0.3;
+        const clampedSec = Math.max(15, Math.min(30, Number(videoDurationSec) || 15));
+        const baseRate = isRecordingReel ? 1 / clampedSec : selectedPhotos.length > 1 ? 0.14 : 0.24;
         animPhaseRef.current = (animPhaseRef.current + dt * baseRate * motionSpeed) % 1;
       }
       const canvas = canvasRef.current;
@@ -949,7 +868,7 @@ export const CreativeMarketingStudio: React.FC<{ ta: (bn: string, en: string) =>
 
         recorder.start();
         const startTime = Date.now();
-        const durationMs = Math.max(3000, videoDurationSec * 1000);
+        const durationMs = Math.max(15000, Math.min(30000, videoDurationSec * 1000));
         const interval = setInterval(() => {
           const elapsed = Date.now() - startTime;
           setReelProgress(Math.min(100, Math.round((elapsed / durationMs) * 100)));
@@ -1132,7 +1051,7 @@ export const CreativeMarketingStudio: React.FC<{ ta: (bn: string, en: string) =>
                 hotlineFooter: showHotlineFooter
               });
             },
-            Math.max(2500, Math.min(8000, videoDurationSec * 1000))
+            Math.max(15000, Math.min(30000, videoDurationSec * 1000))
           );
           generatedList.push({
             id: `vid-${item.id}-${Date.now()}`,
@@ -1167,8 +1086,8 @@ export const CreativeMarketingStudio: React.FC<{ ta: (bn: string, en: string) =>
           </h3>
           <p className="text-xs text-slate-400 mt-0.5">
             {ta(
-              '১০+ ভিডিও ট্রানজিশন, ১২+ প্রো কালার থিম, কাস্টম ব্র্যান্ড কালার, স্টিকার ব্যাজ ও ১-ক্লিক সোশ্যাল শিডিউল।',
-              '10+ pro video transitions, 12 color themes, custom brand colors, stickers, frame styles & 1-click social scheduling.'
+              '১০০টি প্রো ভিডিও ট্রানজিশন (১৫–৩০ সেকেন্ড), ১২+ প্রো কালার থিম, কাস্টম ব্র্যান্ড কালার ও ১-ক্লিক সোশ্যাল শিডিউল।',
+              '100 pro video transitions (15s–30s duration), 12 color themes, custom brand colors, stickers & 1-click bulk export.'
             )}
           </p>
         </div>
@@ -1319,47 +1238,86 @@ export const CreativeMarketingStudio: React.FC<{ ta: (bn: string, en: string) =>
             )}
           </div>
 
-          {/* Pro Video Transition Selector (10 Options) & 12 Color Themes */}
-          <div className="grid grid-cols-2 gap-2.5">
-            <div>
-              <label className="block text-[11px] font-bold text-slate-400 mb-1">
-                {ta('প্রো ভিডিও ট্রানজিশন (১০টি)', 'Pro Video Transition (10)')}
+          {/* 100 Pro Video Transitions (Categorized + Searchable) & 12 Color Themes */}
+          <div className="p-3 rounded-2xl bg-slate-950 border border-amber-500/30 space-y-2">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <label className="text-[11px] font-bold text-amber-300 flex items-center gap-1.5">
+                <Film className="w-3.5 h-3.5" />
+                <span>{ta('১০০টি প্রো ভিডিও ট্রানজিশন (মাল্টি-ফটো ও বাল্ক)', '100 Pro Video Transitions (Multi-Photo & Bulk)')}</span>
               </label>
-              <select
-                value={transitionStyle}
-                onChange={(e) => setTransitionStyle(e.target.value as TransitionStyle)}
-                className="w-full px-3 py-2 bg-slate-950 border border-slate-700 rounded-xl text-amber-300 font-bold"
-              >
-                {TRANSITION_OPTIONS.map((tr) => (
-                  <option key={tr.id} value={tr.id}>
-                    {tr.label}
-                  </option>
-                ))}
-              </select>
-            </div>
-            <div>
-              <label className="block text-[11px] font-bold text-slate-400 mb-1">
-                {ta('কালার থিম (১২টি)', 'Color Theme (12)')}
-              </label>
-              <select
-                value={useCustomColors ? 'custom' : themeId}
-                onChange={(e) => {
-                  if (e.target.value === 'custom') {
-                    setUseCustomColors(true);
-                  } else {
-                    setUseCustomColors(false);
-                    setThemeId(e.target.value);
-                  }
+              <button
+                type="button"
+                onClick={() => {
+                  const pool = filteredTransitions.length > 0 ? filteredTransitions : VIDEO_TRANSITIONS_100;
+                  const rand = pool[Math.floor(Math.random() * pool.length)];
+                  if (rand) setTransitionStyle(rand.id);
                 }}
-                className="w-full px-3 py-2 bg-slate-950 border border-slate-700 rounded-xl text-white font-bold"
+                className="px-2 py-0.5 rounded-md bg-amber-500/20 hover:bg-amber-500/30 text-amber-200 border border-amber-400/40 font-bold text-[10px] cursor-pointer"
               >
-                {CREATIVE_THEMES.map((th) => (
-                  <option key={th.id} value={th.id}>
-                    {th.label}
+                {ta('র‍্যান্ডম ট্রানজিশন', 'Randomize')}
+              </button>
+            </div>
+            <div className="grid grid-cols-2 gap-2">
+              <select
+                value={transitionCategory}
+                onChange={(e) => setTransitionCategory(e.target.value as 'ALL' | TransitionCategory)}
+                className="w-full px-2.5 py-1.5 bg-slate-900 border border-slate-700 rounded-lg text-slate-200 text-[11px] font-semibold"
+              >
+                {TRANSITION_CATEGORIES.map((cat) => (
+                  <option key={cat.id} value={cat.id}>
+                    {ta(cat.labelBn, cat.label)}
                   </option>
                 ))}
-                <option value="custom">Custom Brand Colors…</option>
               </select>
+              <input
+                type="text"
+                value={transitionSearch}
+                onChange={(e) => setTransitionSearch(e.target.value)}
+                placeholder={ta('ট্রানজিশন খুঁজুন...', 'Search 100 transitions...')}
+                className="w-full px-2.5 py-1.5 bg-slate-900 border border-slate-700 rounded-lg text-white placeholder-slate-500 text-[11px]"
+              />
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+              <div>
+                <label className="block text-[10px] font-bold text-slate-400 mb-1">
+                  {ta(`সক্রিয় ট্রানজিশন (${filteredTransitions.length}/১০০)`, `Active Transition (${filteredTransitions.length}/100)`)}
+                </label>
+                <select
+                  value={transitionStyle}
+                  onChange={(e) => setTransitionStyle(e.target.value as TransitionStyle)}
+                  className="w-full px-3 py-2 bg-slate-900 border border-slate-700 rounded-xl text-amber-300 font-bold"
+                >
+                  {(filteredTransitions.length > 0 ? filteredTransitions : VIDEO_TRANSITIONS_100).map((tr) => (
+                    <option key={tr.id} value={tr.id}>
+                      {tr.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className="block text-[10px] font-bold text-slate-400 mb-1">
+                  {ta('কালার থিম (১২টি)', 'Color Theme (12)')}
+                </label>
+                <select
+                  value={useCustomColors ? 'custom' : themeId}
+                  onChange={(e) => {
+                    if (e.target.value === 'custom') {
+                      setUseCustomColors(true);
+                    } else {
+                      setUseCustomColors(false);
+                      setThemeId(e.target.value);
+                    }
+                  }}
+                  className="w-full px-3 py-2 bg-slate-900 border border-slate-700 rounded-xl text-white font-bold"
+                >
+                  {CREATIVE_THEMES.map((th) => (
+                    <option key={th.id} value={th.id}>
+                      {th.label}
+                    </option>
+                  ))}
+                  <option value="custom">Custom Brand Colors…</option>
+                </select>
+              </div>
             </div>
           </div>
 
@@ -1482,16 +1440,17 @@ export const CreativeMarketingStudio: React.FC<{ ta: (bn: string, en: string) =>
               </select>
             </div>
             <div>
-              <label className="block text-[10px] font-bold text-slate-400 mb-1">{ta('ভিডিও সময়', 'Duration')}</label>
+              <label className="block text-[10px] font-bold text-slate-400 mb-1">{ta('ভিডিও সময় (১৫–৩০স)', 'Duration (15s–30s)')}</label>
               <select
                 value={videoDurationSec}
-                onChange={(e) => setVideoDurationSec(Number(e.target.value) || 6)}
+                onChange={(e) => setVideoDurationSec(Math.max(15, Math.min(30, Number(e.target.value) || 15)))}
                 className="w-full px-2 py-1.5 bg-slate-950 border border-slate-700 rounded-lg text-rose-300 font-bold text-[11px]"
               >
-                <option value={4}>4s Quick</option>
-                <option value={6}>6s Standard</option>
-                <option value={8}>8s Reel</option>
-                <option value={12}>12s Story</option>
+                <option value={15}>15s Pro Reel</option>
+                <option value={18}>18s Dynamic Ad</option>
+                <option value={20}>20s Showcase</option>
+                <option value={25}>25s Story Promo</option>
+                <option value={30}>30s Full Commercial</option>
               </select>
             </div>
             <div>
@@ -1638,7 +1597,7 @@ export const CreativeMarketingStudio: React.FC<{ ta: (bn: string, en: string) =>
               <span>{ta(dim.labelBn, dim.labelEn)}</span>
             </span>
             <span className="font-mono text-emerald-400">
-              {dim.w} × {dim.h}px · {selectedPhotos.length} shot(s) · {transitionStyle.replace('_', ' ')}
+              {dim.w} × {dim.h}px · {selectedPhotos.length} shot(s) · {videoDurationSec}s · {(VIDEO_TRANSITIONS_100.find((t) => t.id === transitionStyle)?.label || transitionStyle).slice(0, 32)}
             </span>
           </div>
           <canvas
@@ -1861,7 +1820,7 @@ export const CreativeMarketingStudio: React.FC<{ ta: (bn: string, en: string) =>
             className="px-4 py-2.5 rounded-xl bg-rose-600 hover:bg-rose-500 text-white font-black flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
           >
             <Film className="w-4 h-4" />
-            <span>{isBatchRunning ? batchProgressText || 'Rendering...' : ta('বাল্ক HD ভিডিও (WebM) তৈরি করুন', 'Bulk Generate HD Videos (WebM)')}</span>
+            <span>{isBatchRunning ? batchProgressText || 'Rendering...' : ta(`বাল্ক HD ভিডিও (${videoDurationSec}s WebM)`, `Bulk Generate HD Videos (${videoDurationSec}s WebM)`)}</span>
           </button>
         </div>
 

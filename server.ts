@@ -15,6 +15,7 @@ import { WebSocketServer, WebSocket } from 'ws';
 import { GoogleGenAI, Type, ThinkingLevel } from '@google/genai';
 import nodemailer from 'nodemailer';
 import mysql from 'mysql2/promise';
+import JSZip from 'jszip';
 
 dotenv.config();
 
@@ -976,15 +977,28 @@ app.post('/api/chat', async (req, res) => {
       lang = 'bn',
       assistantDraft = false,
       catalogSummary,
-      recentOrdersSummary
+      recentOrdersSummary,
+      callMode,
+      orderContext,
+      agentName
     } = req.body || {};
 
     if (!message) {
       return res.status(400).json({ error: 'Message is required' });
     }
 
+    const cleanSpokenReply = (txt: string): string => {
+      const base = sanitizeCustomerFacingReply(txt);
+      if (!callMode) return base;
+      return base
+        .replace(/[*_`#>•]/g, ' ')
+        .replace(/[\u{1F300}-\u{1FAFF}]/gu, '')
+        .replace(/\s{2,}/g, ' ')
+        .trim();
+    };
+
     // 1. Check backend auto-answer keyword rules first for customer queries
-    if (!assistantDraft && Array.isArray(keywordRules) && keywordRules.length > 0) {
+    if (!assistantDraft && !callMode && Array.isArray(keywordRules) && keywordRules.length > 0) {
       const lowerMsg = String(message).toLowerCase();
       const matchedRule = keywordRules.find(
         (rule: any) =>
@@ -996,7 +1010,7 @@ app.post('/api/chat', async (req, res) => {
       if (matchedRule) {
         const matchedReply = lang === 'en' ? matchedRule.replyEn || matchedRule.replyBn : matchedRule.replyBn || matchedRule.replyEn;
         if (matchedReply) {
-          return res.json({ reply: sanitizeCustomerFacingReply(matchedReply), matchedKeyword: true, quickActions: [] });
+          return res.json({ reply: cleanSpokenReply(matchedReply), matchedKeyword: true, quickActions: [] });
         }
       }
     }
@@ -1004,6 +1018,7 @@ app.post('/api/chat', async (req, res) => {
     const saved = loadStoreData() || {};
     const storeName = saved?.settings?.storeName || 'BuyOne BD';
     const hotline = saved?.settings?.hotline || '+8801917942662';
+    const resolvedAgent = String(agentName || saved?.settings?.aiCallSettings?.agentName || 'সুমনা (Sumana)').trim();
     const visibleSavedProducts = getVisibleCatalogProducts(saved);
     const productsList = Array.isArray(catalogSummary) ? catalogSummary : visibleSavedProducts;
     const ordersList = Array.isArray(recentOrdersSummary) ? recentOrdersSummary : Array.isArray(saved?.orders) ? saved.orders : [];
@@ -1019,7 +1034,7 @@ app.post('/api/chat', async (req, res) => {
         orders: ordersList,
         assistantDraft
       });
-      return res.json({ ...localResult, reply: sanitizeCustomerFacingReply(localResult.reply), mode: 'free_auto_local' });
+      return res.json({ ...localResult, reply: cleanSpokenReply(localResult.reply), mode: 'free_auto_local' });
     }
 
     const compactCatalog = productsList
@@ -1027,9 +1042,21 @@ app.post('/api/chat', async (req, res) => {
       .map((p: any) => `[id:${p.id}] ${p.titleBn || p.title} (${p.title}) - ৳${p.price} (stock:${p.stock ?? 0})`)
       .join(' | ');
 
-    const systemInstruction = assistantDraft
+    const orderSummaryLine = orderContext
+      ? `Active Order On Call -> ID: #${orderContext.id || 'N/A'}, Customer: ${orderContext.customerName || 'Valued Customer'}, Items: ${orderContext.itemsSummary || 'Order item'}, Total Payable: ${orderContext.total || 0} BDT, Payment Method: ${orderContext.paymentMethod || 'Cash on Delivery'}, Delivery Address: ${orderContext.deliveryAddress || 'Bangladesh'}, Current Status: ${orderContext.status || 'pending'}.`
+      : '';
+
+    const systemInstruction = callMode
+      ? `You are ${resolvedAgent}, a senior, courteous, executive customer concierge at "${storeName}" speaking directly with a customer on a live verification or support phone call.
+Reply in natural spoken ${lang === 'en' ? 'English' : 'formal yet warm Bengali (বাংলা)'}.
+VOICE OUTPUT RULES: Respond in 1 to 2 crisp, polite sentences suitable for instant voice playback. Do NOT use emojis, bullet points, markdown symbols (*, #), or URLs.
+NEVER use the word "human" / "হিউম্যান" / "মানুষ" and NEVER mention internal dashboards or "/hossain". Refer to assistance teams only as "Support Desk" or "সাপোর্ট ডেস্ক".
+${orderSummaryLine}
+Delivery Policy: Dhaka City 24h (৳70-৳80), Outside Dhaka 48-72h (৳120-৳130) via Steadfast/Pathao Cash on Delivery. 7-day easy replacement warranty. Hotline: ${hotline}.
+Live Catalog Reference: ${compactCatalog}`
+      : assistantDraft
       ? `You are drafting a helpful, concise customer care reply on behalf of a live support executive at "${storeName}" in Bangladesh. Reply in ${lang === 'en' ? 'English' : 'polite Bengali (বাংলা)'} matching the customer's question. Never mention admin portals or internal routes. Available catalog: ${compactCatalog}`
-      : `You are Sumana, a professional A-to-Z Senior E-Commerce Shopping & Order Assistant for "${storeName}" in Bangladesh.
+      : `You are ${resolvedAgent}, a professional A-to-Z Senior E-Commerce Shopping & Order Assistant for "${storeName}" in Bangladesh.
 Communicate naturally in ${lang === 'en' ? 'English' : 'Bengali (বাংলা)'}.
 Strict style rules: NEVER use the word "human" / "হিউম্যান" / "মানুষ" and NEVER mention "Admin Portal" or "/hossain". Refer to assistance teams only as "Support Desk" or "সাপোর্ট ডেস্ক".
 Live Product Catalog: ${compactCatalog || 'Smartwatch, AirPods, Earbuds, Neckband, Charger'}.
@@ -1088,7 +1115,7 @@ Be helpful, concise, and guide customers smoothly from browsing to 1-click check
       }
 
       return res.json({
-        reply: sanitizeCustomerFacingReply(liveReplyText || localHints.reply),
+        reply: cleanSpokenReply(liveReplyText || localHints.reply),
         quickActions: localHints.quickActions,
         attachedProducts: (localHints as any).attachedProducts || [],
         mode: liveReplyText ? `gemini_live:${usedModel}` : 'free_auto_fallback'
@@ -1103,7 +1130,7 @@ Be helpful, concise, and guide customers smoothly from browsing to 1-click check
         orders: ordersList,
         assistantDraft
       });
-      return res.json({ ...localResult, reply: sanitizeCustomerFacingReply(localResult.reply), mode: 'free_auto_fallback' });
+      return res.json({ ...localResult, reply: cleanSpokenReply(localResult.reply), mode: 'free_auto_fallback' });
     }
   } catch (err: any) {
     console.error('Chat endpoint safe recovery:', err?.message || err);
@@ -3834,6 +3861,328 @@ app.post('/api/store/backup/restore', requireAdminAuth, (_req, res) => {
     return res.json({ success: true, restored: true, data: redactSensitiveSettingsForPublic(backup) });
   } catch (err: any) {
     return res.status(500).json({ success: false, error: err?.message || 'Backup restore failed' });
+  }
+});
+
+function escapeSqlLiteral(val: any): string {
+  if (val === null || val === undefined) return 'NULL';
+  const str = String(val)
+    .replace(/\\/g, '\\\\')
+    .replace(/\0/g, '\\0')
+    .replace(/\n/g, '\\n')
+    .replace(/\r/g, '\\r')
+    .replace(/'/g, "''");
+  return `'${str}'`;
+}
+
+function buildFullSqlDump(saved: any, rawPrefix = 'buyone_'): string {
+  const p = String(rawPrefix || 'buyone_').replace(/[^a-zA-Z0-9_]/g, '') || 'buyone_';
+  const lines: string[] = [
+    `-- BuyOne BD Complete Database SQL Backup (Schema + All Data Records)`,
+    `-- Generated At: ${new Date().toISOString()}`,
+    `SET NAMES utf8mb4;`,
+    `SET FOREIGN_KEY_CHECKS = 0;`,
+    ``,
+    `CREATE TABLE IF NOT EXISTS \`${p}store_kv\` (`,
+    `  \`kv_key\` VARCHAR(100) NOT NULL PRIMARY KEY,`,
+    `  \`kv_value\` LONGTEXT NOT NULL,`,
+    `  \`updated_at\` TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP`,
+    `) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;`,
+    ``,
+    `CREATE TABLE IF NOT EXISTS \`${p}orders\` (`,
+    `  \`id\` VARCHAR(64) NOT NULL PRIMARY KEY,`,
+    `  \`customer_name\` VARCHAR(160) NOT NULL,`,
+    `  \`customer_phone\` VARCHAR(32) NOT NULL,`,
+    `  \`district\` VARCHAR(120) NOT NULL,`,
+    `  \`total\` DECIMAL(12,2) NOT NULL DEFAULT 0,`,
+    `  \`status\` VARCHAR(32) NOT NULL DEFAULT 'pending',`,
+    `  \`source\` VARCHAR(16) NOT NULL DEFAULT 'online',`,
+    `  \`payload_json\` LONGTEXT NOT NULL,`,
+    `  \`created_at\` VARCHAR(64) NOT NULL,`,
+    `  \`updated_at\` TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP`,
+    `) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;`,
+    ``,
+    `CREATE TABLE IF NOT EXISTS \`${p}products\` (`,
+    `  \`id\` VARCHAR(64) NOT NULL PRIMARY KEY,`,
+    `  \`title\` VARCHAR(255) NOT NULL,`,
+    `  \`category\` VARCHAR(120) DEFAULT '',`,
+    `  \`price\` DECIMAL(12,2) NOT NULL DEFAULT 0,`,
+    `  \`stock\` INT NOT NULL DEFAULT 0,`,
+    `  \`barcode\` VARCHAR(120) DEFAULT '',`,
+    `  \`payload_json\` LONGTEXT NOT NULL,`,
+    `  \`updated_at\` TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP`,
+    `) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;`,
+    ``,
+    `CREATE TABLE IF NOT EXISTS \`${p}customers\` (`,
+    `  \`phone\` VARCHAR(32) NOT NULL PRIMARY KEY,`,
+    `  \`name\` VARCHAR(160) NOT NULL,`,
+    `  \`email\` VARCHAR(160) DEFAULT '',`,
+    `  \`wallet_balance\` DECIMAL(12,2) DEFAULT 0,`,
+    `  \`loyalty_points\` INT DEFAULT 0,`,
+    `  \`payload_json\` LONGTEXT NOT NULL,`,
+    `  \`updated_at\` TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP`,
+    `) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;`,
+    ``
+  ];
+
+  const kvCollections: [string, any][] = [
+    ['full_backup_json', saved || {}],
+    ['settings_json', saved?.settings || {}],
+    ['categories_json', saved?.categories || []],
+    ['sliders_json', saved?.sliders || []],
+    ['reviews_json', saved?.reviews || []],
+    ['resellers_json', saved?.resellers || []],
+    ['wholesalers_json', saved?.wholesalers || []],
+    ['affiliates_json', saved?.affiliates || []],
+    ['blogs_json', saved?.blogs || []],
+    ['waitlist_json', saved?.waitlist || []],
+    ['abandoned_carts_json', saved?.abandonedCarts || []],
+    ['expenses_json', saved?.expenses || []],
+    ['chat_inquiries_json', saved?.chatInquiries || []]
+  ];
+
+  for (const [k, v] of kvCollections) {
+    lines.push(
+      `INSERT INTO \`${p}store_kv\` (\`kv_key\`, \`kv_value\`) VALUES (${escapeSqlLiteral(k)}, ${escapeSqlLiteral(
+        JSON.stringify(v)
+      )}) ON DUPLICATE KEY UPDATE \`kv_value\` = VALUES(\`kv_value\`);`
+    );
+  }
+  lines.push('');
+
+  const ordersArr: any[] = Array.isArray(saved?.orders) ? saved.orders : [];
+  for (const ord of ordersArr) {
+    if (!ord?.id) continue;
+    lines.push(
+      `INSERT INTO \`${p}orders\` (\`id\`, \`customer_name\`, \`customer_phone\`, \`district\`, \`total\`, \`status\`, \`source\`, \`payload_json\`, \`created_at\`) VALUES (${escapeSqlLiteral(
+        String(ord.id)
+      )}, ${escapeSqlLiteral(String(ord.customer?.name || 'Customer').slice(0, 160))}, ${escapeSqlLiteral(
+        String(ord.customer?.phone || '').slice(0, 32)
+      )}, ${escapeSqlLiteral(String(ord.customer?.district || '').slice(0, 120))}, ${Number(
+        ord.pricing?.total || 0
+      )}, ${escapeSqlLiteral(String(ord.status || 'pending').slice(0, 32))}, ${escapeSqlLiteral(
+        String(ord.source || 'online').slice(0, 16)
+      )}, ${escapeSqlLiteral(JSON.stringify(ord))}, ${escapeSqlLiteral(
+        String(ord.createdAt || new Date().toISOString()).slice(0, 64)
+      )}) ON DUPLICATE KEY UPDATE \`status\` = VALUES(\`status\`), \`total\` = VALUES(\`total\`), \`payload_json\` = VALUES(\`payload_json\`);`
+    );
+  }
+  lines.push('');
+
+  const prodsArr: any[] = Array.isArray(saved?.products) ? saved.products : [];
+  for (const prod of prodsArr) {
+    if (!prod?.id) continue;
+    lines.push(
+      `INSERT INTO \`${p}products\` (\`id\`, \`title\`, \`category\`, \`price\`, \`stock\`, \`barcode\`, \`payload_json\`) VALUES (${escapeSqlLiteral(
+        String(prod.id)
+      )}, ${escapeSqlLiteral(String(prod.title || 'Product').slice(0, 255))}, ${escapeSqlLiteral(
+        String(prod.category || '').slice(0, 120)
+      )}, ${Number(prod.price || 0)}, ${Math.round(Number(prod.stock || 0))}, ${escapeSqlLiteral(
+        String(prod.barcode || prod.sku || '').slice(0, 120)
+      )}, ${escapeSqlLiteral(
+        JSON.stringify(prod)
+      )}) ON DUPLICATE KEY UPDATE \`title\` = VALUES(\`title\`), \`price\` = VALUES(\`price\`), \`stock\` = VALUES(\`stock\`), \`payload_json\` = VALUES(\`payload_json\`);`
+    );
+  }
+  lines.push('');
+
+  const custArr: any[] = Array.isArray(saved?.customerAccounts) ? saved.customerAccounts : [];
+  for (const cust of custArr) {
+    if (!cust?.phone) continue;
+    lines.push(
+      `INSERT INTO \`${p}customers\` (\`phone\`, \`name\`, \`email\`, \`wallet_balance\`, \`loyalty_points\`, \`payload_json\`) VALUES (${escapeSqlLiteral(
+        String(cust.phone).slice(0, 32)
+      )}, ${escapeSqlLiteral(String(cust.name || 'Customer').slice(0, 160))}, ${escapeSqlLiteral(
+        String(cust.email || '').slice(0, 160)
+      )}, ${Number(cust.walletBalance || 0)}, ${Math.round(Number(cust.loyaltyPoints || 0))}, ${escapeSqlLiteral(
+        JSON.stringify(cust)
+      )}) ON DUPLICATE KEY UPDATE \`name\` = VALUES(\`name\`), \`wallet_balance\` = VALUES(\`wallet_balance\`), \`loyalty_points\` = VALUES(\`loyalty_points\`), \`payload_json\` = VALUES(\`payload_json\`);`
+    );
+  }
+
+  lines.push('', `SET FOREIGN_KEY_CHECKS = 1;`, '');
+  return lines.join('\n');
+}
+
+function addDirectoryToZip(zipFolder: JSZip | null, diskDir: string, excludeNames: Set<string>): number {
+  if (!zipFolder || !fs.existsSync(diskDir)) return 0;
+  let added = 0;
+  const entries = fs.readdirSync(diskDir, { withFileTypes: true });
+  for (const entry of entries) {
+    if (excludeNames.has(entry.name) || entry.name.startsWith('.env')) continue;
+    const fullPath = path.join(diskDir, entry.name);
+    if (entry.isDirectory()) {
+      added += addDirectoryToZip(zipFolder.folder(entry.name), fullPath, excludeNames);
+    } else if (entry.isFile()) {
+      try {
+        const stat = fs.statSync(fullPath);
+        if (stat.size <= 30 * 1024 * 1024) {
+          zipFolder.file(entry.name, fs.readFileSync(fullPath));
+          added += 1;
+        }
+      } catch {}
+    }
+  }
+  return added;
+}
+
+app.get('/api/store/backup/sql-dump', requireAdminAuth, (req, res) => {
+  try {
+    const saved = loadStoreData() || (fs.existsSync(STORE_BACKUP_FILE) ? JSON.parse(fs.readFileSync(STORE_BACKUP_FILE, 'utf-8')) : {});
+    const prefix = String(req.query?.prefix || saved?.settings?.hostingerDbSettings?.tablePrefix || 'buyone_');
+    const sql = buildFullSqlDump(saved, prefix);
+    const stamp = new Date().toISOString().slice(0, 10);
+    res.setHeader('Content-Type', 'application/sql; charset=utf-8');
+    res.setHeader('Content-Disposition', `attachment; filename="buyonebd-database-full-${stamp}.sql"`);
+    return res.status(200).send(sql);
+  } catch (err: any) {
+    return res.status(500).json({ success: false, error: err?.message || 'SQL backup failed' });
+  }
+});
+
+app.get('/api/store/backup/full-archive', requireAdminAuth, async (req, res) => {
+  try {
+    const zip = new JSZip();
+    const stamp = new Date().toISOString().slice(0, 10);
+    const saved = loadStoreData() || {};
+    const prefix = String(saved?.settings?.hostingerDbSettings?.tablePrefix || 'buyone_');
+
+    // 1. All Databases Folder
+    const dbFolder = zip.folder('databases');
+    if (fs.existsSync(STORE_FILE)) {
+      dbFolder?.file('store-primary.json', fs.readFileSync(STORE_FILE, 'utf-8'));
+    } else {
+      dbFolder?.file('store-primary.json', JSON.stringify(saved, null, 2));
+    }
+    if (fs.existsSync(STORE_BACKUP_FILE)) {
+      dbFolder?.file('store-rolling-backup.json', fs.readFileSync(STORE_BACKUP_FILE, 'utf-8'));
+    }
+    dbFolder?.file('buyonebd-database-full.sql', buildFullSqlDump(saved, prefix));
+
+    // Optional live Hostinger MySQL snapshot if configured
+    const hostCfg = resolveHostingerConfig(saved?.settings?.hostingerDbSettings);
+    let hostingerStatus: any = { configured: false };
+    if (hostCfg.mode === 'mysql_direct' && hostCfg.host && hostCfg.database && hostCfg.user && hostCfg.password) {
+      let conn: mysql.Connection | null = null;
+      try {
+        conn = await openHostingerMysqlConnection(hostCfg);
+        const [kvRows] = await conn.query(`SELECT kv_key, updated_at FROM \`${hostCfg.tablePrefix}store_kv\``).catch(() => [[]]);
+        const [ordRows] = await conn.query(`SELECT payload_json FROM \`${hostCfg.tablePrefix}orders\``).catch(() => [[]]);
+        const [prodRows] = await conn.query(`SELECT payload_json FROM \`${hostCfg.tablePrefix}products\``).catch(() => [[]]);
+        const [custRows] = await conn.query(`SELECT payload_json FROM \`${hostCfg.tablePrefix}customers\``).catch(() => [[]]);
+        hostingerStatus = {
+          configured: true,
+          mode: 'mysql_direct',
+          database: hostCfg.database,
+          counts: {
+            kv: Array.isArray(kvRows) ? kvRows.length : 0,
+            orders: Array.isArray(ordRows) ? ordRows.length : 0,
+            products: Array.isArray(prodRows) ? prodRows.length : 0,
+            customers: Array.isArray(custRows) ? custRows.length : 0
+          },
+          orders: Array.isArray(ordRows) ? (ordRows as any[]).map((r) => JSON.parse(r.payload_json)) : [],
+          products: Array.isArray(prodRows) ? (prodRows as any[]).map((r) => JSON.parse(r.payload_json)) : [],
+          customers: Array.isArray(custRows) ? (custRows as any[]).map((r) => JSON.parse(r.payload_json)) : []
+        };
+      } catch (hErr: any) {
+        hostingerStatus = { configured: true, reachable: false, error: hErr?.message || 'Hostinger query skipped' };
+      } finally {
+        if (conn) await conn.end().catch(() => {});
+      }
+    }
+    dbFolder?.file('hostinger-mysql-live.json', JSON.stringify(hostingerStatus, null, 2));
+
+    // 2. Full Website Codebase & Media Folder (excluding node_modules, dist, .git, .env secrets)
+    const webFolder = zip.folder('website');
+    const rootFiles = [
+      'index.html',
+      'package.json',
+      'package-lock.json',
+      'tsconfig.json',
+      'vite.config.ts',
+      'firestore.rules',
+      'firebase-blueprint.json',
+      'firebase-applet-config.json',
+      'metadata.json',
+      'server.ts',
+      '.env.example'
+    ];
+    let websiteFileCount = 0;
+    for (const fname of rootFiles) {
+      const fpath = path.join(__dirname, fname);
+      if (fs.existsSync(fpath) && fs.statSync(fpath).isFile()) {
+        webFolder?.file(fname, fs.readFileSync(fpath));
+        websiteFileCount += 1;
+      }
+    }
+
+    const skipDirs = new Set(['node_modules', '.git', 'dist', '.aistudio', '.next', '.cache']);
+    websiteFileCount += addDirectoryToZip(webFolder?.folder('src') || null, path.join(__dirname, 'src'), skipDirs);
+    websiteFileCount += addDirectoryToZip(webFolder?.folder('public') || null, path.join(__dirname, 'public'), skipDirs);
+    websiteFileCount += addDirectoryToZip(
+      webFolder?.folder('data')?.folder('generated-media') || null,
+      GENERATED_MEDIA_DIR,
+      skipDirs
+    );
+
+    const originUrl = resolvePublicOrigin(req, saved);
+    dbFolder?.file(
+      'backup-manifest.json',
+      JSON.stringify(
+        {
+          exportedAt: new Date().toISOString(),
+          originUrl,
+          websiteFilesCount: websiteFileCount,
+          counts: {
+            products: Array.isArray(saved?.products) ? saved.products.length : 0,
+            orders: Array.isArray(saved?.orders) ? saved.orders.length : 0,
+            customers: Array.isArray(saved?.customerAccounts) ? saved.customerAccounts.length : 0,
+            reviews: Array.isArray(saved?.reviews) ? saved.reviews.length : 0,
+            categories: Array.isArray(saved?.categories) ? saved.categories.length : 0,
+            sliders: Array.isArray(saved?.sliders) ? saved.sliders.length : 0,
+            resellers: Array.isArray(saved?.resellers) ? saved.resellers.length : 0,
+            wholesalers: Array.isArray(saved?.wholesalers) ? saved.wholesalers.length : 0,
+            affiliates: Array.isArray(saved?.affiliates) ? saved.affiliates.length : 0
+          }
+        },
+        null,
+        2
+      )
+    );
+
+    zip.file(
+      'RESTORE_README.txt',
+      [
+        'BuyOne BD Complete Disaster-Recovery Archive',
+        `Exported: ${new Date().toISOString()}`,
+        '',
+        'Contents:',
+        '1. /databases/store-primary.json        -> Full Express JSON store snapshot (Admin Import compatible)',
+        '2. /databases/store-rolling-backup.json -> Rolling backup JSON snapshot',
+        '3. /databases/buyonebd-database-full.sql-> Full MySQL/phpMyAdmin SQL schema + all data INSERT rows',
+        '4. /databases/hostinger-mysql-live.json -> Hostinger MySQL live table status/dump',
+        '5. /databases/firestore-cloud-live.json -> (Appended by Admin Dashboard when Firebase Admin is connected)',
+        '6. /website/                            -> Complete storefront, Express server, React src, public assets & generated media',
+        '',
+        'How to Restore:',
+        '- To restore store data in the web dashboard: go to Admin -> Cloud Hosting or Security -> Import / Restore Backup and upload this .zip or databases/store-primary.json.',
+        '- To restore MySQL on Hostinger/cPanel: open phpMyAdmin -> Import -> select databases/buyonebd-database-full.sql.',
+        '- To run the website on any Node.js VPS: copy /website/ to server, configure .env from .env.example, place databases/store-primary.json at data/store.json, run `npm install && npm run build && npm start`.'
+      ].join('\n')
+    );
+
+    const archiveBuf = await zip.generateAsync({
+      type: 'nodebuffer',
+      compression: 'DEFLATE',
+      compressionOptions: { level: 6 }
+    });
+
+    res.setHeader('Content-Type', 'application/zip');
+    res.setHeader('Content-Disposition', `attachment; filename="buyonebd-full-website-and-databases-${stamp}.zip"`);
+    res.setHeader('Content-Length', String(archiveBuf.length));
+    return res.status(200).send(archiveBuf);
+  } catch (err: any) {
+    return res.status(500).json({ success: false, error: err?.message || 'Full archive backup failed' });
   }
 });
 
@@ -7494,46 +7843,169 @@ function escapeHtmlAttr(val: string): string {
     .replace(/>/g, '&gt;');
 }
 
-function injectDynamicSeoIntoHtml(html: string): string {
+function findProductForSeoRequest(saved: any, reqUrl?: string): any | null {
+  const rawUrl = String(reqUrl || '').trim();
+  if (!rawUrl || !saved || !Array.isArray(saved.products)) return null;
+  let candidate = '';
+  try {
+    const parsed = new URL(rawUrl, 'https://buyonebd.com');
+    const qSlug = parsed.searchParams.get('product') || parsed.searchParams.get('p') || '';
+    if (qSlug) {
+      candidate = decodeURIComponent(qSlug).trim();
+    } else {
+      const m = parsed.pathname.match(/^\/products?\/([^/?#]+)/i);
+      if (m && m[1]) {
+        candidate = decodeURIComponent(m[1]).trim();
+      }
+    }
+  } catch {
+    const m = rawUrl.match(/\/products?\/([^/?#]+)/i);
+    if (m && m[1]) candidate = decodeURIComponent(m[1]).trim();
+  }
+  if (!candidate) return null;
+  const target = candidate.toLowerCase();
+  const slugify = (s: string) =>
+    String(s || '')
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/^-+|-+$/g, '');
+
+  return (
+    saved.products.find((p: any) => {
+      if (!p) return false;
+      const pSlug = String(p.seo?.slug || '').trim().toLowerCase();
+      const pId = String(p.id || '').trim().toLowerCase();
+      const pSku = String(p.sku || '').trim().toLowerCase();
+      const pTitleSlug = slugify(p.title || '');
+      return (pSlug && pSlug === target) || pId === target || (pSku && pSku === target) || (pTitleSlug && pTitleSlug === target);
+    }) || null
+  );
+}
+
+function resolveAbsoluteSeoImageUrl(rawImage: string, originUrl: string, fallbackProductKey?: string): string {
+  const trimmed = String(rawImage || '').trim();
+  const cleanOrigin = String(originUrl || '').replace(/\/+$/, '');
+  if (!trimmed) {
+    return fallbackProductKey && cleanOrigin
+      ? `${cleanOrigin}/api/og-image/${encodeURIComponent(fallbackProductKey)}`
+      : 'https://images.unsplash.com/photo-1523275335684-37898b6baf30?w=1200';
+  }
+  if (trimmed.startsWith('data:image/')) {
+    return fallbackProductKey && cleanOrigin
+      ? `${cleanOrigin}/api/og-image/${encodeURIComponent(fallbackProductKey)}`
+      : 'https://images.unsplash.com/photo-1523275335684-37898b6baf30?w=1200';
+  }
+  if (trimmed.startsWith('/generated-media/')) {
+    return normalizeGeneratedMediaUrl(trimmed, cleanOrigin);
+  }
+  if (trimmed.startsWith('/')) {
+    return cleanOrigin ? `${cleanOrigin}${trimmed}` : trimmed;
+  }
+  if (/^https?:\/\//i.test(trimmed)) {
+    return trimmed;
+  }
+  return cleanOrigin ? `${cleanOrigin}/${trimmed.replace(/^\/+/, '')}` : trimmed;
+}
+
+function upsertHtmlMetaTag(html: string, attrKey: 'name' | 'property', attrVal: string, content: string): string {
+  const safeContent = escapeHtmlAttr(content);
+  const tag = `<meta ${attrKey}="${attrVal}" content="${safeContent}" />`;
+  const regex = new RegExp(`<meta\\s+${attrKey}=["']${attrVal.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}["'][^>]*\\/?>`, 'i');
+  if (regex.test(html)) {
+    return html.replace(regex, tag);
+  }
+  return html.replace('</head>', `  ${tag}\n</head>`);
+}
+
+function injectDynamicSeoIntoHtml(html: string, reqUrl?: string, req?: express.Request): string {
   const saved = loadStoreData();
   const seo = saved?.settings?.seoSettings;
-  if (!seo && !saved?.settings?.storeName) return html;
+  const originUrl = resolvePublicOrigin(req, saved);
+  const matchedProduct = findProductForSeoRequest(saved, reqUrl);
+
+  if (!seo && !saved?.settings?.storeName && !matchedProduct) return html;
   let out = html;
-  const title = String(seo?.metaTitle || saved?.settings?.storeName || '').trim();
-  const desc = String(seo?.metaDescription || '').trim();
-  const keywords = String(seo?.keywords || '').trim();
+  const storeName = String(saved?.settings?.storeName || 'BuyOne BD').trim();
+  const storeBaseUrl = String(seo?.canonicalUrl || originUrl || 'https://buyonebd.com').replace(/\/+$/, '');
+
+  let title = String(seo?.metaTitle || storeName || '').trim();
+  let desc = String(seo?.metaDescription || '').trim();
+  let keywords = String(seo?.keywords || '').trim();
+  let canonicalUrl = storeBaseUrl;
+  let ogType = 'website';
+  let resolvedOgImage = resolveAbsoluteSeoImageUrl(String(seo?.ogImage || '').trim(), originUrl);
+  let ogImageAlt = title || storeName;
+
+  if (matchedProduct) {
+    const prodTitle = String(matchedProduct.seo?.metaTitle || matchedProduct.title || matchedProduct.titleBn || storeName).trim();
+    const prodPrice = Number(matchedProduct.price || 0);
+    const prodSlug = String(matchedProduct.seo?.slug || matchedProduct.id).trim();
+    title = matchedProduct.seo?.metaTitle
+      ? prodTitle
+      : `${prodTitle} | ৳${prodPrice.toLocaleString()} - ${storeName}`;
+    const rawProdDesc = String(
+      matchedProduct.seo?.metaDescription ||
+        matchedProduct.description ||
+        matchedProduct.descriptionBn ||
+        `${prodTitle} — ৳${prodPrice.toLocaleString()} (Cash on Delivery across Bangladesh)`
+    )
+      .replace(/\s+/g, ' ')
+      .trim();
+    desc = rawProdDesc.slice(0, 220);
+    if (matchedProduct.seo?.keywords) {
+      keywords = String(matchedProduct.seo.keywords).trim();
+    } else if (Array.isArray(matchedProduct.tags) && matchedProduct.tags.length > 0) {
+      keywords = [matchedProduct.title, matchedProduct.category, ...matchedProduct.tags, storeName].filter(Boolean).join(', ');
+    }
+    const rawProdImg = String(
+      matchedProduct.seo?.ogImage ||
+        (Array.isArray(matchedProduct.images) ? matchedProduct.images[0] : '') ||
+        seo?.ogImage ||
+        ''
+    ).trim();
+    resolvedOgImage = resolveAbsoluteSeoImageUrl(rawProdImg, originUrl, matchedProduct.id);
+    canonicalUrl = `${originUrl || storeBaseUrl}/product/${encodeURIComponent(prodSlug)}`;
+    ogType = 'product';
+    ogImageAlt = `${prodTitle} — ${storeName}`;
+  }
+
   if (title) {
     out = out.replace(/<title>[^<]*<\/title>/i, `<title>${escapeHtmlAttr(title)}</title>`);
-    out = out.replace(
-      /<meta\s+property="og:title"\s+content="[^"]*"\s*\/?>/i,
-      `<meta property="og:title" content="${escapeHtmlAttr(title)}" />`
-    );
-    out = out.replace(
-      /<meta\s+name="twitter:title"\s+content="[^"]*"\s*\/?>/i,
-      `<meta name="twitter:title" content="${escapeHtmlAttr(title)}" />`
-    );
+    out = upsertHtmlMetaTag(out, 'property', 'og:title', title);
+    out = upsertHtmlMetaTag(out, 'name', 'twitter:title', title);
   }
   if (desc) {
-    out = out.replace(
-      /<meta\s+name="description"\s+content="[^"]*"\s*\/?>/i,
-      `<meta name="description" content="${escapeHtmlAttr(desc)}" />`
-    );
-    out = out.replace(
-      /<meta\s+property="og:description"\s+content="[^"]*"\s*\/?>/i,
-      `<meta property="og:description" content="${escapeHtmlAttr(desc)}" />`
-    );
-    out = out.replace(
-      /<meta\s+name="twitter:description"\s+content="[^"]*"\s*\/?>/i,
-      `<meta name="twitter:description" content="${escapeHtmlAttr(desc)}" />`
-    );
+    out = upsertHtmlMetaTag(out, 'name', 'description', desc);
+    out = upsertHtmlMetaTag(out, 'property', 'og:description', desc);
+    out = upsertHtmlMetaTag(out, 'name', 'twitter:description', desc);
   }
   if (keywords !== undefined) {
-    out = out.replace(
-      /<meta\s+name="keywords"\s+content="[^"]*"\s*\/?>/i,
-      `<meta name="keywords" content="${escapeHtmlAttr(keywords)}" />`
+    out = upsertHtmlMetaTag(out, 'name', 'keywords', keywords);
+  }
+
+  out = upsertHtmlMetaTag(out, 'property', 'og:type', ogType);
+  out = upsertHtmlMetaTag(out, 'property', 'og:site_name', storeName);
+  out = upsertHtmlMetaTag(out, 'property', 'og:url', canonicalUrl);
+  out = upsertHtmlMetaTag(out, 'property', 'og:image', resolvedOgImage);
+  out = upsertHtmlMetaTag(out, 'property', 'og:image:secure_url', resolvedOgImage);
+  out = upsertHtmlMetaTag(out, 'property', 'og:image:alt', ogImageAlt);
+  out = upsertHtmlMetaTag(out, 'property', 'og:image:width', '1200');
+  out = upsertHtmlMetaTag(out, 'property', 'og:image:height', '630');
+  out = upsertHtmlMetaTag(out, 'name', 'twitter:card', 'summary_large_image');
+  out = upsertHtmlMetaTag(out, 'name', 'twitter:image', resolvedOgImage);
+  out = upsertHtmlMetaTag(out, 'name', 'twitter:image:alt', ogImageAlt);
+
+  if (matchedProduct) {
+    out = upsertHtmlMetaTag(out, 'property', 'product:price:amount', String(Number(matchedProduct.price || 0)));
+    out = upsertHtmlMetaTag(out, 'property', 'product:price:currency', 'BDT');
+    out = upsertHtmlMetaTag(
+      out,
+      'property',
+      'product:availability',
+      Number(matchedProduct.stock ?? 1) > 0 ? 'in stock' : 'out of stock'
     );
   }
-  const canonicalUrl = String(seo?.canonicalUrl || '').trim();
+
   if (canonicalUrl) {
     if (/<link\s+rel="canonical"/i.test(out)) {
       out = out.replace(/<link\s+rel="canonical"\s+href="[^"]*"\s*\/?>/i, `<link rel="canonical" href="${escapeHtmlAttr(canonicalUrl)}" />`);
@@ -7545,25 +8017,53 @@ function injectDynamicSeoIntoHtml(html: string): string {
   if (googleVerif && !out.includes('google-site-verification')) {
     out = out.replace('</head>', `  <meta name="google-site-verification" content="${escapeHtmlAttr(googleVerif)}" />\n</head>`);
   }
-  const storeName = String(saved?.settings?.storeName || 'BuyOne BD');
-  const structuredData = {
-    '@context': 'https://schema.org',
-    '@type': 'OnlineStore',
-    name: storeName,
-    description: desc || 'Bangladesh E-Commerce Store with Nationwide 64-District Cash on Delivery',
-    telephone: String(saved?.settings?.hotline || '+8801917942662'),
-    areaServed: 'BD',
-    potentialAction: {
-      '@type': 'SearchAction',
-      target: `${canonicalUrl || 'https://buyonebd.com'}/?q={search_term_string}`,
-      'query-input': 'required name=search_term_string'
-    }
-  };
-  if (!out.includes('application/ld+json')) {
-    out = out.replace(
-      '</head>',
-      `  <script type="application/ld+json">${JSON.stringify(structuredData)}</script>\n</head>`
-    );
+
+  const structuredData = matchedProduct
+    ? {
+        '@context': 'https://schema.org',
+        '@type': 'Product',
+        name: matchedProduct.title || matchedProduct.titleBn || storeName,
+        image: [
+          resolvedOgImage,
+          ...(Array.isArray(matchedProduct.images)
+            ? matchedProduct.images
+                .filter((u: any) => typeof u === 'string' && !u.startsWith('data:image/'))
+                .map((u: string) => resolveAbsoluteSeoImageUrl(u, originUrl, matchedProduct.id))
+            : [])
+        ].filter((v, idx, arr) => Boolean(v) && arr.indexOf(v) === idx),
+        description: desc || matchedProduct.title,
+        sku: matchedProduct.sku || matchedProduct.id,
+        brand: {
+          '@type': 'Brand',
+          name: matchedProduct.brand || storeName
+        },
+        offers: {
+          '@type': 'Offer',
+          url: canonicalUrl,
+          priceCurrency: 'BDT',
+          price: Number(matchedProduct.price || 0),
+          availability: Number(matchedProduct.stock ?? 1) > 0 ? 'https://schema.org/InStock' : 'https://schema.org/OutOfStock'
+        }
+      }
+    : {
+        '@context': 'https://schema.org',
+        '@type': 'OnlineStore',
+        name: storeName,
+        description: desc || 'Bangladesh E-Commerce Store with Nationwide 64-District Cash on Delivery',
+        telephone: String(saved?.settings?.hotline || '+8801917942662'),
+        areaServed: 'BD',
+        potentialAction: {
+          '@type': 'SearchAction',
+          target: `${storeBaseUrl}/?q={search_term_string}`,
+          'query-input': 'required name=search_term_string'
+        }
+      };
+
+  const jsonLdTag = `<script id="dynamic-jsonld" type="application/ld+json">${JSON.stringify(structuredData)}</script>`;
+  if (/<script[^>]*id=["']dynamic-jsonld["'][^>]*>[\s\S]*?<\/script>/i.test(out)) {
+    out = out.replace(/<script[^>]*id=["']dynamic-jsonld["'][^>]*>[\s\S]*?<\/script>/i, jsonLdTag);
+  } else if (!out.includes('application/ld+json')) {
+    out = out.replace('</head>', `  ${jsonLdTag}\n</head>`);
   }
   return out;
 }
@@ -13023,6 +13523,113 @@ Existing BN draft: ${String(existingDescriptionBn || '').slice(0, 300)}`;
     });
   });
 
+  // Public Social Preview / OpenGraph Image Proxy for Product Shares (handles data:image base64, local media, & external URLs)
+  app.get('/api/og-image/:productKey', async (req, res) => {
+    res.setHeader('Cache-Control', 'public, max-age=86400');
+    res.removeHeader('Pragma');
+    res.removeHeader('Expires');
+
+    const saved = loadStoreData() || {};
+    const rawKey = decodeURIComponent(String(req.params.productKey || '')).trim().toLowerCase();
+    const products: any[] = Array.isArray(saved.products) ? saved.products : [];
+    const prod =
+      products.find((p: any) => {
+        if (!p) return false;
+        const pId = String(p.id || '').trim().toLowerCase();
+        const pSlug = String(p.seo?.slug || '').trim().toLowerCase();
+        const pSku = String(p.sku || '').trim().toLowerCase();
+        return pId === rawKey || (pSlug && pSlug === rawKey) || (pSku && pSku === rawKey);
+      }) || null;
+
+    const rawImg = String(
+      prod?.seo?.ogImage ||
+        (Array.isArray(prod?.images) ? prod.images[0] : '') ||
+        saved?.settings?.seoSettings?.ogImage ||
+        ''
+    ).trim();
+
+    // Case 1: Base64 Data URI -> decode and send raw binary image
+    const dataMatch = rawImg.match(/^data:(image\/[a-zA-Z0-9+.-]+);base64,(.+)$/i);
+    if (dataMatch) {
+      try {
+        const mime = dataMatch[1].toLowerCase();
+        const buf = Buffer.from(dataMatch[2], 'base64');
+        res.setHeader('Content-Type', mime);
+        res.setHeader('Content-Length', String(buf.length));
+        return res.status(200).send(buf);
+      } catch {}
+    }
+
+    // Case 2: Local generated-media file
+    if (rawImg.startsWith('/generated-media/')) {
+      const fname = path.basename(rawImg.split('?')[0]);
+      const localPath = path.join(GENERATED_MEDIA_DIR, fname);
+      if (localPath.startsWith(GENERATED_MEDIA_DIR + path.sep) && fs.existsSync(localPath)) {
+        return res.sendFile(localPath);
+      }
+    }
+
+    // Case 3: Local public asset
+    if (rawImg.startsWith('/')) {
+      const rel = rawImg.split('?')[0].replace(/^\/+/, '');
+      const candidates = [
+        path.join(__dirname, 'public', rel),
+        path.join(__dirname, 'dist', rel),
+        path.join(__dirname, rel)
+      ];
+      for (const candidate of candidates) {
+        if (
+          (candidate.startsWith(path.join(__dirname, 'public') + path.sep) ||
+            candidate.startsWith(path.join(__dirname, 'dist') + path.sep)) &&
+          fs.existsSync(candidate) &&
+          fs.statSync(candidate).isFile()
+        ) {
+          return res.sendFile(candidate);
+        }
+      }
+    }
+
+    // Case 4: Remote http(s) URL -> proxy image bytes for reliable social crawler rendering (fallback 302)
+    if (/^https?:\/\//i.test(rawImg)) {
+      try {
+        const ctrl = new AbortController();
+        const timer = setTimeout(() => ctrl.abort(), 4500);
+        const imgResp = await fetch(rawImg, {
+          signal: ctrl.signal,
+          headers: { 'User-Agent': 'BuyOneBD-OGImageProxy/1.0' }
+        });
+        clearTimeout(timer);
+        if (imgResp.ok) {
+          const contentType = imgResp.headers.get('content-type') || 'image/jpeg';
+          if (contentType.startsWith('image/')) {
+            const arrBuf = await imgResp.arrayBuffer();
+            const buf = Buffer.from(arrBuf);
+            res.setHeader('Content-Type', contentType);
+            res.setHeader('Content-Length', String(buf.length));
+            return res.status(200).send(buf);
+          }
+        }
+      } catch {
+        return res.redirect(302, rawImg);
+      }
+      return res.redirect(302, rawImg);
+    }
+
+    // Final clean SVG branded product card fallback
+    const storeName = escapeHtmlAttr(String(saved?.settings?.storeName || 'BuyOne BD'));
+    const prodName = escapeHtmlAttr(String(prod?.title || storeName).slice(0, 56));
+    const priceLabel = prod?.price ? `BDT ${Number(prod.price).toLocaleString()}` : '64-District Cash on Delivery';
+    const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630" viewBox="0 0 1200 630">
+  <defs><linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#022c22"/><stop offset="100%" stop-color="#065f46"/></linearGradient></defs>
+  <rect width="1200" height="630" fill="url(#bg)"/>
+  <text x="80" y="180" fill="#34d399" font-family="Arial, sans-serif" font-size="36" font-weight="bold">${storeName}</text>
+  <text x="80" y="290" fill="#ffffff" font-family="Arial, sans-serif" font-size="52" font-weight="bold">${prodName}</text>
+  <text x="80" y="390" fill="#a7f3d0" font-family="Arial, sans-serif" font-size="40" font-weight="bold">${escapeHtmlAttr(priceLabel)}</text>
+</svg>`;
+    res.setHeader('Content-Type', 'image/svg+xml; charset=utf-8');
+    return res.status(200).send(svg);
+  });
+
   app.get('/api/health', (_req, res) => {
     return res.json({
       ok: true,
@@ -13047,16 +13654,22 @@ Existing BN draft: ${String(existingDescriptionBn || '').slice(0, 300)}`;
     });
     app.use(async (req, res, next) => {
       const accept = String(req.headers.accept || '');
-      const isHtmlNav =
-        req.method === 'GET' &&
-        accept.includes('text/html') &&
-        !req.originalUrl.startsWith('/api/') &&
-        !req.originalUrl.startsWith('/ws') &&
-        !req.originalUrl.includes('.');
+      const urlPath = (req.originalUrl || '/').split('?')[0];
+      const wantsHtml = !accept || accept.includes('text/html') || accept.includes('*/*');
+      const isViteOrAsset =
+        urlPath.startsWith('/api/') ||
+        urlPath.startsWith('/ws') ||
+        urlPath.startsWith('/@') ||
+        urlPath.startsWith('/src/') ||
+        urlPath.startsWith('/node_modules/') ||
+        urlPath.startsWith('/assets/') ||
+        urlPath.startsWith('/generated-media/') ||
+        path.basename(urlPath).includes('.');
+      const isHtmlNav = req.method === 'GET' && wantsHtml && !isViteOrAsset;
       if (!isHtmlNav) return next();
       try {
         const rawHtml = fs.readFileSync(path.join(__dirname, 'index.html'), 'utf-8');
-        const seoHtml = injectDynamicSeoIntoHtml(rawHtml);
+        const seoHtml = injectDynamicSeoIntoHtml(rawHtml, req.originalUrl, req);
         const transformed = await vite.transformIndexHtml(req.originalUrl, seoHtml);
         res
           .status(200)
@@ -13075,7 +13688,7 @@ Existing BN draft: ${String(existingDescriptionBn || '').slice(0, 300)}`;
   } else {
     app.use('/assets', express.static(path.join(__dirname, 'dist', 'assets'), { maxAge: '365d', immutable: true }));
     app.use(express.static(path.join(__dirname, 'dist'), { index: false, maxAge: '0' }));
-    app.get('*', (_req, res) => {
+    app.get('*', (req, res) => {
       try {
         const rawHtml = fs.readFileSync(path.join(__dirname, 'dist', 'index.html'), 'utf-8');
         res
@@ -13086,7 +13699,7 @@ Existing BN draft: ${String(existingDescriptionBn || '').slice(0, 300)}`;
             Pragma: 'no-cache',
             Expires: '0'
           })
-          .send(injectDynamicSeoIntoHtml(rawHtml));
+          .send(injectDynamicSeoIntoHtml(rawHtml, req.originalUrl, req));
       } catch {
         res.sendFile(path.join(__dirname, 'dist', 'index.html'));
       }

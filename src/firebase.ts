@@ -2521,4 +2521,92 @@ export async function runFirebaseDiagnostics(): Promise<{
   };
 }
 
+export async function exportAllFirestoreCollectionsForBackup(): Promise<{
+  projectId: string;
+  databaseId: string;
+  exportedAt: string;
+  isAdminAuthenticated: boolean;
+  collections: Record<string, any>;
+  errors: string[];
+}> {
+  const collections: Record<string, any> = {};
+  const errors: string[] = [];
+  const isAdmin = await canCurrentUserAdministerFirestore();
+
+  try {
+    const sfSnap = await getDoc(doc(db, 'storefront', 'public')).catch((err) => {
+      handleFirestoreError(err, OperationType.GET, 'storefront/public');
+    });
+    collections.storefront_public = sfSnap && sfSnap.exists() ? sfSnap.data() : null;
+  } catch (err) {
+    errors.push(`storefront/public: ${extractFirestoreErrorReason(err)}`);
+  }
+
+  const publicCollections = ['products', 'reviews', 'media_library', 'blog_posts'] as const;
+  for (const colName of publicCollections) {
+    try {
+      const snap = await getDocs(collection(db, colName)).catch((err) => {
+        handleFirestoreError(err, OperationType.LIST, colName);
+      });
+      collections[colName] = snap ? snap.docs.map((d) => ({ _docId: d.id, ...d.data() })) : [];
+    } catch (err) {
+      errors.push(`${colName}: ${extractFirestoreErrorReason(err)}`);
+    }
+  }
+
+  if (isAdmin) {
+    try {
+      const privSnap = await getDoc(doc(db, 'admin_config', 'private')).catch((err) => {
+        handleFirestoreError(err, OperationType.GET, 'admin_config/private');
+      });
+      collections.admin_config_private = privSnap && privSnap.exists() ? privSnap.data() : null;
+    } catch (err) {
+      errors.push(`admin_config/private: ${extractFirestoreErrorReason(err)}`);
+    }
+
+    const adminCollections = [
+      'orders',
+      'customers',
+      'wallet_topups',
+      'abandoned_carts',
+      'price_alerts',
+      'waitlist',
+      'resellers',
+      'reseller_payouts',
+      'reseller_topups',
+      'wholesalers',
+      'wholesale_quotes',
+      'affiliates',
+      'affiliate_conversions',
+      'affiliate_payouts',
+      'staff_users',
+      'ai_review_queue'
+    ] as const;
+
+    for (const colName of adminCollections) {
+      try {
+        const snap = await getDocs(collection(db, colName)).catch((err) => {
+          handleFirestoreError(err, OperationType.LIST, colName);
+        });
+        collections[colName] = snap ? snap.docs.map((d) => ({ _docId: d.id, ...d.data() })) : [];
+      } catch (err) {
+        errors.push(`${colName}: ${extractFirestoreErrorReason(err)}`);
+      }
+    }
+  } else {
+    errors.push(
+      'Private admin Firestore collections require Google Admin sign-in (buyonebd@gmail.com). Public Firestore collections + Express databases were exported cleanly.'
+    );
+  }
+
+  return {
+    projectId: FIREBASE_PROJECT_ID,
+    databaseId: FIREBASE_DATABASE_ID,
+    exportedAt: new Date().toISOString(),
+    isAdminAuthenticated: isAdmin,
+    collections,
+    errors
+  };
+}
+
 export { collection, doc, query, where };

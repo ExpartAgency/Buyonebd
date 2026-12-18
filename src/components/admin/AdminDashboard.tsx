@@ -96,10 +96,12 @@ import {
 } from 'lucide-react';
 import { useStore } from '../../context/StoreContext';
 import { BUSINESS_THEME_PRESETS, STARTER_DEMO_PRODUCT_IDS } from '../../data/initialData';
+import JSZip from 'jszip';
 import {
   FIREBASE_PROJECT_ID,
   FIREBASE_DATABASE_ID,
-  FirebaseDiagnosticStep
+  FirebaseDiagnosticStep,
+  exportAllFirestoreCollectionsForBackup
 } from '../../firebase';
 import {
   Product,
@@ -512,7 +514,199 @@ export const AdminDashboard: React.FC = () => {
   const [domainCopied, setDomainCopied] = useState(false);
   const [hostingTarget, setHostingTarget] = useState<'vercel' | 'node_vps' | 'firebase_hosting'>('vercel');
   const [isRestoringBackup, setIsRestoringBackup] = useState(false);
+  const [isDownloadingFullBackup, setIsDownloadingFullBackup] = useState(false);
+  const [backupProgressLabel, setBackupProgressLabel] = useState('');
   const [hostingStatusInfo, setHostingStatusInfo] = useState<{ checked: boolean; expressActive: boolean } | null>(null);
+
+  const escapeSqlValClient = (val: any): string => {
+    if (val === null || val === undefined) return 'NULL';
+    return `'${String(val)
+      .replace(/\\/g, '\\\\')
+      .replace(/\0/g, '\\0')
+      .replace(/\n/g, '\\n')
+      .replace(/\r/g, '\\r')
+      .replace(/'/g, "''")}'`;
+  };
+
+  const triggerBlobDownload = (blob: Blob, filename: string) => {
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
+  };
+
+  const buildFullSqlDumpClient = (snapshot: Record<string, any>, rawPrefix = 'buyone_') => {
+    const p = String(rawPrefix || 'buyone_').replace(/[^a-zA-Z0-9_]/g, '') || 'buyone_';
+    const lines: string[] = [
+      `-- BuyOne BD Complete Database SQL Backup (Schema + All Data Records)`,
+      `-- Generated At: ${new Date().toISOString()}`,
+      `SET NAMES utf8mb4;`,
+      `SET FOREIGN_KEY_CHECKS = 0;`,
+      ``,
+      `CREATE TABLE IF NOT EXISTS \`${p}store_kv\` (\`kv_key\` VARCHAR(100) NOT NULL PRIMARY KEY, \`kv_value\` LONGTEXT NOT NULL, \`updated_at\` TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;`,
+      `CREATE TABLE IF NOT EXISTS \`${p}orders\` (\`id\` VARCHAR(64) NOT NULL PRIMARY KEY, \`customer_name\` VARCHAR(160) NOT NULL, \`customer_phone\` VARCHAR(32) NOT NULL, \`district\` VARCHAR(120) NOT NULL, \`total\` DECIMAL(12,2) NOT NULL DEFAULT 0, \`status\` VARCHAR(32) NOT NULL DEFAULT 'pending', \`source\` VARCHAR(16) NOT NULL DEFAULT 'online', \`payload_json\` LONGTEXT NOT NULL, \`created_at\` VARCHAR(64) NOT NULL, \`updated_at\` TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;`,
+      `CREATE TABLE IF NOT EXISTS \`${p}products\` (\`id\` VARCHAR(64) NOT NULL PRIMARY KEY, \`title\` VARCHAR(255) NOT NULL, \`category\` VARCHAR(120) DEFAULT '', \`price\` DECIMAL(12,2) NOT NULL DEFAULT 0, \`stock\` INT NOT NULL DEFAULT 0, \`barcode\` VARCHAR(120) DEFAULT '', \`payload_json\` LONGTEXT NOT NULL, \`updated_at\` TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;`,
+      `CREATE TABLE IF NOT EXISTS \`${p}customers\` (\`phone\` VARCHAR(32) NOT NULL PRIMARY KEY, \`name\` VARCHAR(160) NOT NULL, \`email\` VARCHAR(160) DEFAULT '', \`wallet_balance\` DECIMAL(12,2) DEFAULT 0, \`loyalty_points\` INT DEFAULT 0, \`payload_json\` LONGTEXT NOT NULL, \`updated_at\` TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;`,
+      ``
+    ];
+    const kvEntries: [string, any][] = [
+      ['full_backup_json', snapshot],
+      ['settings_json', snapshot.settings || {}],
+      ['categories_json', snapshot.categories || []],
+      ['sliders_json', snapshot.sliders || []],
+      ['reviews_json', snapshot.reviews || []],
+      ['resellers_json', snapshot.resellers || []],
+      ['wholesalers_json', snapshot.wholesalers || []],
+      ['affiliates_json', snapshot.affiliates || []],
+      ['blogs_json', snapshot.blogs || []],
+      ['waitlist_json', snapshot.waitlist || []],
+      ['abandoned_carts_json', snapshot.abandonedCarts || []],
+      ['expenses_json', snapshot.expenses || []]
+    ];
+    for (const [k, v] of kvEntries) {
+      lines.push(`INSERT INTO \`${p}store_kv\` (\`kv_key\`, \`kv_value\`) VALUES (${escapeSqlValClient(k)}, ${escapeSqlValClient(JSON.stringify(v))}) ON DUPLICATE KEY UPDATE \`kv_value\` = VALUES(\`kv_value\`);`);
+    }
+    for (const ord of Array.isArray(snapshot.orders) ? snapshot.orders : []) {
+      if (!ord?.id) continue;
+      lines.push(`INSERT INTO \`${p}orders\` (\`id\`, \`customer_name\`, \`customer_phone\`, \`district\`, \`total\`, \`status\`, \`source\`, \`payload_json\`, \`created_at\`) VALUES (${escapeSqlValClient(ord.id)}, ${escapeSqlValClient(ord.customer?.name || 'Customer')}, ${escapeSqlValClient(ord.customer?.phone || '')}, ${escapeSqlValClient(ord.customer?.district || '')}, ${Number(ord.pricing?.total || 0)}, ${escapeSqlValClient(ord.status || 'pending')}, ${escapeSqlValClient(ord.source || 'online')}, ${escapeSqlValClient(JSON.stringify(ord))}, ${escapeSqlValClient(ord.createdAt || new Date().toISOString())}) ON DUPLICATE KEY UPDATE \`status\` = VALUES(\`status\`), \`payload_json\` = VALUES(\`payload_json\`);`);
+    }
+    for (const prod of Array.isArray(snapshot.products) ? snapshot.products : []) {
+      if (!prod?.id) continue;
+      lines.push(`INSERT INTO \`${p}products\` (\`id\`, \`title\`, \`category\`, \`price\`, \`stock\`, \`barcode\`, \`payload_json\`) VALUES (${escapeSqlValClient(prod.id)}, ${escapeSqlValClient(prod.title || 'Product')}, ${escapeSqlValClient(prod.category || '')}, ${Number(prod.price || 0)}, ${Math.round(Number(prod.stock || 0))}, ${escapeSqlValClient(prod.barcode || prod.sku || '')}, ${escapeSqlValClient(JSON.stringify(prod))}) ON DUPLICATE KEY UPDATE \`title\` = VALUES(\`title\`), \`price\` = VALUES(\`price\`), \`stock\` = VALUES(\`stock\`), \`payload_json\` = VALUES(\`payload_json\`);`);
+    }
+    for (const cust of Array.isArray(snapshot.customerAccounts) ? snapshot.customerAccounts : []) {
+      if (!cust?.phone) continue;
+      lines.push(`INSERT INTO \`${p}customers\` (\`phone\`, \`name\`, \`email\`, \`wallet_balance\`, \`loyalty_points\`, \`payload_json\`) VALUES (${escapeSqlValClient(cust.phone)}, ${escapeSqlValClient(cust.name || 'Customer')}, ${escapeSqlValClient(cust.email || '')}, ${Number(cust.walletBalance || 0)}, ${Math.round(Number(cust.loyaltyPoints || 0))}, ${escapeSqlValClient(JSON.stringify(cust))}) ON DUPLICATE KEY UPDATE \`name\` = VALUES(\`name\`), \`wallet_balance\` = VALUES(\`wallet_balance\`), \`payload_json\` = VALUES(\`payload_json\`);`);
+    }
+    lines.push('', `SET FOREIGN_KEY_CHECKS = 1;`, '');
+    return lines.join('\n');
+  };
+
+  const handleDownloadFullSystemBackup = async (mode: 'full_zip' | 'db_zip' | 'sql_only') => {
+    const dateStamp = new Date().toISOString().split('T')[0];
+    setIsDownloadingFullBackup(true);
+    try {
+      const memSnapshot = exportFullDatabaseBackup();
+      const prefix = settings.hostingerDbSettings?.tablePrefix || 'buyone_';
+
+      if (mode === 'sql_only') {
+        setBackupProgressLabel(at('SQL ডাটাবেস ফাইল তৈরি হচ্ছে...', 'Generating full SQL dump...'));
+        let sqlText = '';
+        try {
+          const r = await fetch(`/api/store/backup/sql-dump?prefix=${encodeURIComponent(prefix)}`, {
+            headers: getAdminAuthHeaders()
+          });
+          if (r.ok) sqlText = await r.text();
+        } catch {}
+        if (!sqlText) sqlText = buildFullSqlDumpClient(memSnapshot, prefix);
+        triggerBlobDownload(
+          new Blob([sqlText], { type: 'application/sql;charset=utf-8' }),
+          `buyonebd-database-full-${dateStamp}.sql`
+        );
+        addToast('success', at('পূর্ণ SQL ব্যাকআপ ডাউনলোড হয়েছে!', 'Full SQL Database Downloaded!'), `buyonebd-database-full-${dateStamp}.sql`);
+        return;
+      }
+
+      let zip = new JSZip();
+      let serverIncludedWebsite = false;
+
+      if (mode === 'full_zip') {
+        setBackupProgressLabel(at('ওয়েবসাইট সোর্স ও সার্ভার ডাটাবেস সংগ্রহ হচ্ছে...', 'Bundling full website & Express databases...'));
+        try {
+          const archiveRes = await fetch('/api/store/backup/full-archive', {
+            headers: getAdminAuthHeaders()
+          });
+          if (archiveRes.ok) {
+            const arrBuf = await archiveRes.arrayBuffer();
+            zip = await JSZip.loadAsync(arrBuf);
+            serverIncludedWebsite = true;
+          }
+        } catch {}
+      }
+
+      setBackupProgressLabel(at('Cloud Firestore ডাটাবেস স্ন্যাপশট নেওয়া হচ্ছে...', 'Capturing live Cloud Firestore collections...'));
+      const firestoreSnapshot = await exportAllFirestoreCollectionsForBackup().catch((err) => ({
+        error: String(err || 'Firestore export warning'),
+        exportedAt: new Date().toISOString()
+      }));
+
+      const dbFolder = zip.folder('databases');
+      dbFolder?.file('in-memory-store-backup.json', JSON.stringify(memSnapshot, null, 2));
+      dbFolder?.file('firestore-cloud-live.json', JSON.stringify(firestoreSnapshot, null, 2));
+      if (!dbFolder?.file('buyonebd-database-full.sql')) {
+        dbFolder?.file('buyonebd-database-full.sql', buildFullSqlDumpClient(memSnapshot, prefix));
+      }
+
+      if (mode === 'full_zip' && !serverIncludedWebsite) {
+        try {
+          const htmlRes = await fetch('/');
+          if (htmlRes.ok) {
+            zip.folder('website')?.file('rendered-index.html', await htmlRes.text());
+          }
+        } catch {}
+        zip.file(
+          'BACKUP_NOTE.txt',
+          'Note: Live Cloud Firestore & In-Memory Store Databases + SQL Data Dump are included. Sign in with Express Backend Active for full /website/src server files bundle.'
+        );
+      }
+
+      setBackupProgressLabel(at('ZIP আর্কাইভ কম্প্রেস হচ্ছে...', 'Compressing .ZIP archive...'));
+      const finalBlob = await zip.generateAsync({
+        type: 'blob',
+        compression: 'DEFLATE',
+        compressionOptions: { level: 6 }
+      });
+
+      const fname =
+        mode === 'full_zip'
+          ? `buyonebd-full-website-and-databases-${dateStamp}.zip`
+          : `buyonebd-all-databases-${dateStamp}.zip`;
+      triggerBlobDownload(finalBlob, fname);
+      addToast(
+        'success',
+        at('পূর্ণ ব্যাকআপ ডাউনলোড সম্পন্ন!', 'Complete Backup Downloaded!'),
+        fname
+      );
+    } catch (err: any) {
+      addToast('error', at('ব্যাকআপ ত্রুটি', 'Backup Error'), err?.message || 'Failed to generate backup archive');
+    } finally {
+      setIsDownloadingFullBackup(false);
+      setBackupProgressLabel('');
+    }
+  };
+
+  const handleImportBackupArchiveFile = async (file: File) => {
+    setIsRestoringBackup(true);
+    try {
+      if (file.name.toLowerCase().endsWith('.zip')) {
+        const buf = await file.arrayBuffer();
+        const zip = await JSZip.loadAsync(buf);
+        const primaryFile =
+          zip.file('databases/store-primary.json') ||
+          zip.file('databases/in-memory-store-backup.json') ||
+          zip.file('databases/store-rolling-backup.json');
+        if (!primaryFile) {
+          addToast('error', at('অবৈধ ZIP ব্যাকআপ', 'Invalid ZIP Backup'), at('ZIP ফাইলে ডাটাবেস JSON পাওয়া যায়নি।', 'No store backup JSON found inside ZIP archive.'));
+          return;
+        }
+        const jsonText = await primaryFile.async('string');
+        const parsed = JSON.parse(jsonText);
+        await restoreDatabaseFromBackup(parsed, true);
+      } else {
+        const text = await file.text();
+        const parsed = JSON.parse(text);
+        await restoreDatabaseFromBackup(parsed, true);
+      }
+    } catch {
+      addToast('error', at('অবৈধ ফাইল', 'Invalid Backup File'), at('সঠিক ব্যাকআপ JSON বা ZIP ফাইল দিন।', 'Could not parse JSON or ZIP backup file.'));
+    } finally {
+      setIsRestoringBackup(false);
+    }
+  };
 
   // Hostinger MySQL / Shared Hosting DB Console State
   const [hostingerStatus, setHostingerStatus] = useState<{ ok: boolean; message: string; tables?: string[] } | null>(null);
@@ -16119,69 +16313,89 @@ export const AdminDashboard: React.FC = () => {
                   </div>
                 </div>
 
-                {/* Full Database Backup Export / Import (Disaster Recovery & Host Migration) */}
-                <div className="p-5 rounded-2xl bg-slate-900 border border-slate-800 space-y-4">
-                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                {/* Complete Backup Center (All Databases + Full Website .ZIP, .SQL, Cloud Firestore & Restore) */}
+                <div className="p-5 rounded-2xl bg-slate-900 border border-emerald-500/35 space-y-4">
+                  <div className="flex flex-col gap-3">
                     <div>
                       <h4 className="text-sm font-black text-white flex items-center gap-2">
                         <Database className="w-4 h-4 text-emerald-400" />
-                        <span>{at('সম্পূর্ণ ওয়েবসাইট ডাটাবেস ব্যাকআপ ও রিস্টোর (.json)', 'Full Website Database Backup & Restore (.json)')}</span>
+                        <span>{at('সম্পূর্ণ ওয়েবসাইট ও সকল ডাটাবেস ব্যাকআপ (.zip / .sql / .json)', 'Complete Website & All Databases Backup Center (.zip / .sql / .json)')}</span>
                       </h4>
-                      <p className="text-xs text-slate-400 mt-0.5">
+                      <p className="text-xs text-slate-400 mt-1">
                         {at(
-                          'আপনার পুরো স্টোরের সব পণ্য, অর্ডার, কাস্টমার, ওয়ালেট, রিভিউ ও সেটিংস এক ফাইলে ডাউনলোড করুন বা যেকোনো নতুন হোস্টিংয়ে আপলোড করে রিস্টোর করুন।',
-                          'Download a portable JSON snapshot of all products, orders, customers, wallets, reviews & settings, or upload a backup file on any host.'
+                          'এক ক্লিকে আপনার পুরো ওয়েবসাইটের সকল ফাইল (Source Code, Media, Server) এবং সব ডাটাবেস (Express JSON, Live Cloud Firestore, Hostinger MySQL + Full SQL Data Dump) ডাউনলোড বা রিস্টোর করুন।',
+                          'One-click download bundling the complete website codebase & media together with all databases (Primary & Rolling JSON, Live Cloud Firestore, Hostinger MySQL & Full SQL Dump), or restore from any .json/.zip archive.'
                         )}
                       </p>
+                      {backupProgressLabel && (
+                        <p className="text-xs font-bold text-emerald-400 mt-1.5 flex items-center gap-1.5">
+                          <RefreshCw className="w-3.5 h-3.5 animate-spin" />
+                          <span>{backupProgressLabel}</span>
+                        </p>
+                      )}
                     </div>
-                    <div className="flex flex-wrap items-center gap-2 shrink-0">
+
+                    <div className="flex flex-wrap items-center gap-2">
+                      <button
+                        type="button"
+                        disabled={isDownloadingFullBackup}
+                        onClick={() => handleDownloadFullSystemBackup('full_zip')}
+                        className="px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white text-xs font-black flex items-center gap-1.5 cursor-pointer shadow-lg shadow-emerald-950/50"
+                      >
+                        <Download className="w-3.5 h-3.5" />
+                        <span>{at('পূর্ণ ওয়েবসাইট + সকল ডাটাবেস (.zip)', 'Full Website + All Databases (.zip)')}</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        disabled={isDownloadingFullBackup}
+                        onClick={() => handleDownloadFullSystemBackup('db_zip')}
+                        className="px-3.5 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+                      >
+                        <Database className="w-3.5 h-3.5" />
+                        <span>{at('সকল ডাটাবেস বান্ডিল (.zip)', 'All Databases Bundle (.zip)')}</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        disabled={isDownloadingFullBackup}
+                        onClick={() => handleDownloadFullSystemBackup('sql_only')}
+                        className="px-3.5 py-2.5 rounded-xl bg-sky-600 hover:bg-sky-500 disabled:opacity-50 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+                      >
+                        <FileCode2 className="w-3.5 h-3.5" />
+                        <span>{at('সম্পূর্ণ ডাটা SQL ডাম্প (.sql)', 'Full Database Data (.sql)')}</span>
+                      </button>
+
                       <button
                         type="button"
                         onClick={() => {
                           const data = exportFullDatabaseBackup();
-                          const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
-                          const url = URL.createObjectURL(blob);
-                          const a = document.createElement('a');
                           const dateStamp = new Date().toISOString().split('T')[0];
-                          a.href = url;
-                          a.download = `buyonebd-database-backup-${dateStamp}.json`;
-                          document.body.appendChild(a);
-                          a.click();
-                          document.body.removeChild(a);
-                          URL.revokeObjectURL(url);
-                          addToast('success', at('ব্যাকআপ ডাউনলোড শুরু হয়েছে', 'Backup Downloaded'), `buyonebd-database-backup-${dateStamp}.json`);
+                          triggerBlobDownload(
+                            new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' }),
+                            `buyonebd-database-backup-${dateStamp}.json`
+                          );
+                          addToast('success', at('JSON ব্যাকআপ ডাউনলোড শুরু হয়েছে', 'JSON Backup Downloaded'), `buyonebd-database-backup-${dateStamp}.json`);
                         }}
-                        className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+                        className="px-3.5 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 text-xs font-bold flex items-center gap-1.5 cursor-pointer"
                       >
-                        <Download className="w-3.5 h-3.5" />
-                        <span>{at('পূর্ণ ডাটাবেস ব্যাকআপ (.json)', 'Export Full Backup (.json)')}</span>
+                        <Download className="w-3.5 h-3.5 text-emerald-400" />
+                        <span>{at('JSON স্ন্যাপশট (.json)', 'Export JSON Snapshot')}</span>
                       </button>
 
-                      <label className="px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 text-xs font-bold flex items-center gap-1.5 cursor-pointer">
+                      <label className="px-3.5 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 text-xs font-bold flex items-center gap-1.5 cursor-pointer">
                         <Upload className="w-3.5 h-3.5 text-sky-400" />
-                        <span>{isRestoringBackup ? at('রিস্টোর হচ্ছে...', 'Restoring...') : at('ব্যাকআপ ফাইল রিস্টোর করুন', 'Import / Restore Backup')}</span>
+                        <span>{isRestoringBackup ? at('রিস্টোর হচ্ছে...', 'Restoring...') : at('রিস্টোর করুন (.json / .zip)', 'Import / Restore (.json / .zip)')}</span>
                         <input
                           type="file"
-                          accept=".json,application/json"
+                          accept=".json,.zip,application/json,application/zip"
                           className="hidden"
                           disabled={isRestoringBackup}
-                          onChange={(e) => {
+                          onChange={async (e) => {
                             const file = e.target.files?.[0];
                             if (!file) return;
-                            setIsRestoringBackup(true);
-                            const reader = new FileReader();
-                            reader.onload = async (ev) => {
-                              try {
-                                const parsed = JSON.parse(String(ev.target?.result || '{}'));
-                                await restoreDatabaseFromBackup(parsed, true);
-                              } catch {
-                                addToast('error', at('অবৈধ ফাইল', 'Invalid JSON'), at('সঠিক ব্যাকআপ JSON ফাইল দিন।', 'Could not parse JSON backup file.'));
-                              } finally {
-                                setIsRestoringBackup(false);
-                                e.target.value = '';
-                              }
-                            };
-                            reader.readAsText(file);
+                            await handleImportBackupArchiveFile(file);
+                            e.target.value = '';
                           }}
                         />
                       </label>
@@ -17165,24 +17379,33 @@ echo json_encode(['success' => false, 'error' => 'Unknown action']);
                       </label>
                     </div>
 
-                    <button
-                      type="button"
-                      onClick={() => {
-                        const backup = exportFullDatabaseBackup();
-                        const blob = new Blob([JSON.stringify(backup, null, 2)], { type: 'application/json' });
-                        const url = URL.createObjectURL(blob);
-                        const a = document.createElement('a');
-                        a.href = url;
-                        a.download = `buyonebd-backup-${new Date().toISOString().slice(0, 10)}.json`;
-                        a.click();
-                        URL.revokeObjectURL(url);
-                        addToast('success', at('ব্যাকআপ ডাউনলোড হয়েছে', 'Full Backup Downloaded'), '');
-                      }}
-                      className="w-full py-2 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-sky-300 font-bold flex items-center justify-center gap-2 cursor-pointer"
-                    >
-                      <Download className="w-3.5 h-3.5" />
-                      <span>{at('সম্পূর্ণ ওয়েবসাইট JSON ব্যাকআপ ডাউনলোড', 'Download Full JSON Store Backup')}</span>
-                    </button>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                      <button
+                        type="button"
+                        disabled={isDownloadingFullBackup}
+                        onClick={() => handleDownloadFullSystemBackup('full_zip')}
+                        className="w-full py-2.5 px-3 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white font-bold flex items-center justify-center gap-2 cursor-pointer"
+                      >
+                        <Download className="w-3.5 h-3.5" />
+                        <span>{at('সম্পূর্ণ ওয়েবসাইট + ডাটাবেস (.zip)', 'Full Website + All Databases (.zip)')}</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const backup = exportFullDatabaseBackup();
+                          triggerBlobDownload(
+                            new Blob([JSON.stringify(backup, null, 2)], { type: 'application/json' }),
+                            `buyonebd-backup-${new Date().toISOString().slice(0, 10)}.json`
+                          );
+                          addToast('success', at('ব্যাকআপ ডাউনলোড হয়েছে', 'Full Backup Downloaded'), '');
+                        }}
+                        className="w-full py-2.5 px-3 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-sky-300 font-bold flex items-center justify-center gap-2 cursor-pointer"
+                      >
+                        <Download className="w-3.5 h-3.5" />
+                        <span>{at('JSON ডাটাবেস ব্যাকআপ ডাউনলোড', 'Download JSON Store Backup')}</span>
+                      </button>
+                    </div>
                   </div>
 
                   {/* Checkout Anti-Bot & Blacklisted Phone Firewall */}

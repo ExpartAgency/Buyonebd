@@ -407,11 +407,26 @@ export const ProductDetailModal: React.FC<ProductDetailModalProps> = ({
     addToCart(product, quantity, activeColor, activeSize, selectedAttributes);
   };
 
-  const handleShare = () => {
+  const handleShare = async () => {
+    const shareTitle = `${lang === 'bn' ? product.titleBn : product.title} — ৳${product.price.toLocaleString()}`;
+    if (typeof navigator !== 'undefined' && typeof navigator.share === 'function') {
+      try {
+        await navigator.share({
+          title: shareTitle,
+          text: shareTitle,
+          url: canonicalProductUrl
+        });
+        return;
+      } catch {}
+    }
     if (navigator.clipboard) {
       navigator.clipboard.writeText(canonicalProductUrl).catch(() => {});
     }
-    addToast('info', t('লিংক কপি হয়েছে!', 'Link Copied!'), canonicalProductUrl);
+    addToast(
+      'info',
+      t('লিংক কপি হয়েছে!', 'Link Copied!'),
+      t('সোশ্যাল মিডিয়ায় শেয়ার করলে পণ্যের ছবি দেখাবে: ', 'Social share preview active: ') + canonicalProductUrl
+    );
   };
 
   const handleReviewSubmit = (e: React.FormEvent) => {
@@ -1018,6 +1033,22 @@ export const ProductDetailModal: React.FC<ProductDetailModalProps> = ({
                     </div>
                     <div className="flex items-center gap-1.5 text-[10px] font-mono text-slate-600 dark:text-slate-300 bg-white dark:bg-slate-900 px-2 py-1 rounded-lg border border-emerald-100 dark:border-slate-800">
                       <span className="truncate flex-1">{canonicalProductUrl}</span>
+                      <a
+                        href={`https://www.facebook.com/sharer/sharer.php?u=${encodeURIComponent(canonicalProductUrl)}`}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="px-1.5 py-0.5 rounded bg-blue-600 hover:bg-blue-500 text-white font-sans font-bold shrink-0"
+                      >
+                        FB
+                      </a>
+                      <a
+                        href={`https://wa.me/?text=${encodeURIComponent(`${lang === 'bn' ? product.titleBn : product.title} — ${canonicalProductUrl}`)}`}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="px-1.5 py-0.5 rounded bg-emerald-600 hover:bg-emerald-500 text-white font-sans font-bold shrink-0"
+                      >
+                        WA
+                      </a>
                       <button
                         type="button"
                         onClick={handleShare}

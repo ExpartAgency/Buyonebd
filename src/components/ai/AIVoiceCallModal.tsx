@@ -15,9 +15,14 @@ import {
   ChevronDown,
   ChevronUp,
   Send,
-  Headphones
+  Headphones,
+  CalendarClock,
+  BadgeCheck,
+  Truck,
+  Globe
 } from 'lucide-react';
 import { useStore } from '../../context/StoreContext';
+import { DEFAULT_SHOP_ASSISTANT_AVATAR } from '../../assets/defaultAssets';
 import { audioEngine } from '../../utils/soundEffects';
 import {
   preloadStudioTts,
@@ -53,9 +58,11 @@ export const AIVoiceCallModal: React.FC = () => {
   const [isMuted, setIsMuted] = useState(false);
   const [isSpeakerOn, setIsSpeakerOn] = useState(true);
   const [aiSpeaking, setAiSpeaking] = useState(false);
+  const [isThinkingReply, setIsThinkingReply] = useState(false);
   const [showOrderDetails, setShowOrderDetails] = useState(true);
+  const [callLang, setCallLang] = useState<'bn' | 'en'>(lang === 'en' ? 'en' : 'bn');
   const [transcript, setTranscript] = useState<{ speaker: 'ai' | 'customer'; text: string; textBn: string; time: string }[]>([]);
-  const [callPhase, setCallPhase] = useState<'greeting' | 'confirming' | 'finished_confirmed' | 'finished_cancelled'>('greeting');
+  const [callPhase, setCallPhase] = useState<'greeting' | 'confirming' | 'finished_confirmed' | 'finished_cancelled' | 'finished_callback'>('greeting');
   const [liveTalkInput, setLiveTalkInput] = useState('');
   const [isListeningMic, setIsListeningMic] = useState(false);
 
@@ -67,12 +74,20 @@ export const AIVoiceCallModal: React.FC = () => {
   const isSpeakerOnRef = useRef<boolean>(true);
   isSpeakerOnRef.current = isSpeakerOn;
 
+  useEffect(() => {
+    setCallLang(lang === 'en' ? 'en' : 'bn');
+  }, [lang, activeCallOrder?.id, activeBrowserCall?.id]);
+
   const preferredVoiceName =
     settings.aiCallSettings.voiceName ||
     (settings.aiCallSettings.agentGender === 'male' ? 'Puck' : 'Kore');
   const preferredVoiceStyle =
     settings.aiCallSettings.humanTone ||
-    'A warm, smiling, compassionate 25-year-old Bangladeshi woman in Dhaka on a friendly customer care call with natural gentle pauses and authentic vocal warmth.';
+    'A warm, poised, executive 25-year-old Bangladeshi customer care specialist in Dhaka speaking clearly with reassuring cadence and natural gentle pauses.';
+
+  const assistantAvatarUrl =
+    settings.aiCallSettings?.assistantAvatarUrl?.trim() || DEFAULT_SHOP_ASSISTANT_AVATAR;
+  const agentDisplayName = settings.aiCallSettings?.agentName || (callLang === 'bn' ? 'সুমনা' : 'Sumana');
 
   const isBackendBrowserCall = !!activeBrowserCall && activeBrowserCall.status !== 'ended';
   const linkedBrowserOrder = activeBrowserCall?.orderId
@@ -147,19 +162,41 @@ export const AIVoiceCallModal: React.FC = () => {
     if (!latestMsg || latestMsg.id === lastSpokenMessageIdRef.current) return;
     lastSpokenMessageIdRef.current = latestMsg.id || `${list.length}`;
     if (latestMsg.speaker === 'assistant' || latestMsg.speaker === 'ai') {
-      void speakText(lang === 'bn' ? latestMsg.textBn || latestMsg.text : latestMsg.text);
+      void speakText(callLang === 'bn' ? latestMsg.textBn || latestMsg.text : latestMsg.text);
     }
-  }, [isBackendBrowserCall, activeBrowserCall?.status, activeBrowserCall?.transcript?.length, lang]);
+  }, [isBackendBrowserCall, activeBrowserCall?.status, activeBrowserCall?.transcript?.length, callLang]);
 
-  // Build dynamic greeting script for AI order verification calls
+  const buildOrderContextPayload = () => {
+    const ord = displayOrder;
+    if (!ord) return undefined;
+    const itemsSummary = (ord.items || [])
+      .map((i) => `${i.productTitle} x${i.quantity}`)
+      .join(', ');
+    const addr = [ord.customer?.address, ord.customer?.thana, ord.customer?.district]
+      .filter(Boolean)
+      .join(', ');
+    return {
+      id: ord.id,
+      customerName: ord.customer?.name || 'Customer',
+      itemsSummary,
+      total: Number(ord.pricing?.total || 0),
+      paymentMethod: ord.payment?.method || 'Cash on Delivery',
+      deliveryAddress: addr,
+      status: ord.status
+    };
+  };
+
+  // Build executive polite greeting script for AI verification & concierge calls
   const buildGreetingScripts = () => {
     if (!activeCallOrder) return { bn: '', en: '' };
-    const customerName = activeCallOrder.customer.name || (lang === 'bn' ? 'সম্মানিত গ্রাহক' : 'Valued Customer');
+    const customerName = activeCallOrder.customer.name || (callLang === 'bn' ? 'সম্মানিত গ্রাহক' : 'Valued Customer');
+    const storeLabelBn = settings.storeNameBn || settings.storeName || 'বাইওয়ান বিডি';
+    const storeLabelEn = settings.storeName || 'BuyOne BD';
 
     if (activeCallOrder.id?.startsWith('SUP-')) {
       return {
-        bn: `আসসালামু আলাইকুম ${customerName}! বাইওয়ান বিডি কাস্টমার কেয়ার থেকে আমি ${settings.aiCallSettings.agentName || 'সুমনা'} বলছি। কীভাবে আপনাকে সাহায্য করতে পারি?`,
-        en: `Assalamu Alaikum ${customerName}, this is ${settings.aiCallSettings.agentName || 'Sumana'} from BuyOne BD customer support. How can I assist you today?`
+        bn: `আসসালামু আলাইকুম ${customerName}! ${storeLabelBn} এক্সিকিউটিভ কাস্টমার কেয়ার ডেস্ক থেকে আমি ${agentDisplayName} বলছি। আপনার অর্ডার বা যেকোনো পণ্যের বিষয়ে কীভাবে সহায়তা করতে পারি?`,
+        en: `Assalamu Alaikum ${customerName}, this is ${agentDisplayName} from the ${storeLabelEn} Executive Support Desk. How may I assist you with your order or product inquiry today?`
       };
     }
 
@@ -168,8 +205,14 @@ export const AIVoiceCallModal: React.FC = () => {
     const itemTitleBn = firstItem?.productTitleBn || firstItem?.productTitle || 'পণ্য';
     const itemTitleEn = firstItem?.productTitle || 'product';
     const totalAmount = activeCallOrder.pricing.total;
-    const district = activeCallOrder.customer.district;
+    const district = activeCallOrder.customer.district || '';
     const fullAddr = [activeCallOrder.customer.address, district].filter(Boolean).join(', ');
+    const isDhaka = district.toLowerCase().includes('dhaka');
+    const etaBn = isDhaka ? '২৪ থেকে ৪৮ ঘন্টার মধ্যে' : '৪৮ থেকে ৭২ ঘন্টার মধ্যে';
+    const etaEn = isDhaka ? 'within 24 to 48 hours' : 'within 48 to 72 hours';
+    const payMethodBn = activeCallOrder.payment?.method === 'cod' ? 'ক্যাশ অন ডেলিভারি' : (activeCallOrder.payment?.method || 'ক্যাশ অন ডেলিভারি');
+    const payMethodEn = activeCallOrder.payment?.method === 'cod' ? 'Cash on Delivery' : (activeCallOrder.payment?.method || 'Cash on Delivery');
+
     const customBn = settings.aiCallSettings?.banglaScript?.trim();
     const resolvedBn = customBn
       ? customBn
@@ -177,12 +220,12 @@ export const AIVoiceCallModal: React.FC = () => {
           .replace(/\{product_name\}/gi, `${totalItemsCount} টি ${itemTitleBn}`)
           .replace(/\{total_amount\}/gi, String(totalAmount))
           .replace(/\{customer_address\}/gi, fullAddr)
-          .replace(/\{store_name\}/gi, settings.storeNameBn || settings.storeName || 'বাইওয়ান বিডি')
-      : `আসসালামু আলাইকুম ${customerName}! বাইওয়ান বিডি থেকে আমি ${settings.aiCallSettings.agentName || 'সুমনা'} বলছি। আপনি আমাদের শপ থেকে ${totalItemsCount} টি পণ্য (${itemTitleBn}) অর্ডার করেছেন, ডেলিভারি চার্জসহ মোট ${totalAmount} টাকা। আপনার ডেলিভারি ঠিকানা ${fullAddr}। অর্ডারটি নিশ্চিত করতে এক চাপুন, বাতিল করতে দুই চাপুন।`;
+          .replace(/\{store_name\}/gi, storeLabelBn)
+      : `আসসালামু আলাইকুম ${customerName}! ${storeLabelBn} ভেরিফিকেশন ডেস্ক থেকে আমি ${agentDisplayName} বলছি। অর্ডার নম্বর ${activeCallOrder.id}-এ আপনি ${totalItemsCount} টি পণ্য (${itemTitleBn}) অর্ডার করেছেন, ${payMethodBn}-তে মোট প্রদেয় ${totalAmount} টাকা এবং ঠিকানা ${fullAddr}। ইনশাআল্লাহ ${etaBn} পার্সেলটি পৌঁছে যাবে। অর্ডারটি নিশ্চিত করতে ১ চাপুন, বাতিল করতে ২ চাপুন, অথবা কলব্যাকের জন্য ৩ চাপুন। কোনো প্রশ্ন থাকলে সরাসরি জিজ্ঞাসা করতে পারেন।`;
 
     return {
       bn: resolvedBn,
-      en: `Assalamu Alaikum ${customerName}, this is ${settings.aiCallSettings.agentName || 'Sumana'} from BuyOne BD. You placed an order for ${totalItemsCount} item(s) including ${itemTitleEn}, totaling ${totalAmount} BDT to ${fullAddr}. Press 1 to confirm or 2 to cancel.`
+      en: `Assalamu Alaikum ${customerName}, this is ${agentDisplayName} from the ${storeLabelEn} Executive Verification Desk regarding Order ${activeCallOrder.id}. We have ${totalItemsCount} item(s) including ${itemTitleEn}, payable via ${payMethodEn} at ${totalAmount} BDT to ${fullAddr}, estimated delivery ${etaEn}. Press 1 to confirm dispatch, 2 to cancel, or 3 for a callback. Feel free to ask any question first.`
     };
   };
 
@@ -190,32 +233,31 @@ export const AIVoiceCallModal: React.FC = () => {
   useEffect(() => {
     if (isCallRinging && activeCallOrder) {
       const scripts = buildGreetingScripts();
-      const targetLang: 'bn' | 'en' = lang === 'en' ? 'en' : 'bn';
-      const textToPreload = targetLang === 'bn' ? scripts.bn : scripts.en;
+      const textToPreload = callLang === 'bn' ? scripts.bn : scripts.en;
 
       preloadStudioTts(textToPreload, {
         voice: preferredVoiceName,
         style: preferredVoiceStyle,
-        lang: targetLang
+        lang: callLang
       });
 
       const confirmPreload =
-        targetLang === 'bn'
+        callLang === 'bn'
           ? activeCallOrder.id?.startsWith('SUP-')
             ? 'অসংখ্য ধন্যবাদ! আমাদের সাথে থাকার জন্য ধন্যবাদ, ভালো থাকবেন।'
             : 'অসংখ্য ধন্যবাদ! আপনার অর্ডারটি সফলভাবে নিশ্চিত হয়েছে। খুব দ্রুত পার্সেলটি পাঠিয়ে দেওয়া হবে।'
           : activeCallOrder.id?.startsWith('SUP-')
-          ? 'Thank you for contacting BuyOne BD support. Have a wonderful day!'
-          : 'Thank you! Your order is confirmed and will be dispatched shortly.';
+          ? 'Thank you for contacting BuyOne BD executive support. Have a wonderful day!'
+          : 'Thank you! Your order is verified and scheduled for priority dispatch.';
       preloadStudioTts(confirmPreload, {
         voice: preferredVoiceName,
         style: preferredVoiceStyle,
-        lang: targetLang
+        lang: callLang
       });
     }
-  }, [isCallRinging, activeCallOrder?.id, lang, preferredVoiceName]);
+  }, [isCallRinging, activeCallOrder?.id, callLang, preferredVoiceName]);
 
-  // AI order call active flow — immediately enable keypad ('confirming') on connect so [1] Confirm always responds
+  // AI order call active flow
   useEffect(() => {
     if (isCallActive && activeCallOrder && !isBackendBrowserCall) {
       hasSubmittedDecisionRef.current = false;
@@ -237,8 +279,7 @@ export const AIVoiceCallModal: React.FC = () => {
         }
       ]);
 
-      // Start warm human AI voice immediately upon call connection
-      speakText(lang === 'bn' ? scripts.bn : scripts.en);
+      void speakText(callLang === 'bn' ? scripts.bn : scripts.en);
 
       return () => {
         if (timerRef.current) clearInterval(timerRef.current);
@@ -248,7 +289,13 @@ export const AIVoiceCallModal: React.FC = () => {
     hasSubmittedDecisionRef.current = false;
   }, [isCallActive, activeCallOrder?.id, isBackendBrowserCall]);
 
-  const speakText = async (text: string): Promise<void> => {
+  const formatDuration = (seconds: number) => {
+    const mins = Math.floor(seconds / 60);
+    const secs = seconds % 60;
+    return `${mins.toString().padStart(2, '0')}:${secs.toString().padStart(2, '0')}`;
+  };
+
+  const speakText = async (text: string, overrideLang?: 'bn' | 'en'): Promise<void> => {
     if (!isSpeakerOnRef.current || !text.trim()) return;
     setAiSpeaking(true);
     try {
@@ -256,7 +303,7 @@ export const AIVoiceCallModal: React.FC = () => {
         voice: preferredVoiceName,
         style: preferredVoiceStyle,
         speed: settings.aiCallSettings.voiceSpeed || 0.98,
-        lang: lang === 'en' ? 'en' : 'bn',
+        lang: overrideLang || callLang,
         preferStudioTts: true,
         fastStartMs: 14000,
         onStart: () => {
@@ -269,25 +316,63 @@ export const AIVoiceCallModal: React.FC = () => {
     }
   };
 
-  const askAndSpeakAiBrowserReply = async (customerText: string) => {
-    if (!activeBrowserCall || webrtcAudioStatus === 'live_audio') return;
+  const askAndSpeakExecutiveReply = async (customerText: string) => {
+    if (isBackendBrowserCall && webrtcAudioStatus === 'live_audio') return;
+    setIsThinkingReply(true);
     try {
       const resp = await fetch('/api/chat', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           message: customerText,
-          lang: lang === 'en' ? 'en' : 'bn',
+          lang: callLang,
+          callMode: isBackendBrowserCall ? 'support_call' : 'order_verification',
+          agentName: agentDisplayName,
+          orderContext: buildOrderContextPayload(),
           keywordRules: settings.aiKeywordRules || []
         })
       });
       const data = await resp.json().catch(() => null);
       const reply = String(data?.reply || '').trim();
-      if (reply && activeBrowserCall) {
-        appendBrowserCallMessage(activeBrowserCall.id, 'ai', reply, reply);
+      if (reply) {
+        if (activeBrowserCall && isBackendBrowserCall) {
+          appendBrowserCallMessage(activeBrowserCall.id, 'ai', reply, reply);
+        } else if (isCallActive) {
+          setTranscript((prev) => [
+            ...prev,
+            {
+              speaker: 'ai',
+              text: reply,
+              textBn: reply,
+              time: formatDuration(callDuration)
+            }
+          ]);
+          void speakText(reply);
+        }
       }
     } catch {
-      // ignore conversational error gracefully
+      // graceful recovery
+    } finally {
+      setIsThinkingReply(false);
+    }
+  };
+
+  const handleToggleCallLanguage = () => {
+    const nextLang: 'bn' | 'en' = callLang === 'bn' ? 'en' : 'bn';
+    setCallLang(nextLang);
+    unlockVoiceAudio();
+    const switchNotice =
+      nextLang === 'bn'
+        ? `নিশ্চয়ই, এখন থেকে আমি বাংলায় কথা বলছি। অর্ডারটি নিশ্চিত করতে ১ চাপুন অথবা আপনার প্রশ্নটি বলুন।`
+        : `Certainly, continuing in English. You may press 1 to confirm your order or ask me any question.`;
+    if (isBackendBrowserCall && activeBrowserCall) {
+      appendBrowserCallMessage(activeBrowserCall.id, 'ai', switchNotice, switchNotice);
+    } else if (isCallActive) {
+      setTranscript((prev) => [
+        ...prev,
+        { speaker: 'ai', text: switchNotice, textBn: switchNotice, time: formatDuration(callDuration) }
+      ]);
+      void speakText(switchNotice, nextLang);
     }
   };
 
@@ -297,7 +382,7 @@ export const AIVoiceCallModal: React.FC = () => {
 
   const handleToggleVoiceMic = async () => {
     unlockVoiceAudio();
-    if (!activeBrowserCall) return;
+    if (!activeBrowserCall && !isCallActive) return;
 
     if (isListeningMic) {
       try {
@@ -312,11 +397,24 @@ export const AIVoiceCallModal: React.FC = () => {
       return;
     }
 
+    const deliverSpokenCustomerText = (spoken: string) => {
+      if (!spoken.trim()) return;
+      if (activeBrowserCall && isBackendBrowserCall) {
+        appendBrowserCallMessage(activeBrowserCall.id, 'customer', spoken, spoken);
+      } else {
+        setTranscript((prev) => [
+          ...prev,
+          { speaker: 'customer', text: spoken, textBn: spoken, time: formatDuration(callDuration) }
+        ]);
+      }
+      void askAndSpeakExecutiveReply(spoken);
+    };
+
     const SpeechRec = (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
     if (SpeechRec) {
       try {
         const recognition = new SpeechRec();
-        recognition.lang = lang === 'bn' ? 'bn-BD' : 'en-US';
+        recognition.lang = callLang === 'bn' ? 'bn-BD' : 'en-US';
         recognition.interimResults = false;
         recognition.maxAlternatives = 1;
 
@@ -325,10 +423,7 @@ export const AIVoiceCallModal: React.FC = () => {
         recognition.onerror = () => setIsListeningMic(false);
         recognition.onresult = (event: any) => {
           const spoken = event.results?.[0]?.[0]?.transcript;
-          if (spoken && activeBrowserCall) {
-            appendBrowserCallMessage(activeBrowserCall.id, 'customer', spoken, spoken);
-            askAndSpeakAiBrowserReply(spoken);
-          }
+          if (spoken) deliverSpokenCustomerText(spoken);
         };
 
         recognitionRef.current = recognition;
@@ -372,13 +467,10 @@ export const AIVoiceCallModal: React.FC = () => {
           const trResp = await fetch('/api/shop-assistant/transcribe', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ audioBase64: b64, mimeType: mimeType.split(';')[0], lang: lang === 'en' ? 'en' : 'bn' })
+            body: JSON.stringify({ audioBase64: b64, mimeType: mimeType.split(';')[0], lang: callLang })
           }).then((r) => r.json()).catch(() => null);
           const spoken = String(trResp?.transcript || '').trim();
-          if (spoken && activeBrowserCall) {
-            appendBrowserCallMessage(activeBrowserCall.id, 'customer', spoken, spoken);
-            askAndSpeakAiBrowserReply(spoken);
-          }
+          if (spoken) deliverSpokenCustomerText(spoken);
         };
         recorder.start(250);
         setIsListeningMic(true);
@@ -395,14 +487,24 @@ export const AIVoiceCallModal: React.FC = () => {
     }
   };
 
-  const handleSendBrowserTalk = (e?: React.FormEvent) => {
+  const handleSendCallQuestion = (e?: React.FormEvent, presetText?: string) => {
     if (e) e.preventDefault();
     unlockVoiceAudio();
-    const text = liveTalkInput.trim();
-    if (!text || !activeBrowserCall) return;
-    setLiveTalkInput('');
-    appendBrowserCallMessage(activeBrowserCall.id, 'customer', text, text);
-    askAndSpeakAiBrowserReply(text);
+    const text = (presetText ?? liveTalkInput).trim();
+    if (!text) return;
+    if (!presetText) setLiveTalkInput('');
+
+    if (activeBrowserCall && isBackendBrowserCall) {
+      appendBrowserCallMessage(activeBrowserCall.id, 'customer', text, text);
+    } else if (isCallActive) {
+      setTranscript((prev) => [
+        ...prev,
+        { speaker: 'customer', text, textBn: text, time: formatDuration(callDuration) }
+      ]);
+    } else {
+      return;
+    }
+    void askAndSpeakExecutiveReply(text);
   };
 
   const handleKeyPress = async (digit: string) => {
@@ -415,18 +517,18 @@ export const AIVoiceCallModal: React.FC = () => {
       setCallPhase('finished_confirmed');
       const timeStr = formatDuration(callDuration);
       const confMsgBn = isSupportCall
-        ? 'অসংখ্য ধন্যবাদ! আমাদের সাথে থাকার জন্য ধন্যবাদ, ভালো থাকবেন।'
-        : 'অসংখ্য ধন্যবাদ! আপনার অর্ডারটি সফলভাবে নিশ্চিত হয়েছে। খুব দ্রুত পার্সেলটি পাঠিয়ে দেওয়া হবে।';
+        ? 'অসংখ্য ধন্যবাদ! আমাদের সাথে থাকার জন্য ধন্যবাদ, আপনার দিনটি শুভ হোক।'
+        : 'অসংখ্য ধন্যবাদ! আপনার অর্ডারটি সফলভাবে নিশ্চিত হয়েছে। আমাদের কুরিয়ার টিম দ্রুত পার্সেলটি পাঠিয়ে দেবে এবং ট্র্যাকিং লিংক পাবেন।';
       const confMsgEn = isSupportCall
-        ? 'Thank you for contacting BuyOne BD support. Have a wonderful day!'
-        : 'Thank you! Your order is confirmed and will be dispatched shortly.';
+        ? 'Thank you for speaking with BuyOne BD Executive Support. Wishing you a wonderful day ahead.'
+        : 'Thank you! Your order is officially confirmed and prioritized for dispatch. You will receive tracking updates shortly.';
 
       const updatedTranscript = [
         ...transcript,
         {
           speaker: 'customer' as const,
           text: isSupportCall ? 'Pressed [1] - Resolved' : 'Pressed [1] - Confirmed Order',
-          textBn: isSupportCall ? '[১] চাপলেন - ধন্যবাদ' : '[১] চাপলেন - অর্ডার নিশ্চিত',
+          textBn: isSupportCall ? '[১] চাপলেন - সমাধান হয়েছে' : '[১] চাপলেন - অর্ডার নিশ্চিত',
           time: timeStr
         },
         {
@@ -442,7 +544,7 @@ export const AIVoiceCallModal: React.FC = () => {
       audioEngine.playSuccessChime();
 
       await Promise.race([
-        speakText(lang === 'bn' ? confMsgBn : confMsgEn),
+        speakText(callLang === 'bn' ? confMsgBn : confMsgEn),
         new Promise((r) => setTimeout(r, 4500))
       ]);
       stopAllAudio();
@@ -450,8 +552,8 @@ export const AIVoiceCallModal: React.FC = () => {
     } else if (digit === '2') {
       setCallPhase('finished_cancelled');
       const timeStr = formatDuration(callDuration);
-      const cancelMsgBn = 'আপনার অনুরোধ অনুযায়ী কল/অর্ডার বাতিল করা হলো। ধন্যবাদ।';
-      const cancelMsgEn = 'As requested, cancelled. Contact our hotline anytime for help.';
+      const cancelMsgBn = 'আপনার অনুরোধ অনুযায়ী অর্ডারটি বাতিল করা হলো। ভবিষ্যতে যেকোনো প্রয়োজনে আমাদের হেল্পলাইনে যোগাযোগ করবেন। ধন্যবাদ।';
+      const cancelMsgEn = 'As requested, this order has been cancelled cleanly. Please reach out anytime we can serve you again.';
 
       const updatedTranscript = [
         ...transcript,
@@ -471,108 +573,186 @@ export const AIVoiceCallModal: React.FC = () => {
       setTranscript(updatedTranscript);
 
       await Promise.race([
-        speakText(lang === 'bn' ? cancelMsgBn : cancelMsgEn),
+        speakText(callLang === 'bn' ? cancelMsgBn : cancelMsgEn),
         new Promise((r) => setTimeout(r, 4000))
       ]);
       stopAllAudio();
       finishAICall(false, updatedTranscript);
-    }
-  };
+    } else if (digit === '3') {
+      setCallPhase('finished_callback');
+      const timeStr = formatDuration(callDuration);
+      const cbMsgBn = 'জি অবশ্যই! আপনার অর্ডারটি অক্ষত রেখে কলব্যাক তালিকায় যুক্ত করা হলো। আমাদের সিনিয়র প্রতিনিধি সুবিধামতো সময়ে পুনরায় যোগাযোগ করবেন।';
+      const cbMsgEn = 'Certainly! Your order remains active, and we have scheduled a priority callback from our executive desk.';
 
-  const formatDuration = (seconds: number) => {
-    const mins = Math.floor(seconds / 60);
-    const secs = seconds % 60;
-    return `${mins.toString().padStart(2, '0')}:${secs.toString().padStart(2, '0')}`;
+      const updatedTranscript = [
+        ...transcript,
+        {
+          speaker: 'customer' as const,
+          text: 'Pressed [3] - Requested Callback',
+          textBn: '[৩] চাপলেন - কলব্যাক অনুরোধ',
+          time: timeStr
+        },
+        {
+          speaker: 'ai' as const,
+          text: cbMsgEn,
+          textBn: cbMsgBn,
+          time: formatDuration(callDuration + 1)
+        }
+      ];
+      setTranscript(updatedTranscript);
+
+      await Promise.race([
+        speakText(callLang === 'bn' ? cbMsgBn : cbMsgEn),
+        new Promise((r) => setTimeout(r, 4000))
+      ]);
+      stopAllAudio();
+      declineAICall();
+    }
   };
 
   if (!isCallRinging && !isCallActive && !isBackendBrowserCall) return null;
 
+  const currentStageIndex =
+    callPhase === 'finished_confirmed' || callPhase === 'finished_cancelled' || callPhase === 'finished_callback'
+      ? 2
+      : isCallActive || activeBrowserCall?.status === 'connected'
+      ? 1
+      : 0;
+
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-0 sm:p-4 bg-black/85 backdrop-blur-md animate-in fade-in duration-300">
-      <div className="relative w-full h-[100dvh] sm:h-auto sm:max-h-[92dvh] sm:max-w-lg bg-slate-900 sm:border sm:border-slate-800 sm:rounded-3xl shadow-2xl overflow-y-auto overscroll-contain text-white flex flex-col justify-between">
-        {/* Top Banner */}
-        <div className="bg-gradient-to-r from-emerald-600 via-teal-600 to-emerald-700 px-4 pt-[max(0.75rem,env(safe-area-inset-top))] pb-3 sm:px-5 sm:py-3.5 flex items-center justify-between gap-2 shrink-0 sticky top-0 z-20">
+      <div className="relative w-full h-[100dvh] sm:h-auto sm:max-h-[92dvh] sm:max-w-lg bg-slate-900 sm:border sm:border-slate-700/80 sm:rounded-3xl shadow-2xl overflow-y-auto overscroll-contain text-white flex flex-col justify-between">
+        {/* Executive Top Banner */}
+        <div className="bg-gradient-to-r from-emerald-700 via-teal-700 to-slate-900 px-4 pt-[max(0.75rem,env(safe-area-inset-top))] pb-3 sm:px-5 sm:py-3.5 flex items-center justify-between gap-2 shrink-0 sticky top-0 z-20 border-b border-emerald-500/30">
           <div className="flex items-center gap-2 min-w-0">
+            <span className="w-2 h-2 rounded-full bg-emerald-300 animate-pulse shrink-0" />
             <span className="text-[11px] sm:text-xs font-bold tracking-wider uppercase text-emerald-50 flex items-center gap-1.5 truncate">
-              <Headphones className="w-4 h-4 shrink-0" />
+              <Headphones className="w-4 h-4 shrink-0 text-emerald-300" />
               {isBackendBrowserCall
-                ? t('অ্যাসিস্ট্যান্ট লাইভ ব্রাউজার কল', 'Backend Assistant Browser Call')
-                : t('এআই অর্ডার ভেরিফিকেশন কল', 'AI Order Verification Call')}
+                ? t('অফিসিয়াল ভয়েস কনসিয়ার্জ কল', 'Executive Live Voice Call')
+                : t('এক্সিকিউটিভ অর্ডার ভেরিফিকেশন কল', 'Executive AI Order Verification')}
             </span>
           </div>
-          <div className="text-xs font-mono tabular-nums bg-black/25 px-2.5 py-1 rounded-full text-emerald-100 shrink-0">
-            {isBackendBrowserCall
-              ? activeBrowserCall.status === 'connected'
+
+          <div className="flex items-center gap-1.5 shrink-0">
+            {(isCallActive || activeBrowserCall?.status === 'connected') && (
+              <button
+                type="button"
+                onClick={handleToggleCallLanguage}
+                className="px-2 py-1 rounded-full bg-white/15 hover:bg-white/25 text-white text-[10px] font-bold flex items-center gap-1 cursor-pointer transition-colors"
+                title={t('কলের ভাষা পরিবর্তন করুন', 'Switch Call Language')}
+              >
+                <Globe className="w-3 h-3" />
+                <span>{callLang === 'bn' ? 'BN' : 'EN'}</span>
+              </button>
+            )}
+            <div className="text-xs font-mono tabular-nums bg-black/35 px-2.5 py-1 rounded-full text-emerald-200 border border-emerald-400/20">
+              {isBackendBrowserCall
+                ? activeBrowserCall.status === 'connected'
+                  ? formatDuration(callDuration)
+                  : activeBrowserCall.status === 'ringing_customer'
+                  ? t('কল আসছে...', 'Incoming...')
+                  : t('রিং হচ্ছে...', 'Ringing...')
+                : isCallActive
                 ? formatDuration(callDuration)
-                : activeBrowserCall.status === 'ringing_customer'
-                ? t('অ্যাডমিন কল আসছে...', 'Admin Calling...')
-                : t('ডেস্কে রিং হচ্ছে...', 'Ringing Desk...')
-              : isCallActive
-              ? formatDuration(callDuration)
-              : t('ইনকামিং কল...', 'Incoming Call...')}
+                : t('ইনকামিং কল...', 'Incoming...')}
+            </div>
           </div>
         </div>
 
         {/* Body */}
         <div className="p-4 pb-[max(1.25rem,env(safe-area-inset-bottom))] sm:p-6 flex flex-col items-center text-center space-y-3">
-          {/* Avatar */}
+          {/* Executive Concierge Avatar */}
           <div className="relative my-1 flex items-center justify-center">
             <div
-              className={`relative w-20 h-20 rounded-full p-1 bg-gradient-to-tr from-emerald-500 via-teal-400 to-cyan-500 shadow-xl ${
+              className={`relative w-22 h-22 rounded-full p-1 bg-gradient-to-tr from-emerald-500 via-teal-400 to-cyan-400 shadow-xl ${
                 isCallRinging ||
                 activeBrowserCall?.status === 'ringing_backend' ||
-                activeBrowserCall?.status === 'ringing_customer'
+                activeBrowserCall?.status === 'ringing_customer' ||
+                aiSpeaking
                   ? 'animate-call-ripple'
                   : ''
               }`}
             >
               <div className="w-full h-full rounded-full bg-slate-950 flex flex-col items-center justify-center border-2 border-slate-800 overflow-hidden">
-                <Headphones className="w-9 h-9 text-emerald-400" />
+                <img
+                  src={assistantAvatarUrl}
+                  alt={agentDisplayName}
+                  className="w-full h-full object-cover"
+                />
               </div>
+              <span
+                className="absolute -top-0.5 -right-0.5 w-6 h-6 rounded-full bg-emerald-500 text-slate-950 flex items-center justify-center border-2 border-slate-900 shadow"
+                title="Verified Concierge"
+              >
+                <BadgeCheck className="w-3.5 h-3.5" />
+              </span>
             </div>
-            {(isCallActive || activeBrowserCall?.status === 'connected') && aiSpeaking && (
-              <div className="absolute -bottom-2 bg-emerald-500 text-slate-950 text-[10px] font-bold px-2.5 py-0.5 rounded-full uppercase tracking-wider">
-                {t('কথা বলছে...', 'Speaking...')}
+            {(isCallActive || activeBrowserCall?.status === 'connected') && (aiSpeaking || isThinkingReply) && (
+              <div className="absolute -bottom-2.5 bg-emerald-500 text-slate-950 text-[10px] font-black px-2.5 py-0.5 rounded-full uppercase tracking-wider shadow">
+                {isThinkingReply
+                  ? callLang === 'bn'
+                    ? 'উত্তর প্রস্তুত হচ্ছে...'
+                    : 'Preparing Reply...'
+                  : callLang === 'bn'
+                  ? 'কথা বলছেন...'
+                  : 'Speaking...'}
               </div>
             )}
           </div>
 
           <div>
-            <h3 className="text-lg sm:text-xl font-bold text-slate-100">
+            <h3 className="text-lg sm:text-xl font-black text-slate-100 tracking-tight">
               {isBackendBrowserCall
                 ? activeBrowserCall.status === 'connected'
-                  ? t('সাপোর্ট অ্যাসিস্ট্যান্ট (লাইভ)', 'Support Assistant (Live)')
+                  ? `${agentDisplayName} · ${t('এক্সিকিউটিভ কনসিয়ার্জ', 'Executive Concierge')}`
                   : activeBrowserCall.status === 'ringing_customer'
-                  ? t('স্টোর অ্যাডমিন থেকে কল আসছে', 'Incoming Call from Store Admin')
-                  : t('অফিসিয়াল অ্যাসিস্ট্যান্ট ডেস্ক', 'Official Support Desk')
-                : `${settings.aiCallSettings.agentName || 'সুমনা'} (${t('অর্ডার ভেরিফায়ার', 'Order Verifier')})`}
+                  ? t('অফিসিয়াল ডেস্ক থেকে কল আসছে', 'Incoming Executive Call')
+                  : t('অফিসিয়াল সাপোর্ট ডেস্ক', 'Official Support Desk')
+                : `${agentDisplayName} · ${t('সিনিয়র অর্ডার কনসিয়ার্জ', 'Senior Order Concierge')}`}
             </h3>
-            <p className="text-xs text-emerald-400 font-medium mt-0.5 flex items-center justify-center gap-1">
+            <p className="text-xs text-emerald-400 font-semibold mt-0.5 flex items-center justify-center gap-1.5">
               <ShieldCheck className="w-4 h-4 shrink-0" />
               <span>
                 {isBackendBrowserCall && activeBrowserCall.status === 'ringing_backend'
-                  ? t('সাপোর্ট অ্যাসিস্ট্যান্ট কল রিসিভ করার জন্য অপেক্ষমান...', 'Connecting to official support specialist...')
+                  ? t('ভেরিফাইড অফিসিয়াল লাইনে সংযুক্ত হচ্ছে...', 'Connecting to verified official voice line...')
                   : isBackendBrowserCall && activeBrowserCall.status === 'ringing_customer'
-                  ? t('BuyOne BD অফিসিয়াল ডেস্ক থেকে কল — রিসিভ করুন', 'Incoming call from BuyOne BD Support Desk — press Answer')
-                  : `${settings.storeName} Official Hotline`}
+                  ? t('BuyOne BD অফিসিয়াল ডেস্ক — কল রিসিভ করুন', 'Verified BuyOne BD Support Desk — Tap Answer')
+                  : `${settings.storeName} Official Verified Line · ${settings.hotline || '+8801917942662'}`}
               </span>
             </p>
+
+            {/* Executive 3-Stage Call Progress Stepper */}
+            <div className="mt-2.5 inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-slate-800/90 border border-slate-700/80 text-[10px] font-bold">
+              <span className={currentStageIndex >= 0 ? 'text-emerald-400' : 'text-slate-500'}>
+                {t('১. সংযোগ', '1. Connected')}
+              </span>
+              <span className="text-slate-600">→</span>
+              <span className={currentStageIndex >= 1 ? 'text-emerald-300' : 'text-slate-500'}>
+                {t('২. যাচাইকরণ', '2. Verification')}
+              </span>
+              <span className="text-slate-600">→</span>
+              <span className={currentStageIndex >= 2 ? 'text-teal-300' : 'text-slate-500'}>
+                {t('৩. ডিসপ্যাচ সম্পন্ন', '3. Dispatched')}
+              </span>
+            </div>
+
             {isBackendBrowserCall && activeBrowserCall.status === 'connected' && (
-              <div className="mt-1.5 inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-md text-[10px] font-bold bg-slate-800 border border-slate-700 text-emerald-300">
-                <span>
+              <div className="mt-1.5 block">
+                <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-md text-[10px] font-bold bg-slate-800 border border-slate-700 text-emerald-300">
                   {webrtcAudioStatus === 'live_audio'
-                    ? t('WebRTC লাইভ মাইক ও অডিও চালু', 'WebRTC Live Two-Way Voice Connected')
+                    ? t('WebRTC এইচডি দ্বিমুখী ভয়েস চালু', 'HD Two-Way WebRTC Audio Active')
                     : webrtcAudioStatus === 'connecting'
-                    ? t('ভয়েস চ্যানেল সংযুক্ত হচ্ছে...', 'Connecting Live Voice Audio...')
-                    : t('ভয়েস স্পিচ + লাইভ টেক্সট মোড', 'Speech + Live Transcript Mode')}
+                    ? t('ভয়েস চ্যানেল সংযুক্ত হচ্ছে...', 'Connecting HD Audio Channel...')
+                    : t('এআই ভয়েস + লাইভ ট্রান্সক্রিপ্ট চালু', 'AI Executive Voice + Live Transcript')}
                 </span>
               </div>
             )}
           </div>
 
-          {/* Order Details Panel (if linked to an order) */}
+          {/* Order Briefing Card */}
           {displayOrder && !displayOrder.id?.startsWith('SUP-') && (
-            <div className="w-full bg-slate-800/80 border border-slate-700/70 rounded-2xl overflow-hidden text-left">
+            <div className="w-full bg-slate-800/85 border border-slate-700/80 rounded-2xl overflow-hidden text-left shadow-inner">
               <button
                 type="button"
                 onClick={() => setShowOrderDetails(!showOrderDetails)}
@@ -581,7 +761,7 @@ export const AIVoiceCallModal: React.FC = () => {
                 <span className="flex items-center gap-1.5 text-emerald-400">
                   <Package className="w-4 h-4 shrink-0" />
                   <span>
-                    {t('সম্পূর্ণ অর্ডার বিবরণ:', 'Full Order Details:')} #{displayOrder.id}
+                    {t('অর্ডার সামারি:', 'Order Briefing:')} #{displayOrder.id}
                   </span>
                 </span>
                 <div className="flex items-center gap-2 tabular-nums">
@@ -592,7 +772,7 @@ export const AIVoiceCallModal: React.FC = () => {
 
               {showOrderDetails && (
                 <div className="p-3 space-y-2.5 text-xs">
-                  <div className="bg-slate-900/70 p-2.5 rounded-xl border border-slate-700/50 space-y-1">
+                  <div className="bg-slate-900/75 p-2.5 rounded-xl border border-slate-700/50 space-y-1">
                     <div className="flex flex-wrap items-center justify-between gap-1 font-bold text-slate-200">
                       <span>{displayOrder.customer?.name || 'Customer'}</span>
                       <span className="font-mono text-emerald-400">{displayOrder.customer?.phone || ''}</span>
@@ -607,9 +787,9 @@ export const AIVoiceCallModal: React.FC = () => {
                     </p>
                   </div>
 
-                  <div className="max-h-32 overflow-y-auto space-y-1.5 pr-1">
+                  <div className="max-h-28 overflow-y-auto space-y-1.5 pr-1">
                     {(displayOrder.items || []).map((item, idx) => (
-                      <div key={idx} className="flex items-center gap-2.5 bg-slate-900/50 p-2 rounded-xl border border-slate-800">
+                      <div key={idx} className="flex items-center gap-2.5 bg-slate-900/55 p-2 rounded-xl border border-slate-800">
                         {item.image?.trim() ? (
                           <img src={item.image} alt={item.productTitle || 'Product'} referrerPolicy="no-referrer" className="w-9 h-9 rounded-lg object-cover shrink-0 border border-slate-700" />
                         ) : (
@@ -617,7 +797,7 @@ export const AIVoiceCallModal: React.FC = () => {
                         )}
                         <div className="flex-1 min-w-0">
                           <p className="font-bold text-[11px] text-slate-100 truncate">
-                            {lang === 'bn' ? item.productTitleBn || item.productTitle : item.productTitle}
+                            {callLang === 'bn' ? item.productTitleBn || item.productTitle : item.productTitle} × {item.quantity}
                           </p>
                         </div>
                         <div className="text-right shrink-0 font-mono tabular-nums">
@@ -629,10 +809,16 @@ export const AIVoiceCallModal: React.FC = () => {
                     ))}
                   </div>
 
-                  <div className="bg-slate-900/70 p-2 rounded-xl border border-slate-700/50 flex justify-between text-[11px] text-slate-300 tabular-nums">
+                  <div className="bg-slate-900/75 p-2 rounded-xl border border-slate-700/50 flex flex-wrap justify-between gap-2 text-[11px] text-slate-300 tabular-nums">
                     <span className="flex items-center gap-1">
                       <CreditCard className="w-3 h-3 text-emerald-400" />
                       {t('পেমেন্ট:', 'Payment:')} <strong className="uppercase">{displayOrder.payment?.method || 'cod'}</strong>
+                    </span>
+                    <span className="flex items-center gap-1 text-emerald-300">
+                      <Truck className="w-3 h-3" />
+                      {String(displayOrder.customer?.district || '').toLowerCase().includes('dhaka')
+                        ? t('ETA: ২৪-৪৮ ঘন্টা', 'ETA: 24-48h')
+                        : t('ETA: ৪৮-৭২ ঘন্টা', 'ETA: 48-72h')}
                     </span>
                     <span>
                       {t('ডেলিভারি:', 'Delivery:')} ৳{displayOrder.pricing.deliveryFee}
@@ -663,9 +849,9 @@ export const AIVoiceCallModal: React.FC = () => {
             </div>
           )}
 
-          {/* Live Transcript Box (Backend Browser Call OR AI Call) */}
+          {/* Live Transcript Box */}
           {isBackendBrowserCall && activeBrowserCall.status === 'connected' && (
-            <div className="w-full max-h-36 overflow-y-auto bg-slate-950/70 rounded-xl p-3 text-left text-xs space-y-2 border border-slate-800/80">
+            <div className="w-full max-h-36 overflow-y-auto bg-slate-950/75 rounded-xl p-3 text-left text-xs space-y-2 border border-slate-800/80">
               {activeBrowserCall.transcript.map((item, idx) => (
                 <div key={item.id || idx} className={item.speaker === 'customer' ? 'text-amber-300' : 'text-emerald-300'}>
                   <div className="flex items-center justify-between text-[10px] text-slate-500">
@@ -673,13 +859,13 @@ export const AIVoiceCallModal: React.FC = () => {
                       {item.speaker === 'customer'
                         ? t('আপনি (গ্রাহক)', 'You (Customer)')
                         : item.speaker === 'assistant'
-                        ? t('অ্যাসিস্ট্যান্ট', 'Assistant')
-                        : settings.aiCallSettings.agentName}
+                        ? t('সিনিয়র অ্যাসিস্ট্যান্ট', 'Senior Assistant')
+                        : agentDisplayName}
                     </span>
                     <span>{item.time}</span>
                   </div>
                   <p className="text-slate-200 text-xs mt-0.5 leading-relaxed">
-                    {lang === 'bn' ? item.textBn || item.text : item.text}
+                    {callLang === 'bn' ? item.textBn || item.text : item.text}
                   </p>
                 </div>
               ))}
@@ -687,17 +873,17 @@ export const AIVoiceCallModal: React.FC = () => {
           )}
 
           {!isBackendBrowserCall && isCallActive && transcript.length > 0 && (
-            <div className="w-full max-h-28 overflow-y-auto bg-slate-950/50 rounded-xl p-3 text-left text-xs space-y-2 border border-slate-800/80">
+            <div className="w-full max-h-32 overflow-y-auto bg-slate-950/70 rounded-xl p-3 text-left text-xs space-y-2 border border-slate-800/80">
               {transcript.map((item, idx) => (
                 <div key={idx} className={item.speaker === 'ai' ? 'text-emerald-300' : 'text-amber-300'}>
                   <div className="flex items-center justify-between text-[10px] text-slate-500">
                     <span className="font-semibold uppercase">
-                      {item.speaker === 'ai' ? settings.aiCallSettings.agentName : t('আপনি', 'You')}
+                      {item.speaker === 'ai' ? agentDisplayName : t('আপনি', 'You')}
                     </span>
                     <span>{item.time}</span>
                   </div>
                   <p className="text-slate-200 text-xs mt-0.5 leading-relaxed">
-                    {lang === 'bn' ? item.textBn : item.text}
+                    {callLang === 'bn' ? item.textBn : item.text}
                   </p>
                 </div>
               ))}
@@ -743,7 +929,7 @@ export const AIVoiceCallModal: React.FC = () => {
               <div className="p-3 rounded-2xl bg-slate-800/80 border border-slate-700 text-xs text-slate-300">
                 {t(
                   'আপনার কলটি আমাদের অফিসিয়াল সাপোর্ট ডেস্কে রিং হচ্ছে। সাপোর্ট প্রতিনিধি কলটি রিসিভ করলেই সরাসরি কথা শুরু হবে।',
-                  'Your browser call is ringing live at our Support Desk. Two-way audio begins as soon as an agent connects.'
+                  'Your browser call is ringing live at our Executive Support Desk. Two-way audio begins as soon as an agent connects.'
                 )}
               </div>
               <div className="flex items-center justify-center gap-3">
@@ -765,7 +951,7 @@ export const AIVoiceCallModal: React.FC = () => {
                   className="px-4 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-emerald-300 border border-emerald-500/40 font-bold text-xs flex items-center gap-2 cursor-pointer"
                 >
                   <Phone className="w-4 h-4" />
-                  <span>{t('এআই-র সাথে কথা বলুন', 'Connect AI Immediately')}</span>
+                  <span>{t('কনসিয়ার্জের সাথে কথা বলুন', 'Connect Concierge Now')}</span>
                 </button>
               </div>
             </div>
@@ -773,8 +959,7 @@ export const AIVoiceCallModal: React.FC = () => {
 
           {isBackendBrowserCall && activeBrowserCall.status === 'connected' && (
             <div className="w-full space-y-3 pt-1">
-              {/* Customer two-way live talk input + voice recognition mic */}
-              <form onSubmit={handleSendBrowserTalk} className="flex items-center gap-2 min-w-0">
+              <form onSubmit={(e) => handleSendCallQuestion(e)} className="flex items-center gap-2 min-w-0">
                 <input
                   type="text"
                   value={liveTalkInput}
@@ -845,7 +1030,7 @@ export const AIVoiceCallModal: React.FC = () => {
             </div>
           )}
 
-          {/* MODE B: AI ORDER CALL CONTROLS */}
+          {/* MODE B: AI EXECUTIVE ORDER VERIFICATION CALL CONTROLS */}
           {!isBackendBrowserCall && isCallRinging && (
             <div className="w-full flex items-center justify-around pt-3 pb-2">
               <button onClick={declineAICall} className="flex flex-col items-center gap-2 group cursor-pointer">
@@ -874,40 +1059,119 @@ export const AIVoiceCallModal: React.FC = () => {
           {!isBackendBrowserCall && isCallActive && (
             <div className="w-full space-y-3 pt-1">
               {callPhase === 'confirming' && (
-                <div className="bg-slate-800/80 p-3 rounded-2xl border border-slate-700/80">
-                  <p className="text-[11px] text-slate-300 font-semibold mb-2">
-                    {t('বোতাম টিপে তাৎক্ষণিক সিদ্ধান্ত জানান:', 'Press keypad to respond:')}
-                  </p>
-                  <div className="grid grid-cols-2 gap-2.5">
-                    <button
-                      onClick={() => handleKeyPress('1')}
-                      className="cursor-pointer bg-emerald-600 hover:bg-emerald-500 text-white p-2.5 rounded-xl flex flex-col items-center justify-center transition-all shadow-md border border-emerald-400/30"
-                    >
-                      <div className="flex items-center gap-1.5 font-bold text-sm">
-                        <CheckCircle2 className="w-4 h-4 text-emerald-200" />
-                        <span>{isSupportCall ? t('[ ১ ] সমাধান হয়েছে', '[ 1 ] Resolved') : t('[ ১ ] নিশ্চিত', '[ 1 ] Confirm')}</span>
-                      </div>
-                    </button>
-
-                    <button
-                      onClick={() => handleKeyPress('2')}
-                      className="cursor-pointer bg-rose-600/90 hover:bg-rose-500 text-white p-2.5 rounded-xl flex flex-col items-center justify-center transition-all shadow-md border border-rose-400/30"
-                    >
-                      <div className="flex items-center gap-1.5 font-bold text-sm">
-                        <XCircle className="w-4 h-4 text-rose-200" />
-                        <span>{t('[ ২ ] বাতিল', '[ 2 ] Cancel')}</span>
-                      </div>
-                    </button>
+                <>
+                  {/* Interactive Live Q&A during Order Verification Call */}
+                  <div className="space-y-1.5">
+                    <div className="flex flex-wrap items-center justify-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          handleSendCallQuestion(
+                            undefined,
+                            callLang === 'bn' ? 'পার্সেল কবে হাতে পাবো?' : 'When will my parcel arrive?'
+                          )
+                        }
+                        className="px-2.5 py-1 rounded-full bg-slate-800 hover:bg-slate-700 border border-slate-700 text-[10px] font-semibold text-emerald-300 cursor-pointer"
+                      >
+                        {callLang === 'bn' ? 'পার্সেল কবে পাবো?' : 'Delivery ETA?'}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          handleSendCallQuestion(
+                            undefined,
+                            callLang === 'bn' ? 'ওয়ারেন্টি ও রিটার্ন পলিসি কী?' : 'What is the warranty & return policy?'
+                          )
+                        }
+                        className="px-2.5 py-1 rounded-full bg-slate-800 hover:bg-slate-700 border border-slate-700 text-[10px] font-semibold text-emerald-300 cursor-pointer"
+                      >
+                        {callLang === 'bn' ? 'ওয়ারেন্টি ও রিটার্ন?' : 'Warranty & Return?'}
+                      </button>
+                    </div>
+                    <form onSubmit={(e) => handleSendCallQuestion(e)} className="flex items-center gap-2 min-w-0">
+                      <input
+                        type="text"
+                        value={liveTalkInput}
+                        onChange={(e) => setLiveTalkInput(e.target.value)}
+                        placeholder={
+                          callLang === 'bn'
+                            ? 'কলের মাঝে যেকোনো প্রশ্ন করুন...'
+                            : 'Ask our concierge any question...'
+                        }
+                        className="flex-1 min-w-0 bg-slate-800 border border-slate-700 text-white placeholder-slate-400 text-xs rounded-xl px-3 py-2 focus:outline-none focus:border-emerald-500"
+                      />
+                      <button
+                        type="button"
+                        onClick={handleToggleVoiceMic}
+                        className={`p-2 rounded-xl shrink-0 cursor-pointer transition-colors ${
+                          isListeningMic ? 'bg-rose-600 text-white' : 'bg-slate-800 text-emerald-400 hover:bg-slate-700'
+                        }`}
+                        title={t('ভয়েস দিয়ে জিজ্ঞাসা করুন', 'Ask by Voice')}
+                      >
+                        <Mic className="w-4 h-4" />
+                      </button>
+                      <button
+                        type="submit"
+                        className="p-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white shrink-0 cursor-pointer"
+                      >
+                        <Send className="w-4 h-4" />
+                      </button>
+                    </form>
                   </div>
-                </div>
+
+                  {/* Executive DTMF Keypad ([1] Confirm, [2] Cancel, [3] Callback) */}
+                  <div className="bg-slate-800/85 p-3 rounded-2xl border border-slate-700/80">
+                    <p className="text-[11px] text-slate-300 font-semibold mb-2">
+                      {callLang === 'bn'
+                        ? 'তাৎক্ষণিক সিদ্ধান্ত জানাতে বোতাম চাপুন:'
+                        : 'Select an executive option on keypad:'}
+                    </p>
+                    <div className="grid grid-cols-3 gap-2">
+                      <button
+                        onClick={() => handleKeyPress('1')}
+                        className="cursor-pointer bg-emerald-600 hover:bg-emerald-500 text-white p-2.5 rounded-xl flex flex-col items-center justify-center transition-all shadow-md border border-emerald-400/30"
+                      >
+                        <div className="flex items-center gap-1 font-bold text-xs sm:text-sm">
+                          <CheckCircle2 className="w-4 h-4 text-emerald-200 shrink-0" />
+                          <span>{isSupportCall ? t('[১] সমাধান', '[1] Resolved') : t('[১] নিশ্চিত', '[1] Confirm')}</span>
+                        </div>
+                      </button>
+
+                      <button
+                        onClick={() => handleKeyPress('3')}
+                        className="cursor-pointer bg-amber-600/90 hover:bg-amber-500 text-white p-2.5 rounded-xl flex flex-col items-center justify-center transition-all shadow-md border border-amber-400/30"
+                      >
+                        <div className="flex items-center gap-1 font-bold text-xs sm:text-sm">
+                          <CalendarClock className="w-4 h-4 text-amber-100 shrink-0" />
+                          <span>{t('[৩] কলব্যাক', '[3] Callback')}</span>
+                        </div>
+                      </button>
+
+                      <button
+                        onClick={() => handleKeyPress('2')}
+                        className="cursor-pointer bg-rose-600/90 hover:bg-rose-500 text-white p-2.5 rounded-xl flex flex-col items-center justify-center transition-all shadow-md border border-rose-400/30"
+                      >
+                        <div className="flex items-center gap-1 font-bold text-xs sm:text-sm">
+                          <XCircle className="w-4 h-4 text-rose-200 shrink-0" />
+                          <span>{t('[২] বাতিল', '[2] Cancel')}</span>
+                        </div>
+                      </button>
+                    </div>
+                  </div>
+                </>
               )}
 
               <div className="flex items-center justify-center gap-6 pt-1">
                 <button
-                  onClick={() => setIsMuted(!isMuted)}
+                  onClick={handleToggleVoiceMic}
                   className={`p-3 rounded-full transition-all cursor-pointer ${
-                    isMuted ? 'bg-amber-500 text-slate-950' : 'bg-slate-800 text-slate-300 hover:bg-slate-700'
+                    isListeningMic
+                      ? 'bg-emerald-500 text-slate-950 animate-pulse'
+                      : isMuted
+                      ? 'bg-amber-500 text-slate-950'
+                      : 'bg-slate-800 text-slate-300 hover:bg-slate-700'
                   }`}
+                  title={isListeningMic ? t('ভয়েস শুনছে...', 'Listening...') : t('কথা বলুন', 'Speak')}
                 >
                   {isMuted ? <MicOff className="w-5 h-5" /> : <Mic className="w-5 h-5" />}
                 </button>

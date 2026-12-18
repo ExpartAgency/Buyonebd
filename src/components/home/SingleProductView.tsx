@@ -365,17 +365,29 @@ export const SingleProductView: React.FC<SingleProductViewProps> = ({ product, o
     setZoomPos({ x, y });
   };
 
+  const canonicalShareUrl = getProductCanonicalUrl(product);
+
   const handleShareProduct = async () => {
-    const shareUrl = window.location.href;
+    const shareTitle = `${lang === 'bn' ? product.titleBn : product.title} — ৳${product.price.toLocaleString()}`;
+    if (typeof navigator !== 'undefined' && typeof navigator.share === 'function') {
+      try {
+        await navigator.share({
+          title: shareTitle,
+          text: `${shareTitle} (${settings.storeName})`,
+          url: canonicalShareUrl
+        });
+        return;
+      } catch {}
+    }
     try {
-      await navigator.clipboard.writeText(shareUrl);
+      await navigator.clipboard.writeText(canonicalShareUrl);
       addToast(
         'success',
         t('লিংক কপি হয়েছে!', 'Product Link Copied!'),
-        t('এখন যেকোনো জায়গায় শেয়ার করতে পারবেন।', 'Shareable SEO URL copied to clipboard.')
+        t('Facebook, WhatsApp বা যেকোনো জায়গায় শেয়ার করলেই পণ্যের ছবি দেখাবে।', 'Shareable URL copied — shows product photo preview on social media.')
       );
     } catch {
-      addToast('info', t('প্রোডাক্ট লিংক', 'Product URL'), shareUrl);
+      addToast('info', t('প্রোডাক্ট লিংক', 'Product URL'), canonicalShareUrl);
     }
   };
 
@@ -481,17 +493,35 @@ export const SingleProductView: React.FC<SingleProductViewProps> = ({ product, o
           </nav>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-1.5">
           <span className="hidden sm:inline-block px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 font-mono text-[11px] text-slate-500">
             SKU: {product.sku}{product.barcode ? ` · ${product.barcode}` : ''}
           </span>
+          <a
+            href={`https://www.facebook.com/sharer/sharer.php?u=${encodeURIComponent(canonicalShareUrl)}`}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex items-center gap-1 px-2.5 py-2 rounded-xl bg-blue-600 hover:bg-blue-500 text-white font-bold text-xs transition-colors"
+            title={t('Facebook-এ শেয়ার করুন', 'Share on Facebook')}
+          >
+            <span>Facebook</span>
+          </a>
+          <a
+            href={`https://wa.me/?text=${encodeURIComponent(`${lang === 'bn' ? product.titleBn : product.title} — ৳${product.price.toLocaleString()} 👉 ${canonicalShareUrl}`)}`}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex items-center gap-1 px-2.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs transition-colors"
+            title={t('WhatsApp-এ শেয়ার করুন', 'Share on WhatsApp')}
+          >
+            <span>WhatsApp</span>
+          </a>
           <button
             type="button"
             onClick={handleShareProduct}
             className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-200 hover:border-emerald-500 font-bold text-xs cursor-pointer transition-colors"
           >
             <Share2 className="w-3.5 h-3.5 text-emerald-600" />
-            <span>{t('শেয়ার লিংক', 'Share')}</span>
+            <span>{t('শেয়ার / কপি', 'Share')}</span>
           </button>
         </div>
       </div>

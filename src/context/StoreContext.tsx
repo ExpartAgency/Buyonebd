@@ -9580,19 +9580,36 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       el.setAttribute('content', content);
     };
 
+    const resolveClientShareImage = (raw: string | undefined, productKey?: string): string => {
+      const val = String(raw || '').trim();
+      const origin = window.location.origin.replace(/\/+$/, '');
+      if (!val || val.startsWith('data:image/')) {
+        return productKey ? `${origin}/api/og-image/${encodeURIComponent(productKey)}` : '';
+      }
+      if (val.startsWith('/')) return `${origin}${val}`;
+      return val;
+    };
+
+    const resolvedOgImage = resolveClientShareImage(
+      selectedProductForPage?.seo?.ogImage || selectedProductForPage?.images?.[0] || seo?.ogImage || '',
+      selectedProductForPage?.id
+    );
+
     setMeta('meta[name="description"]', 'name', 'description', pageDesc);
     setMeta('meta[name="keywords"]', 'name', 'keywords', pageKeywords);
     setMeta('meta[name="robots"]', 'name', 'robots', pageRobots);
+    setMeta('meta[property="og:type"]', 'property', 'og:type', selectedProductForPage ? 'product' : 'website');
     setMeta('meta[property="og:title"]', 'property', 'og:title', pageTitle);
     setMeta('meta[property="og:description"]', 'property', 'og:description', pageDesc);
     setMeta('meta[property="og:site_name"]', 'property', 'og:site_name', storeName);
     setMeta('meta[property="og:url"]', 'property', 'og:url', window.location.origin + window.location.pathname);
-    setMeta(
-      'meta[property="og:image"]',
-      'property',
-      'og:image',
-      selectedProductForPage?.seo?.ogImage || selectedProductForPage?.images?.[0] || seo?.ogImage || ''
-    );
+    if (resolvedOgImage) {
+      setMeta('meta[property="og:image"]', 'property', 'og:image', resolvedOgImage);
+      setMeta('meta[property="og:image:secure_url"]', 'property', 'og:image:secure_url', resolvedOgImage);
+      setMeta('meta[property="og:image:alt"]', 'property', 'og:image:alt', pageTitle);
+      setMeta('meta[name="twitter:card"]', 'name', 'twitter:card', 'summary_large_image');
+      setMeta('meta[name="twitter:image"]', 'name', 'twitter:image', resolvedOgImage);
+    }
     setMeta('meta[name="twitter:title"]', 'name', 'twitter:title', pageTitle);
     setMeta('meta[name="twitter:description"]', 'name', 'twitter:description', pageDesc);
     if (seo?.twitterHandle) {
@@ -9623,7 +9640,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
           '@context': 'https://schema.org',
           '@type': 'Product',
           name: selectedProductForPage.title,
-          image: selectedProductForPage.images,
+          image: resolvedOgImage ? [resolvedOgImage] : selectedProductForPage.images,
           description: pageDesc,
           sku: selectedProductForPage.sku,
           offers: {
