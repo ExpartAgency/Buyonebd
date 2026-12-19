@@ -181,7 +181,12 @@ export const WhatsAppAgentModal: React.FC = () => {
   const [isAssistantListening, setIsAssistantListening] = useState(false);
   const [assistantSpeakerOn, setAssistantSpeakerOn] = useState(true);
   const [autoListenHandsFree, setAutoListenHandsFree] = useState(true);
-  const [assistantVoiceLang, setAssistantVoiceLang] = useState<'bn-BD' | 'en-US'>('bn-BD');
+  const [assistantVoiceLang, setAssistantVoiceLang] = useState<'bn-BD' | 'en-US'>(
+    lang === 'en' ? 'en-US' : 'bn-BD'
+  );
+  useEffect(() => {
+    setAssistantVoiceLang(lang === 'en' ? 'en-US' : 'bn-BD');
+  }, [lang]);
   const [showDirectCallOptions, setShowDirectCallOptions] = useState(false);
   const [assistantCallPhase, setAssistantCallPhase] = useState<'idle' | 'ringing' | 'connected' | 'ended'>('idle');
   const [assistantCallSeconds, setAssistantCallSeconds] = useState(0);

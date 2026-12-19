@@ -348,11 +348,29 @@ export const Navbar: React.FC<NavbarProps> = ({ onOpenMobileCategories, onSelect
           <button
             type="button"
             onClick={() => setLang(lang === 'bn' ? 'en' : 'bn')}
-            className="flex items-center gap-1 px-2.5 py-1.5 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-200 rounded-xl text-[11px] sm:text-xs font-bold cursor-pointer transition-colors border border-slate-200/70 dark:border-slate-700 whitespace-nowrap shrink-0"
-            title={lang === 'bn' ? 'Switch to English' : 'বাংলায় পরিবর্তন করুন'}
+            className="flex items-center gap-1 p-1 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 rounded-xl text-[10px] sm:text-[11px] font-bold cursor-pointer transition-colors border border-slate-200/80 dark:border-slate-700 whitespace-nowrap shrink-0"
+            title={lang === 'bn' ? 'ইংরেজিতে পরিবর্তন করুন (Switch to English)' : 'বাংলায় পরিবর্তন করুন (Switch to Bangla)'}
+            aria-label={lang === 'bn' ? 'Current language Bangla, switch to English' : 'Current language English, switch to Bangla'}
           >
-            <Globe className="w-3.5 h-3.5 shrink-0" style={{ color: 'var(--brand-primary, #059669)' }} />
-            <span>{lang === 'bn' ? 'EN' : 'BN'}</span>
+            <Globe className="w-3.5 h-3.5 ml-1 shrink-0 hidden sm:block" style={{ color: 'var(--brand-primary, #059669)' }} />
+            <span
+              className={`px-1.5 py-0.5 rounded-lg transition-colors ${
+                lang === 'bn'
+                  ? 'bg-emerald-600 text-white shadow-xs'
+                  : 'text-slate-500 dark:text-slate-400'
+              }`}
+            >
+              বাংলা
+            </span>
+            <span
+              className={`px-1.5 py-0.5 rounded-lg transition-colors ${
+                lang === 'en'
+                  ? 'bg-emerald-600 text-white shadow-xs'
+                  : 'text-slate-500 dark:text-slate-400'
+              }`}
+            >
+              EN
+            </span>
           </button>
 
           <button

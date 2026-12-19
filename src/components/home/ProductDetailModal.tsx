@@ -37,7 +37,7 @@ import { BD_DISTRICTS } from '../../data/initialData';
 
 export function calculateEstimatedDeliveryRange(
   zone: 'dhaka_inside' | 'dhaka_sub' | 'dhaka_outside',
-  lang: 'en' | 'bn' = 'en',
+  lang: 'en' | 'bn' = 'bn',
   baseDate: Date = new Date()
 ): {
   minDate: Date;

@@ -892,13 +892,13 @@ export const INITIAL_SETTINGS: StoreSettings = {
     metaDescription: 'স্মার্ট গ্যাজেট, প্রিমিয়াম আতর, অর্গানিক ফুড ও লাইফস্টাইল পণ্য সারাদেশে ক্যাশ অন ডেলিভারিতে কিনুন BuyOne BD-তে। এআই কল কনফার্মেশন ও দ্রুত কুরিয়ার ডেলিভারি।',
     keywords: 'BuyOne BD, online shopping bangladesh, smart gadgets dhaka, organic honey bangladesh, roll-on attar, cash on delivery bangladesh, steadfast courier tracking',
     ogImage: 'https://images.unsplash.com/photo-1523275335684-37898b6baf30?w=1200',
-    canonicalUrl: 'https://buyonebd.com',
+    canonicalUrl: 'https://buyonebd.vercel.app',
     robots: 'index, follow',
     twitterHandle: '@buyonebd',
     googleSiteVerification: '',
     schemaType: 'Store',
     sitemapEnabled: true,
-    robotsTxt: `User-agent: *\nAllow: /\nAllow: /products\nAllow: /product/\nAllow: /category/\nAllow: /tracking\nDisallow: /hossain\nDisallow: /api/\n\nSitemap: https://buyonebd.com/sitemap.xml`
+    robotsTxt: `User-agent: *\nAllow: /\nAllow: /products\nAllow: /product/\nAllow: /category/\nAllow: /tracking\nDisallow: /hossain\nDisallow: /api/\n\nSitemap: https://buyonebd.vercel.app/sitemap.xml`
   },
   footerSettings: {
     aboutTextBn: 'BuyOne BD হলো বাংলাদেশের বিশ্বস্ত অনলাইন শপিং প্ল্যাটফর্ম। সারাদেশে ক্যাশ অন ডেলিভারি, এআই অটোমেটেড ভয়েস কল কনফার্মেশন ও স্টিডফাস্ট কুরিয়ারের মাধ্যমে দ্রুততম সময়ে আসল পণ্য পৌঁছে দিতে আমরা প্রতিশ্রুতিবদ্ধ।',
@@ -1206,7 +1206,7 @@ export const INITIAL_SETTINGS: StoreSettings = {
     tagline: 'Trusted Cash on Delivery E-Commerce Across All 64 Districts',
     phone: '+8801917942662',
     email: 'buyonebd@gmail.com',
-    websiteUrl: 'https://buyonebd.com',
+    websiteUrl: 'https://buyonebd.vercel.app',
     address: 'House 24, Road 11, Banani, Dhaka-1213, Bangladesh',
     binVatNumber: '',
     tradeLicense: '',

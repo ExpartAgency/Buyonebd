@@ -9,7 +9,7 @@ interface HeroBannerProps {
 const SLIDE_DURATION_MS = 5500;
 
 export const HeroBanner: React.FC<HeroBannerProps> = ({ onCategoryFilter }) => {
-  const { settings, navigateToPath, t } = useStore();
+  const { settings, navigateToPath, lang, t } = useStore();
   const [currentSlideIndex, setCurrentSlideIndex] = useState(0);
   const [isPaused, setIsPaused] = useState(false);
   const touchStartXRef = useRef<number | null>(null);
@@ -99,8 +99,9 @@ export const HeroBanner: React.FC<HeroBannerProps> = ({ onCategoryFilter }) => {
             }
           }}
           aria-label={
-            activeSlide?.titleEn ||
-            activeSlide?.titleBn ||
+            (lang === 'bn'
+              ? activeSlide?.titleBn || activeSlide?.titleEn
+              : activeSlide?.titleEn || activeSlide?.titleBn) ||
             t('এই ক্যাটাগরির সকল পণ্য দেখুন', 'Browse linked category')
           }
           className="w-full h-full cursor-pointer"
@@ -109,7 +110,12 @@ export const HeroBanner: React.FC<HeroBannerProps> = ({ onCategoryFilter }) => {
             <img
               key={`slider-img-${activeSlide.id || currentSlideIndex}`}
               src={activeSlide.image}
-              alt={activeSlide.titleEn || activeSlide.titleBn || 'Store Banner'}
+              alt={
+                (lang === 'bn'
+                  ? activeSlide.titleBn || activeSlide.titleEn
+                  : activeSlide.titleEn || activeSlide.titleBn) ||
+                t('স্টোর ব্যানার', 'Store Banner')
+              }
               referrerPolicy="no-referrer"
               className="w-full h-full object-cover object-center transition-transform duration-700 group-hover:scale-[1.015]"
             />

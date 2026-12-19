@@ -973,7 +973,8 @@ const LOCAL_STORAGE_USERS = 'buyonebd_users_v3';
 const LOCAL_STORAGE_REVIEWS = 'buyonebd_reviews_v3';
 const LOCAL_STORAGE_ADMIN_LAST_ACTIVITY = 'buyonebd_admin_last_activity';
 const LOCAL_STORAGE_SPIN_STATS = 'buyonebd_spin_stats_v3';
-const LOCAL_STORAGE_LANG = 'buyonebd_lang_v3';
+const LOCAL_STORAGE_LANG = 'buyonebd_lang_v4';
+const LOCAL_STORAGE_ADMIN_LANG = 'buyonebd_admin_lang_v4';
 const LOCAL_STORAGE_RECENTLY_VIEWED = 'buyonebd_recently_viewed_v1';
 
 // Deep merger to avoid undefined properties & migrate legacy hotline strings non-destructively
@@ -982,7 +983,9 @@ function migrateLegacyPhoneStr(val: any, isWhatsapp = false): any {
   let out = val
     .replace(/\+?8801886[-\s]?289663/g, '+8801917942662')
     .replace(/01886[-\s]?289663/g, isWhatsapp ? '8801917942662' : '+8801917942662')
-    .replace(/01886-BUYONE/gi, '+8801917942662');
+    .replace(/01886-BUYONE/gi, '+8801917942662')
+    .replace(/(\+?8801917942662)\s*\(\s*\+?8801917942662\s*\)/g, '$1')
+    .trim();
   if (isWhatsapp && out === '+8801917942662') return '8801917942662';
   return out;
 }
@@ -1291,14 +1294,26 @@ function mergeSettings(raw: any): StoreSettings {
 }
 
 export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  // Language
+  // Language (default strictly to Bengali 'bn' unless user explicitly selects 'en')
   const [lang, setLangState] = useState<'bn' | 'en'>(() => {
-    return (localStorage.getItem(LOCAL_STORAGE_LANG) as 'bn' | 'en') || 'bn';
+    try {
+      const saved = window.localStorage.getItem(LOCAL_STORAGE_LANG);
+      return saved === 'en' ? 'en' : 'bn';
+    } catch {
+      return 'bn';
+    }
   });
 
+  useEffect(() => {
+    if (typeof document !== 'undefined') {
+      document.documentElement.lang = lang;
+    }
+  }, [lang]);
+
   const setLang = (newLang: 'bn' | 'en') => {
-    setLangState(newLang);
-    safeStorageSetItem(LOCAL_STORAGE_LANG, newLang);
+    const safeLang: 'bn' | 'en' = newLang === 'en' ? 'en' : 'bn';
+    setLangState(safeLang);
+    safeStorageSetItem(LOCAL_STORAGE_LANG, safeLang);
   };
 
   // Security Audit Logs State
@@ -1333,14 +1348,20 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     addToast('info', 'Security Logs Cleared', '');
   };
 
-  // Admin Language
+  // Admin Language (default strictly to Bengali 'bn')
   const [adminLang, setAdminLangState] = useState<'bn' | 'en'>(() => {
-    return (localStorage.getItem('buyonebd_admin_lang_v3') as 'bn' | 'en') || 'bn';
+    try {
+      const saved = window.localStorage.getItem(LOCAL_STORAGE_ADMIN_LANG);
+      return saved === 'en' ? 'en' : 'bn';
+    } catch {
+      return 'bn';
+    }
   });
 
   const setAdminLang = (newLang: 'bn' | 'en') => {
-    setAdminLangState(newLang);
-    safeStorageSetItem('buyonebd_admin_lang_v3', newLang);
+    const safeLang: 'bn' | 'en' = newLang === 'en' ? 'en' : 'bn';
+    setAdminLangState(safeLang);
+    safeStorageSetItem(LOCAL_STORAGE_ADMIN_LANG, safeLang);
   };
 
   const t = (bn: string, en: string) => (lang === 'bn' ? bn : en);
@@ -1935,7 +1956,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       const originUrl =
         typeof window !== 'undefined'
           ? window.location.origin
-          : settingsRef.current.seoSettings?.canonicalUrl || 'https://buyonebd.com';
+          : settingsRef.current.seoSettings?.canonicalUrl || 'https://buyonebd.vercel.app';
       const baseUrl = `${originUrl}/?product=${encodeURIComponent(slug)}`;
       const platforms: SocialPlatform[] = [
         'facebook',
@@ -2396,7 +2417,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       const matchedProd = productsRef.current.find((p) => p.id === rev.productId);
       if (matchedProd && !matchedProd.isHiddenOnStorefront) {
         const slug = matchedProd.seo?.slug || matchedProd.id;
-        const originUrl = typeof window !== 'undefined' ? window.location.origin : 'https://buyonebd.com';
+        const originUrl = typeof window !== 'undefined' ? window.location.origin : 'https://buyonebd.vercel.app';
         const promoPost: SocialScheduledPost = {
           id: `soc-rev-${Date.now()}`,
           platform: 'facebook',
@@ -9312,7 +9333,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     const slug = product.seo?.slug || product.id;
     const origin = typeof window !== 'undefined' && window.location.origin
       ? window.location.origin
-      : (settings.seoSettings?.canonicalUrl || 'https://buyonebd.com').replace(/\/+$/, '');
+      : (settings.seoSettings?.canonicalUrl || 'https://buyonebd.vercel.app').replace(/\/+$/, '');
     return `${origin}/product/${encodeURIComponent(slug)}`;
   };
 
@@ -12222,7 +12243,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
   const buildAffiliateReferralUrl = (product?: Product | null): string => {
     const baseUrl =
-      typeof window !== 'undefined' ? window.location.origin : 'https://buyonebd.com';
+      typeof window !== 'undefined' ? window.location.origin : 'https://buyonebd.vercel.app';
     const code = activeAffiliate?.affiliateCode || 'AFF-PARTNER';
     if (product) {
       const slug = product.seo?.slug || product.id;

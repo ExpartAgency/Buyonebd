@@ -1965,7 +1965,7 @@ Core Conversation & Action Abilities ("Answer Everything & Do Everything"):
 - NEVER say you are a robot or expose admin links/secrets.
 
 Complete Training Knowledge Base for buyonebd.com (${storeName}):
-- Website & Brand: https://buyonebd.com — Trusted Bangladesh online store for gadgets, electronics, kitchen & home solutions, lifestyle accessories, and everyday essentials.
+- Website & Brand: https://buyonebd.vercel.app — Trusted Bangladesh online store for gadgets, electronics, kitchen & home solutions, lifestyle accessories, and everyday essentials.
 - Hotline & WhatsApp: ${hotline}${liveSettings.whatsappNumber ? ` | WhatsApp: ${liveSettings.whatsappNumber}` : ''}.
 - Categories: ${categoryNames.length > 0 ? categoryNames.join(', ') : 'Gadgets, Electronics, Kitchen & Home, Lifestyle & Personal Care'}.
 - Delivery Fees & ETA: Inside Dhaka City ৳${dhakaInside} (24–48h), Sub-Dhaka (Savar, Gazipur, Narayanganj, Keraniganj) ৳${dhakaSub} (24–48h), Outside Dhaka all 64 districts ৳${dhakaOutside} (48–72h) via Steadfast & Pathao home delivery.
@@ -6221,7 +6221,7 @@ app.post('/api/seo/indexnow', requireAdminAuth, async (req, res) => {
       saved?.settings?.seoSettings?.canonicalUrl ||
       `${req.protocol}://${req.get('host')}`
     ).replace(/\/+$/, '');
-    let hostName = 'buyonebd.com';
+    let hostName = 'buyonebd.vercel.app';
     try {
       hostName = new URL(canonicalBase).hostname;
     } catch {}
@@ -6722,7 +6722,7 @@ async function generateWebsiteCatalogAutoReply(
   incomingText: string,
   opts: { customerName?: string; productId?: string; originUrl?: string; channel?: SocialInboxChannel; lang?: 'bn' | 'en' } = {}
 ): Promise<string> {
-  const originUrl = (opts.originUrl || saved?.settings?.seoSettings?.canonicalUrl || 'https://buyonebd.com').replace(/\/+$/, '');
+  const originUrl = (opts.originUrl || saved?.settings?.seoSettings?.canonicalUrl || 'https://buyonebd.vercel.app').replace(/\/+$/, '');
   const storeName = saved?.settings?.storeName || 'BuyOne BD';
   const fbPageUrl = saved?.settings?.socialAutoConfig?.facebook?.pageUrl || 'https://www.facebook.com/buyonebdscom';
   const customGreeting = String(saved?.settings?.autoMarketingSuite?.autoReplyGreeting || '').trim();
@@ -7848,7 +7848,7 @@ function findProductForSeoRequest(saved: any, reqUrl?: string): any | null {
   if (!rawUrl || !saved || !Array.isArray(saved.products)) return null;
   let candidate = '';
   try {
-    const parsed = new URL(rawUrl, 'https://buyonebd.com');
+    const parsed = new URL(rawUrl, 'https://buyonebd.vercel.app');
     const qSlug = parsed.searchParams.get('product') || parsed.searchParams.get('p') || '';
     if (qSlug) {
       candidate = decodeURIComponent(qSlug).trim();
@@ -7926,7 +7926,7 @@ function injectDynamicSeoIntoHtml(html: string, reqUrl?: string, req?: express.R
   if (!seo && !saved?.settings?.storeName && !matchedProduct) return html;
   let out = html;
   const storeName = String(saved?.settings?.storeName || 'BuyOne BD').trim();
-  const storeBaseUrl = String(seo?.canonicalUrl || originUrl || 'https://buyonebd.com').replace(/\/+$/, '');
+  const storeBaseUrl = String(seo?.canonicalUrl || originUrl || 'https://buyonebd.vercel.app').replace(/\/+$/, '');
 
   let title = String(seo?.metaTitle || storeName || '').trim();
   let desc = String(seo?.metaDescription || '').trim();
@@ -9110,7 +9110,7 @@ async function dispatchSocialPostItem(
   post: any,
   channelCfg: any,
   n8nCfg?: any,
-  originUrl = 'https://buyonebd.com',
+  originUrl = 'https://buyonebd.vercel.app',
   storeName = 'BuyOne BD'
 ): Promise<{ ok: boolean; error?: string; externalPostId?: string; dispatchLog?: string }> {
   const preferredImage = post.bannerUrl || post.imageUrl || '';
@@ -10350,7 +10350,7 @@ app.post('/api/ai/free-channel-pack', requireAdminAuth, async (req, res) => {
     }
     const baseName = product.titleBn || product.title;
     const priceStr = `৳${Number(product.price || 0).toLocaleString()}`;
-    const cleanUrl = productUrl || 'https://buyonebd.com';
+    const cleanUrl = productUrl || 'https://buyonebd.vercel.app';
     const fallbackPack = {
       bikroyAdTitle: `${baseName} - Brand New Original | ${priceStr} (COD All BD)`,
       bikroyAdBody: `${baseName}\nPrice: ${priceStr}\nCondition: 100% Brand New & Authentic\nDelivery: 64 Districts Cash on Delivery (0 Advance).\nOrder Directly: ${cleanUrl}${cleanUrl.includes('?') ? '&' : '?'}utm_source=bikroy&utm_medium=free_listing\nWhatsApp: ${whatsapp}`,

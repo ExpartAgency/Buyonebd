@@ -1529,7 +1529,7 @@ class AppErrorBoundary extends React.Component<
       return (
         <div className="min-h-screen bg-slate-950 text-slate-100 flex items-center justify-center p-6">
           <div className="max-w-md w-full p-6 rounded-2xl bg-slate-900 border border-slate-800 space-y-4 text-center">
-            <h2 className="text-lg font-bold text-white">Something went wrong</h2>
+            <h2 className="text-lg font-bold text-white">একটি সমস্যা হয়েছে · Something went wrong</h2>
             <p className="text-xs text-slate-400 break-words">{this.state.errorMessage}</p>
             <div className="flex flex-wrap items-center justify-center gap-2">
               {isQuotaErr && (
@@ -1538,7 +1538,7 @@ class AppErrorBoundary extends React.Component<
                   onClick={this.handleClearStorageAndReload}
                   className="px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-bold cursor-pointer"
                 >
-                  Clear Heavy Cache &amp; Recover
+                  ক্যাশ পরিষ্কার করে রিলোড করুন
                 </button>
               )}
               <button
@@ -1546,7 +1546,7 @@ class AppErrorBoundary extends React.Component<
                 onClick={() => window.location.reload()}
                 className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold cursor-pointer"
               >
-                Reload Storefront
+                পুনরায় লোড করুন (Reload)
               </button>
             </div>
           </div>
