@@ -37,7 +37,7 @@ export const OneClickCheckoutModal: React.FC = () => {
   const [selectedDistrictName, setSelectedDistrictName] = useState('Dhaka - Inside City');
   const [thana, setThana] = useState('Dhanmondi');
   const [address, setAddress] = useState('');
-  const [note] = useState('');
+  const [note, setNote] = useState('');
 
   // Selected specs for single product checkout
   const [quantity, setQuantity] = useState(1);
@@ -56,7 +56,7 @@ export const OneClickCheckoutModal: React.FC = () => {
   const [partialChannel, setPartialChannel] = useState<'bkash' | 'nagad' | 'rocket'>('bkash');
   const [trxId, setTrxId] = useState('');
   const [copiedNumber, setCopiedNumber] = useState(false);
-  const [advancePayFee] = useState(false);
+  const [advancePayFee, setAdvancePayFee] = useState(false);
   const [useWallet, setUseWallet] = useState(false);
   const [useLoyaltyPoints, setUseLoyaltyPoints] = useState(false);
   const [loyaltyPointsInput, setLoyaltyPointsInput] = useState<number>(0);

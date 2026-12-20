@@ -35,6 +35,7 @@ import {
   Award,
   QrCode,
   UserCheck,
+  MapPin,
   FileText
 } from 'lucide-react';
 import QRCode from 'qrcode';

@@ -10,7 +10,8 @@ import {
   ExternalLink,
   X,
   Save,
-  Upload
+  Upload,
+  CheckCircle2
 } from 'lucide-react';
 import { useStore } from '../../context/StoreContext';
 import { BlogPost } from '../../types';

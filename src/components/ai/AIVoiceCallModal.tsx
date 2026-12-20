@@ -78,20 +78,12 @@ export const AIVoiceCallModal: React.FC = () => {
     setCallLang(lang === 'en' ? 'en' : 'bn');
   }, [lang, activeCallOrder?.id, activeBrowserCall?.id]);
 
-  const preferredVoiceName = (() => {
-    const raw = settings.aiCallSettings.voiceName;
-    const isFemaleAgent =
-      settings.aiCallSettings.agentGender !== 'male' ||
-      /sumana|suhana|সুমনা|সুহানা/i.test(settings.aiCallSettings.agentName || '');
-    if (isFemaleAgent) {
-      if (raw === 'Aoede' || raw === 'Kore' || raw === 'Zephyr') return raw;
-      return 'Aoede';
-    }
-    return raw || 'Puck';
-  })();
+  const preferredVoiceName =
+    settings.aiCallSettings.voiceName ||
+    (settings.aiCallSettings.agentGender === 'male' ? 'Puck' : 'Kore');
   const preferredVoiceStyle =
     settings.aiCallSettings.humanTone ||
-    'Crystal-clear, bright, smart 23-year-old Bangladeshi girl in Dhaka speaking with crisp studio enunciation, warm natural smile, expressive helpful cadence, and zero mumbling.';
+    'A warm, poised, executive 25-year-old Bangladeshi customer care specialist in Dhaka speaking clearly with reassuring cadence and natural gentle pauses.';
 
   const assistantAvatarUrl =
     settings.aiCallSettings?.assistantAvatarUrl?.trim() || DEFAULT_SHOP_ASSISTANT_AVATAR;

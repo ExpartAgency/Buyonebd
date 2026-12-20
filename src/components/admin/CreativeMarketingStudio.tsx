@@ -25,8 +25,7 @@ import { useStore } from '../../context/StoreContext';
 import { Product, SocialPlatform } from '../../types';
 import { getAdminAuthHeaders } from '../../utils/adminAuth';
 import {
-  VIDEO_TRANSITIONS_PRO,
-  TOTAL_TRANSITION_COUNT,
+  VIDEO_TRANSITIONS_100,
   TRANSITION_CATEGORIES,
   TransitionCategory,
   TransitionStyle,
@@ -149,29 +148,15 @@ export const CreativeMarketingStudio: React.FC<{ ta: (bn: string, en: string) =>
   const [showProgressBar, setShowProgressBar] = useState(true);
   const [showHotlineFooter, setShowHotlineFooter] = useState(true);
   const [videoDurationSec, setVideoDurationSec] = useState<number>(15);
-  const [videoFps, setVideoFps] = useState<number>(30);
   const [motionSpeed, setMotionSpeed] = useState<number>(1);
-  const [autoCycleTransitions, setAutoCycleTransitions] = useState<boolean>(false);
-  const [colorGrade, setColorGrade] = useState<'none' | 'warm' | 'cinema' | 'vivid' | 'luxury' | 'bw'>('none');
-  const [showWatermark, setShowWatermark] = useState<boolean>(true);
-  const [captionPlatform, setCaptionPlatform] = useState<'facebook' | 'instagram' | 'tiktok' | 'youtube'>('facebook');
-  const [captionCopied, setCaptionCopied] = useState<boolean>(false);
   const [pushPlatform, setPushPlatform] = useState<'facebook' | 'all'>('facebook');
 
-  const filteredTransitions = VIDEO_TRANSITIONS_PRO.filter((tr) => {
+  const filteredTransitions = VIDEO_TRANSITIONS_100.filter((tr) => {
     const matchCat = transitionCategory === 'ALL' || tr.category === transitionCategory;
     const q = transitionSearch.trim().toLowerCase();
     const matchSearch = !q || tr.label.toLowerCase().includes(q) || tr.category.toLowerCase().includes(q);
     return matchCat && matchSearch;
   });
-
-  const stepTransition = (delta: number) => {
-    const pool = filteredTransitions.length > 0 ? filteredTransitions : VIDEO_TRANSITIONS_PRO;
-    if (!pool.length) return;
-    const idx = pool.findIndex((t) => t.id === transitionStyle);
-    const nextIdx = ((idx < 0 ? 0 : idx) + delta + pool.length) % pool.length;
-    setTransitionStyle(pool[nextIdx].id);
-  };
 
   const [headline, setHeadline] = useState('MEGA FLASH OFFER');
   const [subtext, setSubtext] = useState('Cash on Delivery · 64 Districts Express');
@@ -284,9 +269,6 @@ export const CreativeMarketingStudio: React.FC<{ ta: (bn: string, en: string) =>
       sparkles: boolean;
       progressBar: boolean;
       hotlineFooter: boolean;
-      grade?: 'none' | 'warm' | 'cinema' | 'vivid' | 'luxury' | 'bw';
-      autoCycle?: boolean;
-      watermark?: boolean;
     }
   ) => {
     const {
@@ -311,24 +293,9 @@ export const CreativeMarketingStudio: React.FC<{ ta: (bn: string, en: string) =>
       fitMode,
       sparkles,
       progressBar,
-      hotlineFooter,
-      grade = 'none',
-      autoCycle = false,
-      watermark = false
+      hotlineFooter
     } = opts;
     ctx.clearRect(0, 0, w, h);
-    ctx.filter =
-      grade === 'warm'
-        ? 'sepia(0.18) saturate(1.22) brightness(1.04)'
-        : grade === 'cinema'
-        ? 'contrast(1.12) saturate(1.15) hue-rotate(-6deg)'
-        : grade === 'vivid'
-        ? 'saturate(1.38) contrast(1.08)'
-        : grade === 'luxury'
-        ? 'contrast(1.18) brightness(0.96) saturate(0.9)'
-        : grade === 'bw'
-        ? 'grayscale(1) contrast(1.15)'
-        : 'none';
 
     const fontStack =
       fontFam === 'serif'
@@ -443,11 +410,6 @@ export const CreativeMarketingStudio: React.FC<{ ta: (bn: string, en: string) =>
         const nextImg = imgs[nextIdx];
         const easeT = localT > 0.7 ? (localT - 0.7) / 0.3 : 0;
 
-        const activeTransitionId =
-          autoCycle && count > 1
-            ? VIDEO_TRANSITIONS_PRO[(Math.max(0, VIDEO_TRANSITIONS_PRO.findIndex((t) => t.id === transition)) + currIdx * 37) % VIDEO_TRANSITIONS_PRO.length]?.id || transition
-            : transition;
-
         try {
           renderProTransition({
             ctx,
@@ -461,7 +423,7 @@ export const CreativeMarketingStudio: React.FC<{ ta: (bn: string, en: string) =>
             localT,
             easeT,
             accentColor: th.accent,
-            transitionId: activeTransitionId,
+            transitionId: transition,
             drawFitImage
           });
         } catch {
@@ -700,21 +662,6 @@ export const CreativeMarketingStudio: React.FC<{ ta: (bn: string, en: string) =>
       ctx.textAlign = 'left';
     }
 
-    // Subtle Brand Watermark badge
-    if (watermark) {
-      ctx.save();
-      ctx.filter = 'none';
-      ctx.globalAlpha = 0.6;
-      ctx.fillStyle = '#ffffff';
-      ctx.font = `bold 20px ${fontStack}`;
-      ctx.textAlign = 'right';
-      ctx.fillText(settings.seoSettings?.canonicalUrl?.replace(/^https?:\/\//, '') || 'buyonebd.vercel.app', w - 28, h - 22);
-      ctx.textAlign = 'left';
-      ctx.restore();
-    }
-
-    ctx.filter = 'none';
-
     // Animated bottom timeline progress bar
     if (progressBar) {
       ctx.fillStyle = 'rgba(255,255,255,0.15)';
@@ -732,7 +679,7 @@ export const CreativeMarketingStudio: React.FC<{ ta: (bn: string, en: string) =>
       const dt = (now - lastTs) / 1000;
       lastTs = now;
       if (isAnimatingPreview || isRecordingReel) {
-        const clampedSec = Math.max(5, Math.min(60, Number(videoDurationSec) || 15));
+        const clampedSec = Math.max(15, Math.min(30, Number(videoDurationSec) || 15));
         const baseRate = isRecordingReel ? 1 / clampedSec : selectedPhotos.length > 1 ? 0.14 : 0.24;
         animPhaseRef.current = (animPhaseRef.current + dt * baseRate * motionSpeed) % 1;
       }
@@ -765,10 +712,7 @@ export const CreativeMarketingStudio: React.FC<{ ta: (bn: string, en: string) =>
             fitMode: photoFit,
             sparkles: showSparkles,
             progressBar: showProgressBar,
-            hotlineFooter: showHotlineFooter,
-            grade: colorGrade,
-            autoCycle: autoCycleTransitions,
-            watermark: showWatermark
+            hotlineFooter: showHotlineFooter
           });
         }
       }
@@ -899,7 +843,7 @@ export const CreativeMarketingStudio: React.FC<{ ta: (bn: string, en: string) =>
 
     setTimeout(() => {
       try {
-        const stream = (canvas as any).captureStream(Math.max(24, Math.min(60, videoFps || 30)));
+        const stream = (canvas as any).captureStream(30);
         const mimeType = MediaRecorder.isTypeSupported('video/webm;codecs=vp9')
           ? 'video/webm;codecs=vp9'
           : 'video/webm';
@@ -919,12 +863,12 @@ export const CreativeMarketingStudio: React.FC<{ ta: (bn: string, en: string) =>
           setTimeout(() => URL.revokeObjectURL(url), 4000);
           setIsRecordingReel(false);
           setReelProgress(100);
-          addToast('success', ta('প্রো ভিডিও ডাউনলোড সম্পন্ন!', 'Pro Video Downloaded!'), `${dim.w}×${dim.h}px · ${videoFps}fps · ${transitionStyle}`);
+          addToast('success', ta('প্রো ভিডিও ডাউনলোড সম্পন্ন!', 'Pro Video Downloaded!'), `${dim.w}×${dim.h}px · ${transitionStyle}`);
         };
 
         recorder.start();
         const startTime = Date.now();
-        const durationMs = Math.max(5000, Math.min(60000, videoDurationSec * 1000));
+        const durationMs = Math.max(15000, Math.min(30000, videoDurationSec * 1000));
         const interval = setInterval(() => {
           const elapsed = Date.now() - startTime;
           setReelProgress(Math.min(100, Math.round((elapsed / durationMs) * 100)));
@@ -1138,7 +1082,7 @@ export const CreativeMarketingStudio: React.FC<{ ta: (bn: string, en: string) =>
         <div>
           <h3 className="text-base sm:text-lg font-bold text-white flex items-center gap-2">
             <Sparkles className="w-5 h-5 text-amber-400" />
-            <span>{ta('মার্কেটিং ক্রিয়েটিভ স্টুডিও (১,১০০+ ট্রানজিশন · মাল্টি-ফটো · প্রো ভিডিও ও বাল্ক)', 'Pro Marketing Creative Studio (1,100+ Transitions · Multi-Photo · Pro Video & Bulk)')}</span>
+            <span>{ta('মার্কেটিং ক্রিয়েটিভ স্টুডিও (ব্যানার · মাল্টি-ফটো · প্রো ভিডিও ও বাল্ক)', 'Pro Marketing Creative Studio (Multi-Photo · Pro Video & Bulk)')}</span>
           </h3>
           <p className="text-xs text-slate-400 mt-0.5">
             {ta(
@@ -1294,47 +1238,24 @@ export const CreativeMarketingStudio: React.FC<{ ta: (bn: string, en: string) =>
             )}
           </div>
 
-          {/* 1,100 Pro Video Transitions (20 Categories + Search + Prev/Next + Auto-Cycle) */}
+          {/* 100 Pro Video Transitions (Categorized + Searchable) & 12 Color Themes */}
           <div className="p-3 rounded-2xl bg-slate-950 border border-amber-500/30 space-y-2">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <label className="text-[11px] font-bold text-amber-300 flex items-center gap-1.5">
                 <Film className="w-3.5 h-3.5" />
-                <span>
-                  {ta(
-                    `${TOTAL_TRANSITION_COUNT.toLocaleString()}টি প্রো ভিডিও ট্রানজিশন (মাল্টি-ফটো ও বাল্ক)`,
-                    `${TOTAL_TRANSITION_COUNT.toLocaleString()} Pro Video Transitions (Multi-Photo & Bulk)`
-                  )}
-                </span>
+                <span>{ta('১০০টি প্রো ভিডিও ট্রানজিশন (মাল্টি-ফটো ও বাল্ক)', '100 Pro Video Transitions (Multi-Photo & Bulk)')}</span>
               </label>
-              <div className="flex items-center gap-1">
-                <button
-                  type="button"
-                  onClick={() => stepTransition(-1)}
-                  className="px-2 py-0.5 rounded-md bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 font-bold text-[10px] cursor-pointer"
-                  title="Previous Transition"
-                >
-                  ◀ Prev
-                </button>
-                <button
-                  type="button"
-                  onClick={() => stepTransition(1)}
-                  className="px-2 py-0.5 rounded-md bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 font-bold text-[10px] cursor-pointer"
-                  title="Next Transition"
-                >
-                  Next ▶
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    const pool = filteredTransitions.length > 0 ? filteredTransitions : VIDEO_TRANSITIONS_PRO;
-                    const rand = pool[Math.floor(Math.random() * pool.length)];
-                    if (rand) setTransitionStyle(rand.id);
-                  }}
-                  className="px-2 py-0.5 rounded-md bg-amber-500/20 hover:bg-amber-500/30 text-amber-200 border border-amber-400/40 font-bold text-[10px] cursor-pointer"
-                >
-                  {ta('র‍্যান্ডম', 'Random')}
-                </button>
-              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  const pool = filteredTransitions.length > 0 ? filteredTransitions : VIDEO_TRANSITIONS_100;
+                  const rand = pool[Math.floor(Math.random() * pool.length)];
+                  if (rand) setTransitionStyle(rand.id);
+                }}
+                className="px-2 py-0.5 rounded-md bg-amber-500/20 hover:bg-amber-500/30 text-amber-200 border border-amber-400/40 font-bold text-[10px] cursor-pointer"
+              >
+                {ta('র‍্যান্ডম ট্রানজিশন', 'Randomize')}
+              </button>
             </div>
             <div className="grid grid-cols-2 gap-2">
               <select
@@ -1352,34 +1273,26 @@ export const CreativeMarketingStudio: React.FC<{ ta: (bn: string, en: string) =>
                 type="text"
                 value={transitionSearch}
                 onChange={(e) => setTransitionSearch(e.target.value)}
-                placeholder={ta('১,১০০টি ট্রানজিশন খুঁজুন...', `Search ${TOTAL_TRANSITION_COUNT.toLocaleString()} transitions...`)}
+                placeholder={ta('ট্রানজিশন খুঁজুন...', 'Search 100 transitions...')}
                 className="w-full px-2.5 py-1.5 bg-slate-900 border border-slate-700 rounded-lg text-white placeholder-slate-500 text-[11px]"
               />
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
               <div>
                 <label className="block text-[10px] font-bold text-slate-400 mb-1">
-                  {ta(
-                    `সক্রিয় ট্রানজিশন (${filteredTransitions.length}/${TOTAL_TRANSITION_COUNT.toLocaleString()})`,
-                    `Active Transition (${filteredTransitions.length}/${TOTAL_TRANSITION_COUNT.toLocaleString()})`
-                  )}
+                  {ta(`সক্রিয় ট্রানজিশন (${filteredTransitions.length}/১০০)`, `Active Transition (${filteredTransitions.length}/100)`)}
                 </label>
                 <select
                   value={transitionStyle}
                   onChange={(e) => setTransitionStyle(e.target.value as TransitionStyle)}
                   className="w-full px-3 py-2 bg-slate-900 border border-slate-700 rounded-xl text-amber-300 font-bold"
                 >
-                  {(filteredTransitions.length > 0 ? filteredTransitions : VIDEO_TRANSITIONS_PRO).slice(0, 250).map((tr) => (
+                  {(filteredTransitions.length > 0 ? filteredTransitions : VIDEO_TRANSITIONS_100).map((tr) => (
                     <option key={tr.id} value={tr.id}>
                       {tr.label}
                     </option>
                   ))}
                 </select>
-                {filteredTransitions.length > 250 && (
-                  <p className="text-[10px] text-slate-500 mt-0.5">
-                    Showing top 250 of {filteredTransitions.length}. Pick a category or search to view any of {TOTAL_TRANSITION_COUNT.toLocaleString()}.
-                  </p>
-                )}
               </div>
               <div>
                 <label className="block text-[10px] font-bold text-slate-400 mb-1">
@@ -1514,7 +1427,7 @@ export const CreativeMarketingStudio: React.FC<{ ta: (bn: string, en: string) =>
             </div>
           </div>
 
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+          <div className="grid grid-cols-3 gap-2">
             <div>
               <label className="block text-[10px] font-bold text-slate-400 mb-1">{ta('ছবি ফিট', 'Photo Fit')}</label>
               <select
@@ -1527,33 +1440,17 @@ export const CreativeMarketingStudio: React.FC<{ ta: (bn: string, en: string) =>
               </select>
             </div>
             <div>
-              <label className="block text-[10px] font-bold text-slate-400 mb-1">{ta('ভিডিও সময়', 'Duration')}</label>
+              <label className="block text-[10px] font-bold text-slate-400 mb-1">{ta('ভিডিও সময় (১৫–৩০স)', 'Duration (15s–30s)')}</label>
               <select
                 value={videoDurationSec}
-                onChange={(e) => setVideoDurationSec(Math.max(5, Math.min(60, Number(e.target.value) || 15)))}
+                onChange={(e) => setVideoDurationSec(Math.max(15, Math.min(30, Number(e.target.value) || 15)))}
                 className="w-full px-2 py-1.5 bg-slate-950 border border-slate-700 rounded-lg text-rose-300 font-bold text-[11px]"
               >
-                <option value={5}>5s Hook Clip</option>
-                <option value={10}>10s Story</option>
                 <option value={15}>15s Pro Reel</option>
                 <option value={18}>18s Dynamic Ad</option>
                 <option value={20}>20s Showcase</option>
                 <option value={25}>25s Story Promo</option>
                 <option value={30}>30s Full Commercial</option>
-                <option value={45}>45s Deep Showcase</option>
-                <option value={60}>60s YouTube Short</option>
-              </select>
-            </div>
-            <div>
-              <label className="block text-[10px] font-bold text-slate-400 mb-1">{ta('ফ্রেম রেট', 'Export FPS')}</label>
-              <select
-                value={videoFps}
-                onChange={(e) => setVideoFps(Number(e.target.value) || 30)}
-                className="w-full px-2 py-1.5 bg-slate-950 border border-slate-700 rounded-lg text-emerald-300 font-bold text-[11px]"
-              >
-                <option value={24}>24 fps Cinema</option>
-                <option value={30}>30 fps Standard</option>
-                <option value={60}>60 fps Ultra</option>
               </select>
             </div>
             <div>
@@ -1571,33 +1468,6 @@ export const CreativeMarketingStudio: React.FC<{ ta: (bn: string, en: string) =>
             </div>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-            <div>
-              <label className="block text-[10px] font-bold text-slate-400 mb-1">{ta('কালার গ্রেড ফিল্টার', 'Color Grade Filter')}</label>
-              <select
-                value={colorGrade}
-                onChange={(e) => setColorGrade(e.target.value as 'none' | 'warm' | 'cinema' | 'vivid' | 'luxury' | 'bw')}
-                className="w-full px-2.5 py-1.5 bg-slate-950 border border-slate-700 rounded-lg text-amber-200 font-semibold text-[11px]"
-              >
-                <option value="none">Natural (Original)</option>
-                <option value="warm">Warm Golden Glow</option>
-                <option value="cinema">Cinema Teal & Orange</option>
-                <option value="vivid">Vivid E-Com Pop</option>
-                <option value="luxury">Moody Luxury Contrast</option>
-                <option value="bw">Editorial Noir B&W</option>
-              </select>
-            </div>
-            <label className="flex items-center gap-2 px-3 py-1.5 mt-auto rounded-lg bg-slate-950 border border-amber-500/30 text-[11px] font-bold text-amber-200 cursor-pointer">
-              <input
-                type="checkbox"
-                checked={autoCycleTransitions}
-                onChange={(e) => setAutoCycleTransitions(e.target.checked)}
-                className="accent-amber-500 rounded"
-              />
-              <span>{ta('প্রতি ছবিতে নতুন ট্রানজিশন', 'Auto-Switch Transition / Photo')}</span>
-            </label>
-          </div>
-
           <div className="flex flex-wrap items-center gap-3 px-2.5 py-2 rounded-xl bg-slate-950 border border-slate-800 text-[11px]">
             <label className="inline-flex items-center gap-1.5 text-slate-200 cursor-pointer">
               <input type="checkbox" checked={showSparkles} onChange={(e) => setShowSparkles(e.target.checked)} className="accent-emerald-500 rounded" />
@@ -1610,10 +1480,6 @@ export const CreativeMarketingStudio: React.FC<{ ta: (bn: string, en: string) =>
             <label className="inline-flex items-center gap-1.5 text-slate-200 cursor-pointer">
               <input type="checkbox" checked={showHotlineFooter} onChange={(e) => setShowHotlineFooter(e.target.checked)} className="accent-emerald-500 rounded" />
               <span>{ta('হটলাইন নম্বর দেখান', 'Hotline Footer')}</span>
-            </label>
-            <label className="inline-flex items-center gap-1.5 text-slate-200 cursor-pointer">
-              <input type="checkbox" checked={showWatermark} onChange={(e) => setShowWatermark(e.target.checked)} className="accent-emerald-500 rounded" />
-              <span>{ta('ডোমেইন ওয়াটারমার্ক', 'Site Watermark')}</span>
             </label>
           </div>
 
@@ -1702,70 +1568,6 @@ export const CreativeMarketingStudio: React.FC<{ ta: (bn: string, en: string) =>
             </button>
           </div>
 
-          {/* 1-Click Viral Caption & Content Generator */}
-          <div className="p-2.5 rounded-xl bg-slate-950 border border-emerald-500/30 space-y-2">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <span className="text-[11px] font-bold text-emerald-300 flex items-center gap-1.5">
-                <Sparkles className="w-3.5 h-3.5" />
-                <span>{ta('কন্টেন্ট ক্যাপশন ও হুক জেনারেটর', 'Instant Caption & Hook Generator')}</span>
-              </span>
-              <div className="flex items-center gap-1">
-                {(['facebook', 'instagram', 'tiktok', 'youtube'] as const).map((pl) => (
-                  <button
-                    key={pl}
-                    type="button"
-                    onClick={() => setCaptionPlatform(pl)}
-                    className={`px-2 py-0.5 rounded-md text-[10px] font-bold uppercase cursor-pointer ${
-                      captionPlatform === pl
-                        ? 'bg-emerald-600 text-white'
-                        : 'bg-slate-800 text-slate-400 hover:text-white'
-                    }`}
-                  >
-                    {pl === 'facebook' ? 'FB' : pl === 'instagram' ? 'IG' : pl === 'tiktok' ? 'TT' : 'YT'}
-                  </button>
-                ))}
-              </div>
-            </div>
-            {(() => {
-              const pTitle = product?.title || headline;
-              const pPrice = Number(product?.price || 0);
-              const pOrig = Number(product?.originalPrice || 0);
-              const pDisc = pOrig > pPrice ? Math.round(((pOrig - pPrice) / pOrig) * 100) : 0;
-              const pUrl = product ? getProductCanonicalUrl(product) : 'https://buyonebd.vercel.app';
-              const hookLine =
-                captionPlatform === 'tiktok'
-                  ? `STOP SCROLLING! ${headline} — only ৳${pPrice.toLocaleString()}!`
-                  : captionPlatform === 'instagram'
-                  ? `${headline} ✨ Upgrade your everyday style with ${pTitle}.`
-                  : captionPlatform === 'youtube'
-                  ? `${pTitle} | ${headline} (${pDisc > 0 ? `${pDisc}% OFF` : 'Best Deal in BD'})`
-                  : `${headline} — ${pTitle}${pDisc > 0 ? ` (${pDisc}% OFF!)` : ''}`;
-              const generated = `${hookLine}\n${subtext}\n\nPrice: ৳${pPrice.toLocaleString()}${pOrig > pPrice ? ` (Regular ৳${pOrig.toLocaleString()})` : ''}\n${couponText ? `Promo Code: ${couponText}\n` : ''}Cash on Delivery across all 64 districts in Bangladesh.\nOrder now: ${pUrl}\n\n#BuyOneBD #OnlineShoppingBD #CashOnDelivery #${captionPlatform === 'youtube' ? 'Shorts' : captionPlatform === 'tiktok' ? 'TikTokBD' : captionPlatform === 'instagram' ? 'ReelsBD' : 'BangladeshDeals'}`;
-              return (
-                <>
-                  <textarea
-                    readOnly
-                    value={generated}
-                    rows={4}
-                    className="w-full px-2.5 py-1.5 rounded-lg bg-slate-900 border border-slate-700 text-slate-200 text-[11px] font-mono resize-none"
-                  />
-                  <button
-                    type="button"
-                    onClick={() => {
-                      navigator.clipboard?.writeText(generated).catch(() => {});
-                      setCaptionCopied(true);
-                      setTimeout(() => setCaptionCopied(false), 2000);
-                      addToast('success', ta('ক্যাপশন কপি হয়েছে!', 'Caption Copied!'), captionPlatform.toUpperCase());
-                    }}
-                    className="w-full py-1.5 px-3 rounded-lg bg-emerald-600/20 hover:bg-emerald-600/30 border border-emerald-500/40 text-emerald-200 font-bold text-[11px] cursor-pointer"
-                  >
-                    {captionCopied ? 'Copied to Clipboard!' : `Copy ${captionPlatform.toUpperCase()} Caption & Hashtags`}
-                  </button>
-                </>
-              );
-            })()}
-          </div>
-
           {/* Direct 1-Click Send to Social Auto-Scheduler */}
           <div className="p-2.5 rounded-xl bg-slate-950 border border-sky-500/35 flex flex-wrap items-center justify-between gap-2">
             <select
@@ -1795,7 +1597,7 @@ export const CreativeMarketingStudio: React.FC<{ ta: (bn: string, en: string) =>
               <span>{ta(dim.labelBn, dim.labelEn)}</span>
             </span>
             <span className="font-mono text-emerald-400">
-              {dim.w} × {dim.h}px · {videoFps}fps · {selectedPhotos.length} shot(s) · {videoDurationSec}s · {(VIDEO_TRANSITIONS_PRO.find((t) => t.id === transitionStyle)?.label || transitionStyle).slice(0, 32)}
+              {dim.w} × {dim.h}px · {selectedPhotos.length} shot(s) · {videoDurationSec}s · {(VIDEO_TRANSITIONS_100.find((t) => t.id === transitionStyle)?.label || transitionStyle).slice(0, 32)}
             </span>
           </div>
           <canvas

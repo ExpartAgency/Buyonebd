@@ -256,7 +256,7 @@ export const MobileCategoryDrawer: React.FC<MobileCategoryDrawerProps> = ({
                         className="cursor-pointer space-y-1"
                       >
                         {p.images?.[0]?.trim() ? (
-                          <img src={p.images[0]} alt={p.title} loading="lazy" decoding="async" referrerPolicy="no-referrer" className="w-full h-20 object-cover rounded-xl" />
+                          <img src={p.images[0]} alt={p.title} referrerPolicy="no-referrer" className="w-full h-20 object-cover rounded-xl" />
                         ) : (
                           <div className="w-full h-20 rounded-xl bg-slate-200 dark:bg-slate-800" />
                         )}

@@ -65,9 +65,11 @@ import {
 } from '../utils/safeStorage';
 import {
   INITIAL_PRODUCTS,
+  INITIAL_ORDERS,
   INITIAL_SETTINGS,
   INITIAL_CATEGORIES,
   INITIAL_SLIDERS,
+  INITIAL_ABANDONED_CARTS,
   INITIAL_USERS,
   INITIAL_REVIEWS,
   INITIAL_BLOGS,
@@ -971,8 +973,8 @@ const LOCAL_STORAGE_USERS = 'buyonebd_users_v3';
 const LOCAL_STORAGE_REVIEWS = 'buyonebd_reviews_v3';
 const LOCAL_STORAGE_ADMIN_LAST_ACTIVITY = 'buyonebd_admin_last_activity';
 const LOCAL_STORAGE_SPIN_STATS = 'buyonebd_spin_stats_v3';
-const LOCAL_STORAGE_LANG = 'buyonebd_lang_v5';
-const LOCAL_STORAGE_ADMIN_LANG = 'buyonebd_admin_lang_v5';
+const LOCAL_STORAGE_LANG = 'buyonebd_lang_v4';
+const LOCAL_STORAGE_ADMIN_LANG = 'buyonebd_admin_lang_v4';
 const LOCAL_STORAGE_RECENTLY_VIEWED = 'buyonebd_recently_viewed_v1';
 
 // Deep merger to avoid undefined properties & migrate legacy hotline strings non-destructively
@@ -1292,13 +1294,13 @@ function mergeSettings(raw: any): StoreSettings {
 }
 
 export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  // Language (default strictly to English 'en'; switch to Bangla 'bn' only when user explicitly selects it)
+  // Language (default strictly to Bengali 'bn' unless user explicitly selects 'en')
   const [lang, setLangState] = useState<'bn' | 'en'>(() => {
     try {
       const saved = window.localStorage.getItem(LOCAL_STORAGE_LANG);
-      return saved === 'bn' ? 'bn' : 'en';
+      return saved === 'en' ? 'en' : 'bn';
     } catch {
-      return 'en';
+      return 'bn';
     }
   });
 
@@ -1309,7 +1311,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   }, [lang]);
 
   const setLang = (newLang: 'bn' | 'en') => {
-    const safeLang: 'bn' | 'en' = newLang === 'bn' ? 'bn' : 'en';
+    const safeLang: 'bn' | 'en' = newLang === 'en' ? 'en' : 'bn';
     setLangState(safeLang);
     safeStorageSetItem(LOCAL_STORAGE_LANG, safeLang);
   };
@@ -1346,18 +1348,18 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     addToast('info', 'Security Logs Cleared', '');
   };
 
-  // Admin Language (default strictly to English 'en'; switch to Bangla 'bn' only when user explicitly selects it)
+  // Admin Language (default strictly to Bengali 'bn')
   const [adminLang, setAdminLangState] = useState<'bn' | 'en'>(() => {
     try {
       const saved = window.localStorage.getItem(LOCAL_STORAGE_ADMIN_LANG);
-      return saved === 'bn' ? 'bn' : 'en';
+      return saved === 'en' ? 'en' : 'bn';
     } catch {
-      return 'en';
+      return 'bn';
     }
   });
 
   const setAdminLang = (newLang: 'bn' | 'en') => {
-    const safeLang: 'bn' | 'en' = newLang === 'bn' ? 'bn' : 'en';
+    const safeLang: 'bn' | 'en' = newLang === 'en' ? 'en' : 'bn';
     setAdminLangState(safeLang);
     safeStorageSetItem(LOCAL_STORAGE_ADMIN_LANG, safeLang);
   };
@@ -3400,7 +3402,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       return null;
     }
   });
-  const [, setSessionViewDeltas] = useState<Record<string, number>>({});
+  const [sessionViewDeltas, setSessionViewDeltas] = useState<Record<string, number>>({});
   const [productViews, setProductViews] = useState<Record<string, number>>(() => {
     try {
       const saved = localStorage.getItem('buyonebd_product_views_v1');
@@ -10930,7 +10932,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   };
 
   // Play crystal-clear human neural voice sample using unified RIFF WAV + mobile unlock
-  const playVoiceSample = async (sampleLang: 'bn' | 'en' = 'en'): Promise<'studio' | 'speech' | 'none'> => {
+  const playVoiceSample = async (sampleLang: 'bn' | 'en' = 'bn'): Promise<'studio' | 'speech' | 'none'> => {
     if (isPlayingVoiceSample) {
       stopAllVoicePlayback();
       sampleAudioRef.current = null;
