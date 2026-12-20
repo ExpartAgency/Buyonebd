@@ -24,7 +24,7 @@ export const AdminLoginModal: React.FC<AdminLoginModalProps> = ({ onSuccessNavig
     goHome,
     t
   } = useStore();
-  const [email, setEmail] = useState('');
+  const [email, setEmail] = useState('hossain@gmail.com');
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
   const [securityPin, setSecurityPin] = useState('');
@@ -40,7 +40,9 @@ export const AdminLoginModal: React.FC<AdminLoginModalProps> = ({ onSuccessNavig
     claimAllowed: boolean;
     isConfigured: boolean;
     pinRequired: boolean;
-  }>({ loaded: false, claimAllowed: false, isConfigured: true, pinRequired: false });
+    isServerless: boolean;
+    statusFailed: boolean;
+  }>({ loaded: false, claimAllowed: false, isConfigured: true, pinRequired: false, isServerless: false, statusFailed: false });
 
   const secCfg = settings.securitySettings;
   const lockoutEnabled = secCfg?.loginLockoutEnabled !== false;
@@ -52,7 +54,7 @@ export const AdminLoginModal: React.FC<AdminLoginModalProps> = ({ onSuccessNavig
 
   useEffect(() => {
     if (!isAdminLoginOpen) return;
-    setEmail('');
+    setEmail('hossain@gmail.com');
     setPassword('');
     setConfirmPassword('');
     setSecurityPin('');
@@ -70,15 +72,22 @@ export const AdminLoginModal: React.FC<AdminLoginModalProps> = ({ onSuccessNavig
               loaded: true,
               claimAllowed: Boolean(data.claimAllowed),
               isConfigured: Boolean(data.isConfigured),
-              pinRequired: Boolean(data.pinRequired)
+              pinRequired: Boolean(data.pinRequired),
+              isServerless: Boolean(data.isServerless),
+              statusFailed: false
             });
           } else if (attempt < 2) {
             retryTimer = setTimeout(() => loadAuthStatus(attempt + 1), 800);
+          } else {
+            setAuthStatus((prev) => ({ ...prev, loaded: true, statusFailed: true }));
           }
         })
         .catch(() => {
-          if (!cancelled && attempt < 2) {
+          if (cancelled) return;
+          if (attempt < 2) {
             retryTimer = setTimeout(() => loadAuthStatus(attempt + 1), 800);
+          } else {
+            setAuthStatus((prev) => ({ ...prev, loaded: true, statusFailed: true }));
           }
         });
     };
@@ -218,9 +227,17 @@ export const AdminLoginModal: React.FC<AdminLoginModalProps> = ({ onSuccessNavig
         }
         if (authMeta.serverUnavailable) {
           setError(
+            authMeta.error ||
+              t(
+                'সার্ভারের সাথে সংযোগ করা যায়নি। অনুগ্রহ করে নিচের Google বাটন দিয়ে লগইন করুন অথবা পেজ রিফ্রেশ করুন।',
+                'Could not reach the admin login service. Please use Sign In with Google below or refresh the page.'
+              )
+          );
+        } else if (authMeta.error && /ADMIN_PASSCODE|Vercel|claimed/i.test(authMeta.error)) {
+          setError(
             t(
-              'অথেনটিকেশন সার্ভারের সাথে সংযোগ করা যায়নি। অনুগ্রহ করে Google Cloud Sync দিয়ে লগইন করুন বা পেজ রিফ্রেশ করুন।',
-              'Admin authentication service unreachable. Please refresh or use Sign In with Google Cloud Sync below.'
+              'ইমেইল ও পাসওয়ার্ড লগইনের জন্য Vercel Environment Variables-এ ADMIN_PASSCODE সেট করে পুনরায় ডিপ্লয় করুন, অথবা নিচের Google বাটন দিয়ে লগইন করুন।',
+              authMeta.error
             )
           );
         } else if (authMeta.pinMissing) {
@@ -270,9 +287,9 @@ export const AdminLoginModal: React.FC<AdminLoginModalProps> = ({ onSuccessNavig
   };
 
   return (
-    <div className="fixed inset-0 z-[9999] flex items-center justify-center p-4 bg-slate-950/85 backdrop-blur-sm animate-fade-in">
+    <div className="fixed inset-0 z-[9999] flex items-center justify-center p-4 bg-slate-950/85 backdrop-blur-sm animate-fade-in overflow-y-auto">
       <div
-        className="relative w-full max-w-md bg-white dark:bg-slate-900 rounded-3xl shadow-2xl border border-slate-200 dark:border-slate-800 overflow-hidden transform transition-all duration-300 scale-100"
+        className="relative w-full max-w-md my-auto bg-white dark:bg-slate-900 rounded-3xl shadow-2xl border border-slate-200 dark:border-slate-800 overflow-hidden transform transition-all duration-300 scale-100"
         role="dialog"
         aria-modal="true"
       >
@@ -326,6 +343,51 @@ export const AdminLoginModal: React.FC<AdminLoginModalProps> = ({ onSuccessNavig
             <div className="mb-4 p-3 rounded-xl bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-800/60 text-red-700 dark:text-red-300 text-xs flex items-start gap-2 animate-shake">
               <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
               <span>{error || cloudSyncError}</span>
+            </div>
+          )}
+
+          {authStatus.loaded && authStatus.isServerless && !authStatus.isConfigured && !error && (
+            <div className="mb-4 p-3 rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-700 text-amber-800 dark:text-amber-200 text-xs flex items-start gap-2">
+              <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+              <span>
+                {t(
+                  'সবচেয়ে সহজে লগইন করতে নিচের Google বাটনে ক্লিক করুন। ইমেইল/পাসওয়ার্ড চালু করতে Vercel Settings → Environment Variables-এ ADMIN_PASSCODE যোগ করে পুনরায় ডিপ্লয় করুন।',
+                  'For easiest login, use Sign In with Google below. To enable email/password login on Vercel, add ADMIN_PASSCODE in Vercel Environment Variables and redeploy.'
+                )}
+              </span>
+            </div>
+          )}
+
+          {!isFirstRunSetup && (
+            <div className="mb-4 space-y-2">
+              <button
+                type="button"
+                disabled={isLoading}
+                onClick={handleGoogleSyncLogin}
+                className="w-full py-3 px-4 bg-sky-600 hover:bg-sky-500 text-white font-bold text-sm rounded-xl flex items-center justify-center gap-2 transition-colors cursor-pointer shadow-md shadow-sky-600/20 disabled:opacity-50"
+              >
+                <Sparkles className="w-4 h-4 text-sky-100 shrink-0" />
+                <span>
+                  {t(
+                    '১-ক্লিকে Google দিয়ে লগইন (buyonebd@gmail.com)',
+                    '1-Click Sign In with Google (buyonebd@gmail.com)'
+                  )}
+                </span>
+              </button>
+              <p className="text-[11px] text-center text-slate-500 dark:text-slate-400 leading-snug">
+                {t(
+                  'দ্রুত লগইন ও সব ফোন/ব্রাউজার থেকে লাইভ অর্ডার সিঙ্ক করতে এটি ব্যবহার করুন।',
+                  'Fastest option — also streams live orders across all phones and browsers.'
+                )}
+              </p>
+
+              <div className="relative flex items-center py-2">
+                <div className="flex-grow border-t border-slate-200 dark:border-slate-700" />
+                <span className="shrink-0 mx-3 text-[11px] font-semibold text-slate-400 uppercase tracking-wider">
+                  {t('অথবা ইমেইল ও পাসওয়ার্ড', 'Or email & password')}
+                </span>
+                <div className="flex-grow border-t border-slate-200 dark:border-slate-700" />
+              </div>
             </div>
           )}
 
@@ -404,9 +466,14 @@ export const AdminLoginModal: React.FC<AdminLoginModalProps> = ({ onSuccessNavig
 
             {!isFirstRunSetup && pinRequired && (
               <div>
-                <label className="block text-xs font-bold text-emerald-700 dark:text-emerald-400 uppercase tracking-wider mb-1.5">
-                  {t('২-ধাপ সিকিউরিটি পিন', '2-Step Security PIN')}
-                </label>
+                <div className="flex items-center justify-between gap-2 mb-1.5">
+                  <label className="block text-xs font-bold text-emerald-700 dark:text-emerald-400 uppercase tracking-wider">
+                    {t('২-ধাপ সিকিউরিটি পিন', '2-Step Security PIN')}
+                  </label>
+                  <span className="text-[10px] font-medium text-slate-400">
+                    {t('আপনার এডমিন পিন দিন', 'Configured in Security')}
+                  </span>
+                </div>
                 <input
                   ref={pinInputRef}
                   type="password"
@@ -415,8 +482,11 @@ export const AdminLoginModal: React.FC<AdminLoginModalProps> = ({ onSuccessNavig
                   autoComplete="one-time-code"
                   disabled={isLockedOut}
                   value={securityPin}
-                  onChange={(e) => setSecurityPin(e.target.value)}
-                  placeholder="•••••••"
+                  onChange={(e) => {
+                    setSecurityPin(e.target.value);
+                    if (error) setError(null);
+                  }}
+                  placeholder={t('আপনার পিন নম্বর লিখুন', 'Enter your security PIN')}
                   className="w-full px-4 py-2.5 bg-slate-50 dark:bg-slate-800/70 border border-emerald-300 dark:border-emerald-700 rounded-xl text-sm font-mono tracking-widest text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-emerald-500 disabled:opacity-50"
                 />
               </div>
@@ -442,36 +512,13 @@ export const AdminLoginModal: React.FC<AdminLoginModalProps> = ({ onSuccessNavig
             </button>
           </form>
 
-          <div className="mt-4 pt-4 border-t border-slate-100 dark:border-slate-800 space-y-2.5">
-            <button
-              type="button"
-              disabled={isLoading}
-              onClick={handleGoogleSyncLogin}
-              className="w-full py-2.5 px-4 bg-sky-600 hover:bg-sky-500 text-white font-bold text-xs rounded-xl flex items-center justify-center gap-2 transition-colors cursor-pointer shadow-md shadow-sky-600/20 disabled:opacity-50"
-            >
-              <Sparkles className="w-4 h-4 text-sky-100 shrink-0" />
-              <span>
-                {t(
-                  'Google Cloud Sync দিয়ে প্রবেশ করুন (buyonebd@gmail.com)',
-                  'Sign In with Google Cloud Sync (buyonebd@gmail.com)'
-                )}
-              </span>
-            </button>
-            <p className="text-[11px] text-center text-slate-500 dark:text-slate-400 leading-snug">
+          <div className="mt-4 pt-3 border-t border-slate-100 dark:border-slate-800 text-center">
+            <span className="text-[11px] text-slate-400 dark:text-slate-500">
               {t(
-                'অন্যান্য মোবাইল ও ব্রাউজারের অর্ডার লাইভ পেতে Google (buyonebd@gmail.com) সিঙ্ক করুন।',
-                'Recommended: Connect buyonebd@gmail.com to stream live orders from all phones and browsers.'
+                'সুরক্ষিত সেশন • ব্রুট-ফোর্স লক প্রটেকশন চালু',
+                'Protected Session • Brute-Force Shield Active'
               )}
-            </p>
-
-            <div className="text-center">
-              <span className="text-[11px] text-slate-400 dark:text-slate-500">
-                {t(
-                  'সুরক্ষিত সেশন • ব্রুট-ফোর্স লক প্রটেকশন চালু',
-                  'Protected Session • Brute-Force Shield Active'
-                )}
-              </span>
-            </div>
+            </span>
           </div>
         </div>
       </div>

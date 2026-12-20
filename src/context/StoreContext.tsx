@@ -65,11 +65,9 @@ import {
 } from '../utils/safeStorage';
 import {
   INITIAL_PRODUCTS,
-  INITIAL_ORDERS,
   INITIAL_SETTINGS,
   INITIAL_CATEGORIES,
   INITIAL_SLIDERS,
-  INITIAL_ABANDONED_CARTS,
   INITIAL_USERS,
   INITIAL_REVIEWS,
   INITIAL_BLOGS,
@@ -973,8 +971,8 @@ const LOCAL_STORAGE_USERS = 'buyonebd_users_v3';
 const LOCAL_STORAGE_REVIEWS = 'buyonebd_reviews_v3';
 const LOCAL_STORAGE_ADMIN_LAST_ACTIVITY = 'buyonebd_admin_last_activity';
 const LOCAL_STORAGE_SPIN_STATS = 'buyonebd_spin_stats_v3';
-const LOCAL_STORAGE_LANG = 'buyonebd_lang_v4';
-const LOCAL_STORAGE_ADMIN_LANG = 'buyonebd_admin_lang_v4';
+const LOCAL_STORAGE_LANG = 'buyonebd_lang_v5';
+const LOCAL_STORAGE_ADMIN_LANG = 'buyonebd_admin_lang_v5';
 const LOCAL_STORAGE_RECENTLY_VIEWED = 'buyonebd_recently_viewed_v1';
 
 // Deep merger to avoid undefined properties & migrate legacy hotline strings non-destructively
@@ -1294,13 +1292,13 @@ function mergeSettings(raw: any): StoreSettings {
 }
 
 export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  // Language (default strictly to Bengali 'bn' unless user explicitly selects 'en')
+  // Language (default strictly to English 'en'; switch to Bangla 'bn' only when user explicitly selects it)
   const [lang, setLangState] = useState<'bn' | 'en'>(() => {
     try {
       const saved = window.localStorage.getItem(LOCAL_STORAGE_LANG);
-      return saved === 'en' ? 'en' : 'bn';
+      return saved === 'bn' ? 'bn' : 'en';
     } catch {
-      return 'bn';
+      return 'en';
     }
   });
 
@@ -1311,7 +1309,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   }, [lang]);
 
   const setLang = (newLang: 'bn' | 'en') => {
-    const safeLang: 'bn' | 'en' = newLang === 'en' ? 'en' : 'bn';
+    const safeLang: 'bn' | 'en' = newLang === 'bn' ? 'bn' : 'en';
     setLangState(safeLang);
     safeStorageSetItem(LOCAL_STORAGE_LANG, safeLang);
   };
@@ -1348,18 +1346,18 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     addToast('info', 'Security Logs Cleared', '');
   };
 
-  // Admin Language (default strictly to Bengali 'bn')
+  // Admin Language (default strictly to English 'en'; switch to Bangla 'bn' only when user explicitly selects it)
   const [adminLang, setAdminLangState] = useState<'bn' | 'en'>(() => {
     try {
       const saved = window.localStorage.getItem(LOCAL_STORAGE_ADMIN_LANG);
-      return saved === 'en' ? 'en' : 'bn';
+      return saved === 'bn' ? 'bn' : 'en';
     } catch {
-      return 'bn';
+      return 'en';
     }
   });
 
   const setAdminLang = (newLang: 'bn' | 'en') => {
-    const safeLang: 'bn' | 'en' = newLang === 'en' ? 'en' : 'bn';
+    const safeLang: 'bn' | 'en' = newLang === 'bn' ? 'bn' : 'en';
     setAdminLangState(safeLang);
     safeStorageSetItem(LOCAL_STORAGE_ADMIN_LANG, safeLang);
   };
@@ -3176,13 +3174,13 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
           pinInvalid: res?.pinInvalid,
           locked: res?.locked,
           claimRequired: res?.claimRequired,
-          serverUnavailable: r.status === 404 || r.status >= 500
+          serverUnavailable: (r.status === 404 || r.status >= 500) && !res?.error
         });
       }
       if (res?.pinMissing) {
         isPinMissingOnly = true;
       }
-      if (res?.error && (res.locked || res.claimRequired || res.pinMissing || res.pinInvalid)) {
+      if (res?.error && (res.locked || res.claimRequired || res.pinMissing || res.pinInvalid || r.status === 403 || r.status >= 500)) {
         serverErrorMsg = res.error;
       }
     } catch {
@@ -3402,7 +3400,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       return null;
     }
   });
-  const [sessionViewDeltas, setSessionViewDeltas] = useState<Record<string, number>>({});
+  const [, setSessionViewDeltas] = useState<Record<string, number>>({});
   const [productViews, setProductViews] = useState<Record<string, number>>(() => {
     try {
       const saved = localStorage.getItem('buyonebd_product_views_v1');
@@ -10932,7 +10930,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   };
 
   // Play crystal-clear human neural voice sample using unified RIFF WAV + mobile unlock
-  const playVoiceSample = async (sampleLang: 'bn' | 'en' = 'bn'): Promise<'studio' | 'speech' | 'none'> => {
+  const playVoiceSample = async (sampleLang: 'bn' | 'en' = 'en'): Promise<'studio' | 'speech' | 'none'> => {
     if (isPlayingVoiceSample) {
       stopAllVoicePlayback();
       sampleAudioRef.current = null;

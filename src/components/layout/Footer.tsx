@@ -1,5 +1,5 @@
 import React from 'react';
-import { Phone, Mail, MapPin, ShieldCheck, MessageCircle, Globe, Sparkles } from 'lucide-react';
+import { Phone, Mail, MapPin, ShieldCheck, MessageCircle, Sparkles } from 'lucide-react';
 import { useStore } from '../../context/StoreContext';
 import { safeHref } from '../../utils/safeUrl';
 
@@ -297,7 +297,10 @@ export const Footer: React.FC = () => {
           <p>
             {footer
               ? t(footer.copyrightBn, footer.copyrightEn)
-              : `© ${new Date().getFullYear()} ${settings.storeName}. All rights reserved.`}
+              : t(
+                  `© ${new Date().getFullYear()} ${settings.storeNameBn || settings.storeName}। সর্বস্বত্ব সংরক্ষিত।`,
+                  `© ${new Date().getFullYear()} ${settings.storeName}. All rights reserved.`
+                )}
           </p>
           <p className="flex items-center gap-1 text-slate-400">
             <Sparkles className="w-3 h-3 text-emerald-500" />

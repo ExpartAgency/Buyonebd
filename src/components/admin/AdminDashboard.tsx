@@ -41,7 +41,6 @@ import {
   Percent,
   Sliders,
   Copy,
-  PhoneForwarded,
   Radio,
   Upload,
   Download,
@@ -68,7 +67,6 @@ import {
   PhoneOutgoing,
   Wallet,
   Maximize2,
-  CheckSquare,
   Square,
   RefreshCw,
   Mail,
@@ -114,7 +112,6 @@ import {
   HomeSlide,
   UserStaff,
   AbandonedCart,
-  ProductReview,
   WalletTopUpRequest,
   DeliveryBoy,
   CustomerProfile,
@@ -179,15 +176,12 @@ export const AdminDashboard: React.FC = () => {
     toggleSlideActive,
     orders,
     updateOrderStatus,
-    updateOrderCourier,
     assignDeliveryBoyToOrder,
     aiConfirmOrderByCustomer,
-    recordPartialPayment,
     updateOrderDetails,
     deleteOrder,
     bulkUpdateOrders,
     syncStoreFromServer,
-    sendOrderToSteadfast,
     bookOrderCourier,
     checkSteadfastDeliveryStatus,
     refreshOrderScore,
@@ -236,12 +230,10 @@ export const AdminDashboard: React.FC = () => {
     affiliates,
     affiliatePayouts,
     resetAllToDefault,
-    setActiveView,
     goHome,
     adminLang,
     setAdminLang,
     toggleProductFlashSale,
-    lang,
     t,
     addToast,
     priceAlerts,
@@ -771,7 +763,7 @@ export const AdminDashboard: React.FC = () => {
   const [newCouponTitle, setNewCouponTitle] = useState('');
   const [newCouponType, setNewCouponType] = useState<'fixed' | 'percent' | 'free_shipping'>('fixed');
   const [newCouponValue, setNewCouponValue] = useState(100);
-  const [newCouponMinOrder, setNewCouponMinOrder] = useState(500);
+  const [newCouponMinOrder] = useState(500);
   const [editingCouponId, setEditingCouponId] = useState<string | null>(null);
   const [editCouponCode, setEditCouponCode] = useState('');
   const [editCouponTitle, setEditCouponTitle] = useState('');
@@ -833,8 +825,7 @@ export const AdminDashboard: React.FC = () => {
 
   // Support Desk & Browser Call Console state
   const [selectedChatId, setSelectedChatId] = useState<string>('');
-  const [chatReplyDraft, setChatReplyDraft] = useState<string>('');
-  const [isGeneratingAiReply, setIsGeneratingAiReply] = useState<boolean>(false);
+  const [isGeneratingAiReply] = useState<boolean>(false);
   const [isNewManualChatOpen, setIsNewManualChatOpen] = useState<boolean>(false);
   const [newManualChatName, setNewManualChatName] = useState<string>('');
   const [newManualChatPhone, setNewManualChatPhone] = useState<string>('');
@@ -2077,23 +2068,23 @@ export const AdminDashboard: React.FC = () => {
           {/* Admin Language Switcher */}
           <button
             type="button"
-            onClick={() => setAdminLang(adminLang === 'bn' ? 'en' : 'bn')}
+            onClick={() => setAdminLang(adminLang === 'en' ? 'bn' : 'en')}
             className="flex items-center gap-1 p-1 bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 text-[11px] font-bold rounded-xl transition-colors cursor-pointer whitespace-nowrap"
-            title={adminLang === 'bn' ? 'Switch Admin to English' : 'এডমিন বাংলায় পরিবর্তন করুন'}
+            title={adminLang === 'en' ? 'এডমিন বাংলায় পরিবর্তন করুন' : 'Switch Admin to English'}
           >
-            <span
-              className={`px-2 py-0.5 rounded-lg transition-colors ${
-                adminLang === 'bn' ? 'bg-emerald-600 text-white' : 'text-slate-400'
-              }`}
-            >
-              বাংলা
-            </span>
             <span
               className={`px-2 py-0.5 rounded-lg transition-colors ${
                 adminLang === 'en' ? 'bg-emerald-600 text-white' : 'text-slate-400'
               }`}
             >
               EN
+            </span>
+            <span
+              className={`px-2 py-0.5 rounded-lg transition-colors ${
+                adminLang === 'bn' ? 'bg-emerald-600 text-white' : 'text-slate-400'
+              }`}
+            >
+              বাংলা
             </span>
           </button>
 

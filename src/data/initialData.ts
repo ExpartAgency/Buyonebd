@@ -285,6 +285,48 @@ export const INITIAL_SLIDERS: HomeSlide[] = [
     discountBadgeBn: 'হট ডিল',
     discountBadgeEn: 'Hot Deal',
     isActive: true
+  },
+  {
+    id: 'slide-6',
+    titleBn: 'T9 ভিন্টেজ প্রফেশনাল মেটাল হেয়ার ও বিয়ার্ড ট্রিমার',
+    titleEn: 'T9 Vintage Professional Metal Hair & Beard Trimmer',
+    subtitleBn: 'জিরো-গ্যাপ ব্লেড, ইউএসবি রিচার্জেবল ব্যাটারি ও ফ্রি ডেলিভারি অফার',
+    subtitleEn: 'Zero-gap steel blade with USB rechargeable battery & nationwide COD',
+    image: 'https://images.unsplash.com/photo-1621607512214-68297480165e?w=1600&auto=format&fit=crop&q=80',
+    buttonTextBn: 'ট্রিমার অর্ডার করুন',
+    buttonTextEn: 'Shop Trimmer',
+    linkCategory: 'smart-gadgets',
+    discountBadgeBn: 'বেস্ট সেলার',
+    discountBadgeEn: 'Best Seller',
+    isActive: true
+  },
+  {
+    id: 'slide-7',
+    titleBn: 'M10 TWS ওয়্যারলেস ইয়ারবাডস (২০০০mAh পাওয়ারব্যাংক কেস)',
+    titleEn: 'M10 TWS Wireless Earbuds with 2000mAh Power Bank',
+    subtitleBn: 'ব্লুটুথ ৫.১ ক্লিয়ার সাউন্ড, ডিজিটাল LED ডিসপ্লে ও নয়েজ ক্যান্সেলেশন',
+    subtitleEn: 'Crystal HD sound, LED battery case & emergency phone charging',
+    image: 'https://images.unsplash.com/photo-1590658268037-6bf12165a8df?w=1600&auto=format&fit=crop&q=80',
+    buttonTextBn: 'ইয়ারবাডস কিনুন',
+    buttonTextEn: 'Shop Earbuds',
+    linkCategory: 'smart-gadgets',
+    discountBadgeBn: 'স্পেশাল ডিল',
+    discountBadgeEn: 'Special Deal',
+    isActive: true
+  },
+  {
+    id: 'slide-8',
+    titleBn: 'রাইস ওয়াটার ব্রাইটেনিং জেন্টল ফোমিং ফেসওয়াশ',
+    titleEn: 'Rice Water Brightening Gentle Foaming Cleanser (150ml)',
+    subtitleBn: 'কোরিয়ান ফর্মুলায় ত্বক উজ্জ্বল ও কোমল রাখতে অরিজিনাল ডিপ ক্লিনজার',
+    subtitleEn: 'Korean brightening formula for radiant, fresh & smooth skin',
+    image: 'https://images.unsplash.com/photo-1556228720-195a672e8a03?w=1600&auto=format&fit=crop&q=80',
+    buttonTextBn: 'স্কিনকেয়ার দেখুন',
+    buttonTextEn: 'Shop Skincare',
+    linkCategory: 'beauty-care',
+    discountBadgeBn: 'নতুন আগমন',
+    discountBadgeEn: 'New Arrival',
+    isActive: true
   }
 ];
 
@@ -672,16 +714,16 @@ export const INITIAL_SETTINGS: StoreSettings = {
   },
   aiCallSettings: {
     autoCallOnOrder: true,
-    agentName: 'Suhana (সুহানা)',
+    agentName: 'Sumana (সুমনা)',
     agentGender: 'female',
-    voiceName: 'Kore',
-    humanTone: 'Warm, natural, polite Bangladeshi customer care specialist tone with expressive intonation',
+    voiceName: 'Aoede',
+    humanTone: 'Crystal-clear, bright, friendly 23-year-old Bangladeshi smart girl in Dhaka with crisp articulation, natural warm smile, expressive conversational pacing, and zero mumbling',
     assistantAvatarUrl: DEFAULT_SHOP_ASSISTANT_AVATAR,
     assistantSuggestionBn: 'পণ্য, দাম ও ডেলিভারি জানতে ভয়েসে বলুন',
     assistantSuggestionEn: 'Ask via voice about products, prices & deals',
-    delaySeconds: 3,
-    voiceSpeed: 0.95,
-    banglaScript: 'আসসালামু আলাইকুম {customer_name} ভাই! বাইওয়ান বিডি থেকে আমি সুহানা বলছিলাম। আশা করি আপনি ভালো আছেন। আপনি আমাদের শপ থেকে {product_name}, মোট {total_amount} টাকার একটি ক্যাশ অন ডেলিভারি অর্ডার করেছিলেন। আপনার ডেলিভারি ঠিকানা হলো {customer_address}। আপনার অর্ডারটি কনফার্ম করতে চাইলে অনুগ্রহ করে নিচে ১ বাটন চাপুন। আর যদি বাতিল করতে চান তবে ২ চাপুন।'
+    delaySeconds: 1,
+    voiceSpeed: 1.0,
+    banglaScript: 'আসসালামু আলাইকুম {customer_name}! বাইওয়ান বিডি থেকে আমি সুমনা বলছি। আশা করি আপনি ভালো আছেন। আপনি আমাদের শপ থেকে {product_name}, মোট {total_amount} টাকার একটি ক্যাশ অন ডেলিভারি অর্ডার করেছেন। আপনার ঠিকানা হলো {customer_address}। অর্ডারটি নিশ্চিত করতে ১ চাপুন, অথবা বাতিল করতে ২ চাপুন।'
   },
   announcementBar: {
     enabled: true,
@@ -888,8 +930,8 @@ export const INITIAL_SETTINGS: StoreSettings = {
     }
   ],
   seoSettings: {
-    metaTitle: 'BuyOne BD - বাংলাদেশের বিশ্বস্ত অনলাইন শপিং | Smart E-Commerce',
-    metaDescription: 'স্মার্ট গ্যাজেট, প্রিমিয়াম আতর, অর্গানিক ফুড ও লাইফস্টাইল পণ্য সারাদেশে ক্যাশ অন ডেলিভারিতে কিনুন BuyOne BD-তে। এআই কল কনফার্মেশন ও দ্রুত কুরিয়ার ডেলিভারি।',
+    metaTitle: 'BuyOne BD - Trusted Online Shopping in Bangladesh | Smart E-Commerce',
+    metaDescription: 'Shop smart gadgets, premium attar, organic food, and lifestyle essentials with nationwide Cash on Delivery at BuyOne BD. AI call confirmation and fast courier delivery.',
     keywords: 'BuyOne BD, online shopping bangladesh, smart gadgets dhaka, organic honey bangladesh, roll-on attar, cash on delivery bangladesh, steadfast courier tracking',
     ogImage: 'https://images.unsplash.com/photo-1523275335684-37898b6baf30?w=1200',
     canonicalUrl: 'https://buyonebd.vercel.app',

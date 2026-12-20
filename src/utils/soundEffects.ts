@@ -2,8 +2,6 @@
 
 class AudioEngine {
   private ctx: AudioContext | null = null;
-  private ringOscillator: OscillatorNode | null = null;
-  private ringGain: GainNode | null = null;
   private isRinging = false;
   private ringInterval: any = null;
 

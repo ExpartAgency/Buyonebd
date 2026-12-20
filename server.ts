@@ -626,18 +626,18 @@ async function synthesizeHumanVoiceAudio(params: {
   error?: string;
 }> {
   const cleanedText = cleanBanglaForTTS(params.text);
-  const requestedVoice = String(params.voice || 'Kore').trim();
-  const safeVoice = VALID_GEMINI_VOICES.has(requestedVoice) ? requestedVoice : 'Kore';
+  const requestedVoice = String(params.voice || 'Aoede').trim();
+  const safeVoice = VALID_GEMINI_VOICES.has(requestedVoice) ? requestedVoice : 'Aoede';
   const isBangla = params.lang === 'bn' || (params.lang !== 'en' && /[\u0980-\u09FF]/.test(cleanedText));
 
   const humanStylePrompt =
     params.style && params.style.trim().length > 10
-      ? `${params.style.trim()}. Crystal-clear close-mic studio speech with crisp pronunciation, warm smiling Dhaka tone, smooth breathing pauses, steady unhurried cadence, and zero mumbling or robotic stiffness.`
+      ? `${params.style.trim()}. Crystal-clear high-definition close-mic studio recording with crisp syllable pronunciation, bright cheerful young Dhaka woman timbre, smooth natural breathing pauses, clean acoustics, and zero mumbling, hiss, or robotic stiffness.`
       : isBangla
-      ? 'Crystal-clear studio close-mic voice of an articulate, warm-hearted 24-year-old Bangladeshi woman in Dhaka speaking fluent everyday Bengali with clear syllable enunciation, genuine smile, gentle natural breathing pauses, and zero distortion or robotic tone.'
-      : 'Crystal-clear studio close-mic voice of a warm, articulate 24-year-old Bangladeshi customer specialist speaking crisp conversational English with gentle breathing pauses and clear diction.';
+      ? 'Crystal-clear high-definition studio close-mic voice of a smart, cheerful, articulate 23-year-old Bangladeshi woman in Dhaka speaking fluent everyday Bengali with razor-sharp syllable enunciation, genuine warm smile, gentle natural breathing pauses, and zero distortion or robotic tone.'
+      : 'Crystal-clear high-definition studio close-mic voice of a bright, smart, articulate 23-year-old Bangladeshi customer care girl speaking crisp conversational English with gentle breathing pauses and clear diction.';
 
-  const cacheKey = `v5_${safeVoice}_${isBangla ? 'bn' : 'en'}_${cleanedText}_${humanStylePrompt.slice(0, 48)}`;
+  const cacheKey = `v6_${safeVoice}_${isBangla ? 'bn' : 'en'}_${cleanedText}_${humanStylePrompt.slice(0, 48)}`;
   if (audioCache.has(cacheKey)) {
     return { audioUrl: audioCache.get(cacheKey)!, model: 'cache', cached: true };
   }
@@ -698,7 +698,7 @@ async function synthesizeHumanVoiceAudio(params: {
 
       const response: any = await Promise.race([
         ttsCall,
-        new Promise((_, reject) => setTimeout(() => reject(new Error(`TTS timeout (${modelName})`)), 16000))
+        new Promise((_, reject) => setTimeout(() => reject(new Error(`TTS timeout (${modelName})`)), 10000))
       ]);
 
       const inlinePart = response?.candidates?.[0]?.content?.parts?.[0]?.inlineData;
@@ -8181,12 +8181,12 @@ app.post('/api/admin/auth/login', (req, res) => {
   }
 
   let emailAndPassOk = false;
-  if (claimed?.passwordHash) {
-    const expectedClaimEmail = String(claimed.email || 'hossain@gmail.com').trim().toLowerCase();
-    emailAndPassOk = safeEqualStrings(email, expectedClaimEmail) && verifyPasswordScrypt(password, claimed.passwordHash);
-  } else if (envPass) {
+  if (envPass) {
     const expectedEnvEmail = String(process.env.ADMIN_EMAIL || claimed?.email || 'hossain@gmail.com').trim().toLowerCase();
     emailAndPassOk = safeEqualStrings(email, expectedEnvEmail) && safeEqualStrings(password, envPass);
+  } else if (claimed?.passwordHash) {
+    const expectedClaimEmail = String(claimed.email || 'hossain@gmail.com').trim().toLowerCase();
+    emailAndPassOk = safeEqualStrings(email, expectedClaimEmail) && verifyPasswordScrypt(password, claimed.passwordHash);
   }
 
   if (emailAndPassOk && !pinOk && !pin) {
