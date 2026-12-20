@@ -30,7 +30,18 @@ export const HeroBanner: React.FC<HeroBannerProps> = ({ onCategoryFilter }) => {
     }
   }, [slides.length, currentSlideIndex]);
 
+  const [failedSlides, setFailedSlides] = useState<Record<string, boolean>>({});
   const activeSlide = slides[currentSlideIndex] || slides[0];
+
+  useEffect(() => {
+    if (slides.length <= 1 || typeof window === 'undefined') return;
+    const nextSlide = slides[(currentSlideIndex + 1) % slides.length];
+    const nextUrl = nextSlide?.image?.trim();
+    if (!nextUrl) return;
+    const img = new window.Image();
+    img.decoding = 'async';
+    img.src = nextUrl;
+  }, [currentSlideIndex, slides]);
 
   const handleNext = () => {
     if (slides.length > 0) {
@@ -106,7 +117,7 @@ export const HeroBanner: React.FC<HeroBannerProps> = ({ onCategoryFilter }) => {
           }
           className="w-full h-full cursor-pointer"
         >
-          {activeSlide?.image?.trim() ? (
+          {activeSlide?.image?.trim() && !failedSlides[activeSlide.id || String(currentSlideIndex)] ? (
             <img
               key={`slider-img-${activeSlide.id || currentSlideIndex}`}
               src={activeSlide.image}
@@ -115,6 +126,15 @@ export const HeroBanner: React.FC<HeroBannerProps> = ({ onCategoryFilter }) => {
                   ? activeSlide.titleBn || activeSlide.titleEn
                   : activeSlide.titleEn || activeSlide.titleBn) ||
                 t('স্টোর ব্যানার', 'Store Banner')
+              }
+              loading="eager"
+              decoding="async"
+              fetchPriority={currentSlideIndex === 0 ? 'high' : 'auto'}
+              onError={() =>
+                setFailedSlides((prev) => ({
+                  ...prev,
+                  [activeSlide.id || String(currentSlideIndex)]: true
+                }))
               }
               referrerPolicy="no-referrer"
               className="w-full h-full object-cover object-center transition-transform duration-700 group-hover:scale-[1.015]"

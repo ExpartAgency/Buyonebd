@@ -222,7 +222,7 @@ export const INITIAL_SLIDERS: HomeSlide[] = [
     titleEn: 'Super Deal: Ultra Smartwatch & Gadgets Collection',
     subtitleBn: 'ব্লুটুথ কলিং, হার্ট রেট ও মেটাল স্ট্র্যাপ সহ ৬৫% বিশেষ ছাড়ে কিনুন',
     subtitleEn: 'Bluetooth calling, heart-rate monitor with 65% mega discount',
-    image: 'https://images.unsplash.com/photo-1523275335684-37898b6baf30?w=1600&auto=format&fit=crop&q=80',
+    image: 'https://images.unsplash.com/photo-1523275335684-37898b6baf30?w=1200&auto=format&fit=crop&fm=webp&q=75',
     buttonTextBn: '১ ক্লিকে এখনই কিনুন',
     buttonTextEn: '1-Click Buy Now',
     linkCategory: 'smart-gadgets',
@@ -236,7 +236,7 @@ export const INITIAL_SLIDERS: HomeSlide[] = [
     titleEn: '100% Pure Raw Sundarban Wild Honey',
     subtitleBn: 'কোনো প্রকার চিনি বা প্রিজারভেটিভ ছাড়া ল্যাব টেস্টে শতভাগ খাঁটি',
     subtitleEn: 'Lab certified zero sugar wild honey directly from forest',
-    image: 'https://images.unsplash.com/photo-1587049352846-4a222e784d38?w=1600&auto=format&fit=crop&q=80',
+    image: 'https://images.unsplash.com/photo-1587049352846-4a222e784d38?w=1200&auto=format&fit=crop&fm=webp&q=75',
     buttonTextBn: 'খাঁটি মধু অর্ডার করুন',
     buttonTextEn: 'Order Pure Honey',
     linkCategory: 'organic-food',
@@ -250,7 +250,7 @@ export const INITIAL_SLIDERS: HomeSlide[] = [
     titleEn: 'Premium Royal Cotton Embroidered Panjabi Set',
     subtitleBn: '১০০% ফাইন সুতি কাপড়ে নিখুঁত এমব্রয়ডারি কাজ ও এলিগ্যান্ট ফিটিং',
     subtitleEn: '100% fine breathable cotton with royal handcrafted embroidery',
-    image: 'https://images.unsplash.com/photo-1610030469983-98e550d6193c?w=1600&auto=format&fit=crop&q=80',
+    image: 'https://images.unsplash.com/photo-1610030469983-98e550d6193c?w=1200&auto=format&fit=crop&fm=webp&q=75',
     buttonTextBn: 'কালেকশন দেখুন',
     buttonTextEn: 'View Collection',
     linkCategory: 'fashion',
@@ -264,7 +264,7 @@ export const INITIAL_SLIDERS: HomeSlide[] = [
     titleEn: '14-in-1 Smart Multifunctional Kitchen Vegetable Cutter',
     subtitleBn: 'রান্নার সময় অর্ধেক করতে আল্ট্রা শার্প স্টেইনলেস স্টিল কিচেন কাটার',
     subtitleEn: 'Heavy duty blades with instant drainage container basket',
-    image: 'https://images.unsplash.com/photo-1556911220-e15b29be8c8f?w=1600&auto=format&fit=crop&q=80',
+    image: 'https://images.unsplash.com/photo-1556911220-e15b29be8c8f?w=1200&auto=format&fit=crop&fm=webp&q=75',
     buttonTextBn: 'অফারটি লুফে নিন',
     buttonTextEn: 'Grab Kitchen Deal',
     linkCategory: 'home-kitchen',
@@ -278,7 +278,7 @@ export const INITIAL_SLIDERS: HomeSlide[] = [
     titleEn: 'Jannatul Ferdous Alcohol-Free Pure Perfume Oil (Attar)',
     subtitleBn: '৪৮ ঘণ্টারও বেশি স্থায়ী সুরভিময় মিষ্টি সুগন্ধিযুক্ত ১০০% হালাল আতর',
     subtitleEn: '48+ hours long lasting royal oriental alcohol-free attar',
-    image: 'https://images.unsplash.com/photo-1592945403244-b3fbafd7f539?w=1600&auto=format&fit=crop&q=80',
+    image: 'https://images.unsplash.com/photo-1592945403244-b3fbafd7f539?w=1200&auto=format&fit=crop&fm=webp&q=75',
     buttonTextBn: 'আতর সংগ্রহ করুন',
     buttonTextEn: 'Explore Attar',
     linkCategory: 'islamic-lifestyle',
@@ -292,7 +292,7 @@ export const INITIAL_SLIDERS: HomeSlide[] = [
     titleEn: 'T9 Vintage Professional Metal Hair & Beard Trimmer',
     subtitleBn: 'জিরো-গ্যাপ ব্লেড, ইউএসবি রিচার্জেবল ব্যাটারি ও ফ্রি ডেলিভারি অফার',
     subtitleEn: 'Zero-gap steel blade with USB rechargeable battery & nationwide COD',
-    image: 'https://images.unsplash.com/photo-1621607512214-68297480165e?w=1600&auto=format&fit=crop&q=80',
+    image: 'https://images.unsplash.com/photo-1621607512214-68297480165e?w=1200&auto=format&fit=crop&fm=webp&q=75',
     buttonTextBn: 'ট্রিমার অর্ডার করুন',
     buttonTextEn: 'Shop Trimmer',
     linkCategory: 'smart-gadgets',
@@ -306,7 +306,7 @@ export const INITIAL_SLIDERS: HomeSlide[] = [
     titleEn: 'M10 TWS Wireless Earbuds with 2000mAh Power Bank',
     subtitleBn: 'ব্লুটুথ ৫.১ ক্লিয়ার সাউন্ড, ডিজিটাল LED ডিসপ্লে ও নয়েজ ক্যান্সেলেশন',
     subtitleEn: 'Crystal HD sound, LED battery case & emergency phone charging',
-    image: 'https://images.unsplash.com/photo-1590658268037-6bf12165a8df?w=1600&auto=format&fit=crop&q=80',
+    image: 'https://images.unsplash.com/photo-1590658268037-6bf12165a8df?w=1200&auto=format&fit=crop&fm=webp&q=75',
     buttonTextBn: 'ইয়ারবাডস কিনুন',
     buttonTextEn: 'Shop Earbuds',
     linkCategory: 'smart-gadgets',
@@ -320,7 +320,7 @@ export const INITIAL_SLIDERS: HomeSlide[] = [
     titleEn: 'Rice Water Brightening Gentle Foaming Cleanser (150ml)',
     subtitleBn: 'কোরিয়ান ফর্মুলায় ত্বক উজ্জ্বল ও কোমল রাখতে অরিজিনাল ডিপ ক্লিনজার',
     subtitleEn: 'Korean brightening formula for radiant, fresh & smooth skin',
-    image: 'https://images.unsplash.com/photo-1556228720-195a672e8a03?w=1600&auto=format&fit=crop&q=80',
+    image: 'https://images.unsplash.com/photo-1556228720-195a672e8a03?w=1200&auto=format&fit=crop&fm=webp&q=75',
     buttonTextBn: 'স্কিনকেয়ার দেখুন',
     buttonTextEn: 'Shop Skincare',
     linkCategory: 'beauty-care',
@@ -356,9 +356,9 @@ export const INITIAL_PRODUCTS: Product[] = [
     subcategory: 'smart-watches',
     tags: ['Best Seller', 'Hot Deal', 'Free Delivery'],
     images: [
-      'https://images.unsplash.com/photo-1523275335684-37898b6baf30?w=800&auto=format&fit=crop&q=80',
-      'https://images.unsplash.com/photo-1546868871-7041f2a55e12?w=800&auto=format&fit=crop&q=80',
-      'https://images.unsplash.com/photo-1508685096489-7aacd43bd3b1?w=800&auto=format&fit=crop&q=80'
+      'https://images.unsplash.com/photo-1523275335684-37898b6baf30?w=600&auto=format&fit=crop&fm=webp&q=75',
+      'https://images.unsplash.com/photo-1546868871-7041f2a55e12?w=600&auto=format&fit=crop&fm=webp&q=75',
+      'https://images.unsplash.com/photo-1508685096489-7aacd43bd3b1?w=600&auto=format&fit=crop&fm=webp&q=75'
     ],
     sku: 'WATCH9-PRO-BLK',
     brand: 'BuyOne Tech',
@@ -400,8 +400,8 @@ export const INITIAL_PRODUCTS: Product[] = [
     subcategory: 'trimmers-shavers',
     tags: ['Mega Offer', 'Trending'],
     images: [
-      'https://images.unsplash.com/photo-1621607512214-68297480165e?w=800&auto=format&fit=crop&q=80',
-      'https://images.unsplash.com/photo-1503951914875-452162b0f3f1?w=800&auto=format&fit=crop&q=80'
+      'https://images.unsplash.com/photo-1621607512214-68297480165e?w=600&auto=format&fit=crop&fm=webp&q=75',
+      'https://images.unsplash.com/photo-1503951914875-452162b0f3f1?w=600&auto=format&fit=crop&fm=webp&q=75'
     ],
     sku: 'T9-TRIMMER-GLD',
     rating: 4.8,
@@ -434,8 +434,8 @@ export const INITIAL_PRODUCTS: Product[] = [
     subcategory: 'panjabi-kabli',
     tags: ['Exclusive', 'Eid Special'],
     images: [
-      'https://images.unsplash.com/photo-1610030469983-98e550d6193c?w=800&auto=format&fit=crop&q=80',
-      'https://images.unsplash.com/photo-1598033129183-c4f50c736f10?w=800&auto=format&fit=crop&q=80'
+      'https://images.unsplash.com/photo-1610030469983-98e550d6193c?w=600&auto=format&fit=crop&fm=webp&q=75',
+      'https://images.unsplash.com/photo-1598033129183-c4f50c736f10?w=600&auto=format&fit=crop&fm=webp&q=75'
     ],
     sku: 'PANJABI-ROYAL-03',
     rating: 4.9,
@@ -468,7 +468,7 @@ export const INITIAL_PRODUCTS: Product[] = [
     subcategory: 'tws-earbuds',
     tags: ['Super Deal', 'Power Bank Case'],
     images: [
-      'https://images.unsplash.com/photo-1590658268037-6bf12165a8df?w=800&auto=format&fit=crop&q=80'
+      'https://images.unsplash.com/photo-1590658268037-6bf12165a8df?w=600&auto=format&fit=crop&fm=webp&q=75'
     ],
     sku: 'M10-TWS-BLK',
     rating: 4.7,
@@ -501,7 +501,7 @@ export const INITIAL_PRODUCTS: Product[] = [
     subcategory: 'wild-raw-honey',
     tags: ['100% Pure', 'Lab Tested'],
     images: [
-      'https://images.unsplash.com/photo-1587049352846-4a222e784d38?w=800&auto=format&fit=crop&q=80'
+      'https://images.unsplash.com/photo-1587049352846-4a222e784d38?w=600&auto=format&fit=crop&fm=webp&q=75'
     ],
     sku: 'HONEY-SUNDAR-1KG',
     rating: 5.0,
@@ -534,7 +534,7 @@ export const INITIAL_PRODUCTS: Product[] = [
     subcategory: 'kitchen-cutters',
     tags: ['Kitchen Must Have'],
     images: [
-      'https://images.unsplash.com/photo-1556911220-e15b29be8c8f?w=800&auto=format&fit=crop&q=80'
+      'https://images.unsplash.com/photo-1556911220-e15b29be8c8f?w=600&auto=format&fit=crop&fm=webp&q=75'
     ],
     sku: 'CHOPPER-14IN1',
     rating: 4.8,
@@ -567,7 +567,7 @@ export const INITIAL_PRODUCTS: Product[] = [
     subcategory: 'roll-on-attar',
     tags: ['Halal', 'Long Lasting'],
     images: [
-      'https://images.unsplash.com/photo-1592945403244-b3fbafd7f539?w=800&auto=format&fit=crop&q=80'
+      'https://images.unsplash.com/photo-1592945403244-b3fbafd7f539?w=600&auto=format&fit=crop&fm=webp&q=75'
     ],
     sku: 'ATTAR-JANNAT-12ML',
     rating: 4.9,
@@ -600,7 +600,7 @@ export const INITIAL_PRODUCTS: Product[] = [
     subcategory: 'herbal-skincare',
     tags: ['Natural Glow', 'Korean Formula'],
     images: [
-      'https://images.unsplash.com/photo-1556228720-195a672e8a03?w=800&auto=format&fit=crop&q=80'
+      'https://images.unsplash.com/photo-1556228720-195a672e8a03?w=600&auto=format&fit=crop&fm=webp&q=75'
     ],
     sku: 'CLEANSER-RICE-150',
     rating: 4.8,

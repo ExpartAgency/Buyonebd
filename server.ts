@@ -1678,8 +1678,8 @@ app.post('/api/shop-assistant/ask', async (req, res) => {
           : '';
         return {
           replyText: askEn
-            ? `At buyonebd.com, Dhaka City delivery is ৳${dhakaInside} (24-48h), Sub-Dhaka is ৳${dhakaSub}, and Outside Dhaka is ৳${dhakaOutside} (48-72h) via Steadfast & Pathao Cash on Delivery.${freeNoteEn}`
-            : `buyonebd.com-এ ডেলিভারি চার্জ: ঢাকা সিটির ভেতরে ৳${dhakaInside} (২৪-৪৮ ঘণ্টা), সাব-ঢাকা ৳${dhakaSub} এবং ঢাকার বাইরে সারাদেশে ৳${dhakaOutside} (৪৮-৭২ ঘণ্টা)।${freeNoteBn} পণ্য হাতে পেয়ে চেক করে পেমেন্ট করতে পারবেন!`,
+            ? `At BuyOne BD, Dhaka City delivery is ৳${dhakaInside} (24-48h), Sub-Dhaka is ৳${dhakaSub}, and Outside Dhaka is ৳${dhakaOutside} (48-72h) via Steadfast & Pathao Cash on Delivery.${freeNoteEn}`
+            : `BuyOne BD-এ ডেলিভারি চার্জ: ঢাকা সিটির ভেতরে ৳${dhakaInside} (২৪-৪৮ ঘণ্টা), সাব-ঢাকা ৳${dhakaSub} এবং ঢাকার বাইরে সারাদেশে ৳${dhakaOutside} (৪৮-৭২ ঘণ্টা)।${freeNoteBn} পণ্য হাতে পেয়ে চেক করে পেমেন্ট করতে পারবেন!`,
           spokenText: askEn
             ? `Our delivery charge is ${dhakaInside} taka inside Dhaka City, ${dhakaSub} taka for Sub-Dhaka, and ${dhakaOutside} taka outside Dhaka across all 64 districts with Cash on Delivery.`
             : `আমাদের ডেলিভারি চার্জ ঢাকা সিটির ভেতরে ${dhakaInside} টাকা, সাব-ঢাকায় ${dhakaSub} টাকা এবং ঢাকার বাইরে সারাদেশে মাত্র ${dhakaOutside} টাকা। আপনি পণ্য হাতে পেয়ে চেক করে তারপর টাকা পরিশোধ করতে পারবেন।`,
@@ -1693,11 +1693,11 @@ app.post('/api/shop-assistant/ask', async (req, res) => {
       if (/স্পিন|spin|চাকা|wheel|পুরস্কার/i.test(q)) {
         return {
           replyText: askEn
-            ? `Sure! Opening the Spin-to-Win Wheel on buyonebd.com right now — spin to win instant discounts and bonus rewards!`
-            : `অবশ্যই! আমি এখনই buyonebd.com-এর স্পিন হুইল ওপেন করে দিচ্ছি — ঘুরে দেখে তাৎক্ষণিক ডিসকাউন্ট ও বোনাস জিতে নিন!`,
+            ? `Sure! Opening the Spin-to-Win Wheel on BuyOne BD right now — spin to win instant discounts and bonus rewards!`
+            : `অবশ্যই! আমি এখনই BuyOne BD-এর স্পিন হুইল ওপেন করে দিচ্ছি — ঘুরে দেখে তাৎক্ষণিক ডিসকাউন্ট ও বোনাস জিতে নিন!`,
           spokenText: askEn
-            ? `Opening the Spin to Win reward wheel on buyonebd.com right now. Good luck!`
-            : `অবশ্যই! আপনার জন্য বাইওয়ান বিডি ডট কম এর স্পিন হুইল ওপেন করে দিচ্ছি, ডিসকাউন্ট জিতে নিন!`,
+            ? `Opening the Spin to Win reward wheel on BuyOne BD right now. Good luck!`
+            : `অবশ্যই! আপনার জন্য বাইওয়ান বিডি এর স্পিন হুইল ওপেন করে দিচ্ছি, ডিসকাউন্ট জিতে নিন!`,
           recommendedProducts: [],
           assistantAction: { type: 'open_spin' },
           quickFollowUps: askEn
@@ -13686,22 +13686,67 @@ Existing BN draft: ${String(existingDescriptionBn || '').slice(0, 300)}`;
     });
     app.use(vite.middlewares);
   } else {
-    app.use('/assets', express.static(path.join(__dirname, 'dist', 'assets'), { maxAge: '365d', immutable: true }));
-    app.use(express.static(path.join(__dirname, 'dist'), { index: false, maxAge: '0' }));
+    const distDir = path.join(__dirname, 'dist');
+    const distAssetsDir = path.join(distDir, 'assets');
+    const gzipAssetCache = new Map<string, { buf: Buffer; mime: string }>();
+    const mimeByExt: Record<string, string> = {
+      '.js': 'application/javascript; charset=utf-8',
+      '.mjs': 'application/javascript; charset=utf-8',
+      '.css': 'text/css; charset=utf-8',
+      '.svg': 'image/svg+xml',
+      '.json': 'application/json; charset=utf-8',
+      '.html': 'text/html; charset=utf-8'
+    };
+
+    app.use('/assets', (req, res, next) => {
+      const acceptEnc = String(req.headers['accept-encoding'] || '');
+      const ext = path.extname(req.path).toLowerCase();
+      const mime = mimeByExt[ext];
+      if (!acceptEnc.includes('gzip') || !mime || req.method !== 'GET') return next();
+      const safeRel = path.normalize(req.path).replace(/^(\.\.(\/|\\|$))+/, '');
+      const filePath = path.join(distAssetsDir, safeRel);
+      if (!filePath.startsWith(distAssetsDir)) return next();
+      try {
+        let cached = gzipAssetCache.get(filePath);
+        if (!cached) {
+          if (!fs.existsSync(filePath) || !fs.statSync(filePath).isFile()) return next();
+          const raw = fs.readFileSync(filePath);
+          if (raw.length < 1024) return next();
+          cached = { buf: zlib.gzipSync(raw, { level: 6 }), mime };
+          if (gzipAssetCache.size < 200) gzipAssetCache.set(filePath, cached);
+        }
+        res.setHeader('Content-Type', cached.mime);
+        res.setHeader('Content-Encoding', 'gzip');
+        res.setHeader('Vary', 'Accept-Encoding');
+        res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+        return res.send(cached.buf);
+      } catch {
+        return next();
+      }
+    });
+
+    app.use('/assets', express.static(distAssetsDir, { maxAge: '365d', immutable: true }));
+    app.use('/generated-media', express.static(path.join(distDir, 'generated-media'), { maxAge: '30d', immutable: true }));
+    app.use(express.static(distDir, { index: false, maxAge: '1h' }));
     app.get('*', (req, res) => {
       try {
-        const rawHtml = fs.readFileSync(path.join(__dirname, 'dist', 'index.html'), 'utf-8');
-        res
-          .status(200)
-          .set({
-            'Content-Type': 'text/html',
-            'Cache-Control': 'no-store, no-cache, must-revalidate, proxy-revalidate',
-            Pragma: 'no-cache',
-            Expires: '0'
-          })
-          .send(injectDynamicSeoIntoHtml(rawHtml, req.originalUrl, req));
+        const rawHtml = fs.readFileSync(path.join(distDir, 'index.html'), 'utf-8');
+        const seoHtml = injectDynamicSeoIntoHtml(rawHtml, req.originalUrl, req);
+        res.set({
+          'Content-Type': 'text/html; charset=utf-8',
+          'Cache-Control': 'no-store, no-cache, must-revalidate, proxy-revalidate',
+          Pragma: 'no-cache',
+          Expires: '0'
+        });
+        const acceptEnc = String(req.headers['accept-encoding'] || '');
+        if (acceptEnc.includes('gzip') && seoHtml.length >= 1024) {
+          res.setHeader('Content-Encoding', 'gzip');
+          res.setHeader('Vary', 'Accept-Encoding');
+          return res.status(200).send(zlib.gzipSync(Buffer.from(seoHtml, 'utf-8')));
+        }
+        return res.status(200).send(seoHtml);
       } catch {
-        res.sendFile(path.join(__dirname, 'dist', 'index.html'));
+        res.sendFile(path.join(distDir, 'index.html'));
       }
     });
   }

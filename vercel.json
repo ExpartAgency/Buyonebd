@@ -5,11 +5,25 @@
       "includeFiles": "{data/**,firebase-applet-config.json}"
     }
   },
+  "headers": [
+    {
+      "source": "/assets/(.*)",
+      "headers": [
+        { "key": "Cache-Control", "value": "public, max-age=31536000, immutable" }
+      ]
+    },
+    {
+      "source": "/generated-media/(.*)",
+      "headers": [
+        { "key": "Cache-Control", "value": "public, max-age=2592000, immutable" }
+      ]
+    }
+  ],
   "rewrites": [
     { "source": "/hossain", "destination": "/index.html" },
     { "source": "/hossain/:path*", "destination": "/index.html" },
     { "source": "/product/:path*", "destination": "/index.html" },
     { "source": "/category/:path*", "destination": "/index.html" },
-    { "source": "/((?!api/.*|assets/.*).*)", "destination": "/index.html" }
+    { "source": "/((?!api/.*|assets/.*|generated-media/.*).*)", "destination": "/index.html" }
   ]
 }

@@ -837,10 +837,11 @@ function StoreMainContent() {
             </div>
 
             <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-3 sm:gap-4">
-              {products.filter((p) => p.isFlashSale).slice(0, 4).map((prod) => (
+              {products.filter((p) => p.isFlashSale).slice(0, 4).map((prod, idx) => (
                 <ProductCard
                   key={`flash-${prod.id}`}
                   product={prod}
+                  priority={idx < 4}
                   onViewDetails={(p) => openProductPage(p)}
                   onQuickView={(p) => setDetailProduct(p)}
                   onNotifyWaitlist={(p) => setWaitlistProduct(p)}
@@ -998,10 +999,11 @@ function StoreMainContent() {
         {/* Products Grid */}
         {filteredProducts.length > 0 ? (
           <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-3 sm:gap-4">
-            {filteredProducts.map((prod) => (
+            {filteredProducts.map((prod, idx) => (
               <ProductCard
                 key={prod.id}
                 product={prod}
+                priority={idx < 4}
                 onViewDetails={(p) => openProductPage(p)}
                 onQuickView={(p) => setDetailProduct(p)}
                 onNotifyWaitlist={(p) => setWaitlistProduct(p)}
