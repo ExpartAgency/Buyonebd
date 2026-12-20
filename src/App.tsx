@@ -837,10 +837,11 @@ function StoreMainContent() {
             </div>
 
             <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-3 sm:gap-4">
-              {products.filter((p) => p.isFlashSale).slice(0, 4).map((prod) => (
+              {products.filter((p) => p.isFlashSale).slice(0, 4).map((prod, idx) => (
                 <ProductCard
                   key={`flash-${prod.id}`}
                   product={prod}
+                  priority={idx < 4}
                   onViewDetails={(p) => openProductPage(p)}
                   onQuickView={(p) => setDetailProduct(p)}
                   onNotifyWaitlist={(p) => setWaitlistProduct(p)}
@@ -998,10 +999,11 @@ function StoreMainContent() {
         {/* Products Grid */}
         {filteredProducts.length > 0 ? (
           <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-3 sm:gap-4">
-            {filteredProducts.map((prod) => (
+            {filteredProducts.map((prod, idx) => (
               <ProductCard
                 key={prod.id}
                 product={prod}
+                priority={idx < 4}
                 onViewDetails={(p) => openProductPage(p)}
                 onQuickView={(p) => setDetailProduct(p)}
                 onNotifyWaitlist={(p) => setWaitlistProduct(p)}
@@ -1529,7 +1531,7 @@ class AppErrorBoundary extends React.Component<
       return (
         <div className="min-h-screen bg-slate-950 text-slate-100 flex items-center justify-center p-6">
           <div className="max-w-md w-full p-6 rounded-2xl bg-slate-900 border border-slate-800 space-y-4 text-center">
-            <h2 className="text-lg font-bold text-white">একটি সমস্যা হয়েছে · Something went wrong</h2>
+            <h2 className="text-lg font-bold text-white">Something went wrong · একটি সমস্যা হয়েছে</h2>
             <p className="text-xs text-slate-400 break-words">{this.state.errorMessage}</p>
             <div className="flex flex-wrap items-center justify-center gap-2">
               {isQuotaErr && (
@@ -1538,7 +1540,7 @@ class AppErrorBoundary extends React.Component<
                   onClick={this.handleClearStorageAndReload}
                   className="px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-bold cursor-pointer"
                 >
-                  ক্যাশ পরিষ্কার করে রিলোড করুন
+                  Clear Cache & Reload
                 </button>
               )}
               <button
@@ -1546,7 +1548,7 @@ class AppErrorBoundary extends React.Component<
                 onClick={() => window.location.reload()}
                 className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold cursor-pointer"
               >
-                পুনরায় লোড করুন (Reload)
+                Reload Page
               </button>
             </div>
           </div>

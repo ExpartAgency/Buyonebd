@@ -99,7 +99,8 @@ export function cleanTextForClearSpeech(raw: string): string {
     .replace(/[#*_`~•👉📘🛒🚚💬✅❌🔊🎧⏹]/g, ' ')
     .replace(/[()[\]{}|]/g, ', ')
     .replace(/৳\s*([\d,]+(?:\.\d+)?)/g, (_m, amt) => `${String(amt).replace(/,/g, '')} টাকা`)
-    .replace(/buyonebd\.com/gi, 'বাইওয়ান বিডি ডট কম')
+    .replace(/buyonebd\.vercel\.app/gi, 'বাইওয়ান বিডি')
+    .replace(/buyonebd\.com/gi, 'বাইওয়ান বিডি')
     .replace(/BuyOne\s*BD/gi, 'বাইওয়ান বিডি')
     .replace(/BuyOne/gi, 'বাইওয়ান')
     .replace(/Cash on Delivery/gi, 'ক্যাশ অন ডেলিভারি')
@@ -338,7 +339,9 @@ async function playWavDataUriViaWebAudio(
 
     const source = sharedAudioCtx.createBufferSource();
     source.buffer = audioBuffer;
-    source.playbackRate.value = Math.min(1.25, Math.max(0.8, speed || 1));
+    const rawRate = Number(speed) || 1;
+    // Keep natural 1.0 studio pitch unless caller strongly requested slow/fast speed
+    source.playbackRate.value = Math.abs(rawRate - 1) <= 0.08 ? 1.0 : Math.min(1.2, Math.max(0.85, rawRate));
     source.connect(sharedAudioCtx.destination);
     activeBufferSource = source;
 

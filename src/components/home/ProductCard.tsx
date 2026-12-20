@@ -9,12 +9,14 @@ interface ProductCardProps {
   onViewDetails: (product: Product) => void;
   onQuickView?: (product: Product) => void;
   onNotifyWaitlist?: (product: Product) => void;
+  priority?: boolean;
 }
 
 export const ProductCard: React.FC<ProductCardProps> = React.memo(({
   product,
   onViewDetails,
-  onNotifyWaitlist
+  onNotifyWaitlist,
+  priority = false
 }) => {
   const {
     openOneClickCheckout,
@@ -28,6 +30,7 @@ export const ProductCard: React.FC<ProductCardProps> = React.memo(({
     t
   } = useStore();
   const [localWaitlistOpen, setLocalWaitlistOpen] = useState(false);
+  const [imgFailed, setImgFailed] = useState(false);
 
   const partnerPrice = getPartnerPriceInfo(product, 1);
   const effectiveUnitPrice = partnerPrice.unitPrice;
@@ -100,12 +103,14 @@ export const ProductCard: React.FC<ProductCardProps> = React.memo(({
           onClick={() => onViewDetails(product)}
           className="relative aspect-square overflow-hidden bg-slate-100 dark:bg-slate-800 cursor-pointer"
         >
-          {product.images?.[0]?.trim() ? (
+          {product.images?.[0]?.trim() && !imgFailed ? (
             <img
               src={product.images[0]}
               alt={titleText}
-              loading="lazy"
+              loading={priority ? 'eager' : 'lazy'}
               decoding="async"
+              fetchPriority={priority ? 'high' : 'auto'}
+              onError={() => setImgFailed(true)}
               referrerPolicy="no-referrer"
               className={`w-full h-full object-cover group-hover:scale-105 transition-transform duration-300 ${
                 isOutOfStock ? 'opacity-65 grayscale-[35%]' : ''

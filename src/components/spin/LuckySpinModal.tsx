@@ -7,9 +7,7 @@ import {
   ArrowRight,
   Copy,
   Check,
-  Zap,
-  Wallet,
-  Clock
+  Zap
 } from 'lucide-react';
 import { useStore } from '../../context/StoreContext';
 import { audioEngine } from '../../utils/soundEffects';

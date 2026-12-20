@@ -1,5 +1,5 @@
 import React from 'react';
-import { Phone, Mail, MapPin, ShieldCheck, MessageCircle, Globe, Sparkles } from 'lucide-react';
+import { Phone, Mail, MapPin, ShieldCheck, MessageCircle, Sparkles } from 'lucide-react';
 import { useStore } from '../../context/StoreContext';
 import { safeHref } from '../../utils/safeUrl';
 

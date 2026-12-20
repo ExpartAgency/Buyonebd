@@ -1,5 +1,5 @@
 import React, { useState, useMemo } from 'react';
-import { ShoppingBag, User, Menu, Globe, ChevronDown, ChevronRight, Layers, Sparkles, Search, X, ThumbsUp, Bell } from 'lucide-react';
+import { ShoppingBag, User, Menu, Globe, ChevronDown, ChevronRight, Layers, Sparkles, Search, X, ThumbsUp } from 'lucide-react';
 import { useStore } from '../../context/StoreContext';
 import { safeHref } from '../../utils/safeUrl';
 
@@ -31,8 +31,6 @@ export const Navbar: React.FC<NavbarProps> = ({ onOpenMobileCategories, onSelect
     setLang,
     t,
     openCustomerPortal,
-    openCustomerNotifications,
-    unreadNotificationsCount,
     isCustomerLoggedIn
   } = useStore();
 
@@ -343,25 +341,16 @@ export const Navbar: React.FC<NavbarProps> = ({ onOpenMobileCategories, onSelect
           </button>
         </form>
 
-        {/* Right Section: Language Toggle, Cart, Customer Profile Icon */}
+        {/* Right Section: Language Toggle, Desktop Cart, Customer Profile Icon */}
         <div className="flex items-center gap-1.5 sm:gap-2.5 shrink-0">
           <button
             type="button"
-            onClick={() => setLang(lang === 'bn' ? 'en' : 'bn')}
+            onClick={() => setLang(lang === 'en' ? 'bn' : 'en')}
             className="flex items-center gap-1 p-1 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 rounded-xl text-[10px] sm:text-[11px] font-bold cursor-pointer transition-colors border border-slate-200/80 dark:border-slate-700 whitespace-nowrap shrink-0"
-            title={lang === 'bn' ? 'ইংরেজিতে পরিবর্তন করুন (Switch to English)' : 'বাংলায় পরিবর্তন করুন (Switch to Bangla)'}
-            aria-label={lang === 'bn' ? 'Current language Bangla, switch to English' : 'Current language English, switch to Bangla'}
+            title={lang === 'en' ? 'বাংলায় পরিবর্তন করুন (Switch to Bangla)' : 'Switch to English'}
+            aria-label={lang === 'en' ? 'Current language English, switch to Bangla' : 'Current language Bangla, switch to English'}
           >
             <Globe className="w-3.5 h-3.5 ml-1 shrink-0 hidden sm:block" style={{ color: 'var(--brand-primary, #059669)' }} />
-            <span
-              className={`px-1.5 py-0.5 rounded-lg transition-colors ${
-                lang === 'bn'
-                  ? 'bg-emerald-600 text-white shadow-xs'
-                  : 'text-slate-500 dark:text-slate-400'
-              }`}
-            >
-              বাংলা
-            </span>
             <span
               className={`px-1.5 py-0.5 rounded-lg transition-colors ${
                 lang === 'en'
@@ -371,12 +360,21 @@ export const Navbar: React.FC<NavbarProps> = ({ onOpenMobileCategories, onSelect
             >
               EN
             </span>
+            <span
+              className={`px-1.5 py-0.5 rounded-lg transition-colors ${
+                lang === 'bn'
+                  ? 'bg-emerald-600 text-white shadow-xs'
+                  : 'text-slate-500 dark:text-slate-400'
+              }`}
+            >
+              বাংলা
+            </span>
           </button>
 
           <button
             type="button"
             onClick={() => setIsCartOpen(true)}
-            className="relative flex items-center gap-1.5 bg-slate-900 hover:bg-slate-800 text-white px-2.5 sm:px-3 py-1.5 sm:py-2 rounded-xl text-xs font-bold shadow-sm cursor-pointer transition-all active:scale-95 shrink-0"
+            className="hidden md:flex relative items-center gap-1.5 bg-slate-900 hover:bg-slate-800 text-white px-2.5 sm:px-3 py-1.5 sm:py-2 rounded-xl text-xs font-bold shadow-sm cursor-pointer transition-all active:scale-95 shrink-0"
             aria-label={t('কার্ট', 'Cart')}
           >
             <ShoppingBag className="w-4 h-4 shrink-0" style={{ color: 'var(--brand-primary, #34d399)' }} />
@@ -389,21 +387,6 @@ export const Navbar: React.FC<NavbarProps> = ({ onOpenMobileCategories, onSelect
             >
               {cartCount}
             </span>
-          </button>
-
-          <button
-            type="button"
-            onClick={openCustomerNotifications}
-            className="relative p-1.5 sm:p-2 rounded-xl border bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 border-slate-200 dark:border-slate-700 transition-all cursor-pointer active:scale-95 shrink-0"
-            title={t('নোটিফিকেশন সেন্টার', 'Notification Center')}
-            aria-label={t('নোটিফিকেশন সেন্টার', 'Notification Center')}
-          >
-            <Bell className="w-4 h-4 sm:w-5 sm:h-5" />
-            {unreadNotificationsCount > 0 && (
-              <span className="absolute -top-1 -right-1 min-w-[16px] h-4 px-1 rounded-full bg-rose-600 text-white text-[10px] font-black flex items-center justify-center font-mono tabular-nums border border-white dark:border-slate-900">
-                {unreadNotificationsCount > 9 ? '9+' : unreadNotificationsCount}
-              </span>
-            )}
           </button>
 
           <button

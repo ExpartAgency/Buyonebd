@@ -10,7 +10,6 @@ import {
   LogIn,
   UserPlus,
   ShieldCheck,
-  Sparkles,
   KeyRound,
   ArrowLeft,
   CheckCircle2

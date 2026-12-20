@@ -6,7 +6,6 @@ import {
   CheckCheck,
   PhoneCall,
   PhoneOff,
-  Phone,
   ArrowUpRight,
   ShoppingBag,
   ShoppingCart,
@@ -14,7 +13,6 @@ import {
   HelpCircle,
   Volume2,
   VolumeX,
-  Headphones,
   MessageSquareText,
   Copy,
   Check,
@@ -86,12 +84,12 @@ interface ShopAssistantMessage {
 }
 
 const SHOP_ASSISTANT_GREETING_BN =
-  'আমি buyonebd.com এর শপ অ্যাসিস্ট্যান্ট বলছি, আপনাকে কীভাবে সাহায্য করতে পারি?';
+  'আসসালামু আলাইকুম! বাইওয়ান বিডি থেকে আমি সুমনা বলছি, আপনাকে কীভাবে সাহায্য করতে পারি?';
 const SHOP_ASSISTANT_GREETING_EN =
-  'Hello! I am the Shop Assistant from buyonebd.com, how can I help you?';
+  'Hello! This is Sumana from BuyOne BD. How can I help you today?';
 
 const SMART_BD_GIRL_STYLE =
-  'A bright, intelligent, friendly 23-year-old Bangladeshi smart girl in Dhaka representing buyonebd.com. Speak natural fluent conversational Dhaka Bengali with warm smile, crisp helpful articulation, lively charm, and gentle breathing pauses — never robotic.';
+  'A bright, smart, cheerful 23-year-old Bangladeshi girl in Dhaka representing BuyOne BD. Crystal-clear close-mic studio voice, crisp syllable enunciation, natural warm smiling tone, lively helpful energy, smooth breathing pauses, zero mumbling and zero robotic stiffness.';
 
 export const WhatsAppAgentModal: React.FC = () => {
   const {
@@ -108,7 +106,6 @@ export const WhatsAppAgentModal: React.FC = () => {
     setActiveView,
     navigateToPath,
     setIsSpinOpen,
-    startAICall,
     initiateCustomerBrowserCall,
     supportChats,
     activeChatSessionId,
@@ -116,8 +113,6 @@ export const WhatsAppAgentModal: React.FC = () => {
     sendCustomerChatMessage,
     toggleChatManualMode,
     requestDirectDeskSupport,
-    playVoiceSample,
-    isPlayingVoiceSample,
     openProductPage,
     addToCart,
     aiConfirmOrderByCustomer,
@@ -161,18 +156,17 @@ export const WhatsAppAgentModal: React.FC = () => {
   const [leadError, setLeadError] = useState('');
 
   // Voice AI Shop Assistant state
-  const [assistantMessages, setAssistantMessages] = useState<ShopAssistantMessage[]>([
+  const [assistantMessages, setAssistantMessages] = useState<ShopAssistantMessage[]>(() => [
     {
       id: 'assist-welcome',
       role: 'assistant',
-      text: SHOP_ASSISTANT_GREETING_BN,
-      spokenText: SHOP_ASSISTANT_GREETING_BN,
+      text: lang === 'bn' ? SHOP_ASSISTANT_GREETING_BN : SHOP_ASSISTANT_GREETING_EN,
+      spokenText: lang === 'bn' ? SHOP_ASSISTANT_GREETING_BN : SHOP_ASSISTANT_GREETING_EN,
       time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-      quickFollowUps: [
-        'আজকের সেরা প্রোডাক্ট দেখাও',
-        'ডেলিভারি চার্জ কত?',
-        'ডিসকাউন্ট ও কুপন আছে?'
-      ]
+      quickFollowUps:
+        lang === 'bn'
+          ? ['আজকের সেরা প্রোডাক্ট দেখাও', 'ডেলিভারি চার্জ কত?', 'ডিসকাউন্ট ও কুপন আছে?']
+          : ["Show today's best products", 'What is the delivery charge?', 'Any discounts or coupons?']
     }
   ]);
   const [assistantInput, setAssistantInput] = useState('');
@@ -186,6 +180,21 @@ export const WhatsAppAgentModal: React.FC = () => {
   );
   useEffect(() => {
     setAssistantVoiceLang(lang === 'en' ? 'en-US' : 'bn-BD');
+    setAssistantMessages((prev) =>
+      prev.map((m) =>
+        m.id === 'assist-welcome'
+          ? {
+              ...m,
+              text: lang === 'bn' ? SHOP_ASSISTANT_GREETING_BN : SHOP_ASSISTANT_GREETING_EN,
+              spokenText: lang === 'bn' ? SHOP_ASSISTANT_GREETING_BN : SHOP_ASSISTANT_GREETING_EN,
+              quickFollowUps:
+                lang === 'bn'
+                  ? ['আজকের সেরা প্রোডাক্ট দেখাও', 'ডেলিভারি চার্জ কত?', 'ডিসকাউন্ট ও কুপন আছে?']
+                  : ["Show today's best products", 'What is the delivery charge?', 'Any discounts or coupons?']
+            }
+          : m
+      )
+    );
   }, [lang]);
   const [showDirectCallOptions, setShowDirectCallOptions] = useState(false);
   const [assistantCallPhase, setAssistantCallPhase] = useState<'idle' | 'ringing' | 'connected' | 'ended'>('idle');
@@ -231,8 +240,8 @@ export const WhatsAppAgentModal: React.FC = () => {
 
   const assistantFemaleVoice = (() => {
     const chosen = settings.aiCallSettings?.voiceName;
-    if (chosen === 'Kore' || chosen === 'Aoede' || chosen === 'Zephyr') return chosen;
-    return 'Kore';
+    if (chosen === 'Aoede' || chosen === 'Kore' || chosen === 'Zephyr') return chosen;
+    return 'Aoede';
   })();
 
   useEffect(() => {
@@ -399,15 +408,29 @@ export const WhatsAppAgentModal: React.FC = () => {
     setIsAssistantListening(false);
   };
 
+  const resolvedAssistantTone = settings.aiCallSettings?.humanTone?.trim()
+    ? `${settings.aiCallSettings.humanTone.trim()} — ${SMART_BD_GIRL_STYLE}`
+    : SMART_BD_GIRL_STYLE;
+
   useEffect(() => {
     if (!isWhatsAppOpen) {
       hasGreetedAssistantRef.current = false;
       clearAssistantCallTimers();
+      assistantCallPhaseRef.current = 'idle';
       setAssistantCallPhase('idle');
       setAssistantCallSeconds(0);
       stopAssistantMic(true);
       stopAllVoicePlayback();
       setIsAssistantSpeaking(false);
+    }
+    if (isWhatsAppOpen) {
+      // Pre-warm crystal-clear greeting studio WAV immediately on modal open for 0ms call pickup
+      const warmLine = lang === 'en' ? SHOP_ASSISTANT_GREETING_EN : SHOP_ASSISTANT_GREETING_BN;
+      void preloadStudioTts(warmLine, {
+        voice: assistantFemaleVoice,
+        style: resolvedAssistantTone,
+        lang: lang === 'en' ? 'en' : 'bn'
+      });
     }
     return () => {
       clearAssistantCallTimers();
@@ -415,10 +438,6 @@ export const WhatsAppAgentModal: React.FC = () => {
       if (micHintTimerRef.current) clearTimeout(micHintTimerRef.current);
     };
   }, [isWhatsAppOpen]);
-
-  const resolvedAssistantTone = settings.aiCallSettings?.humanTone?.trim()
-    ? `${settings.aiCallSettings.humanTone.trim()} — ${SMART_BD_GIRL_STYLE}`
-    : SMART_BD_GIRL_STYLE;
 
   const speakAssistantVoice = async (
     text: string,
@@ -433,10 +452,10 @@ export const WhatsAppAgentModal: React.FC = () => {
       await speakClearText(text, {
         voice: assistantFemaleVoice,
         style: resolvedAssistantTone,
-        speed: settings.aiCallSettings?.voiceSpeed || 0.96,
+        speed: 1.0,
         lang: isEn ? 'en' : 'bn',
         preferStudioTts: true,
-        fastStartMs: 20000,
+        fastStartMs: 9000,
         preloadedAudioUrl,
         onStart: () => setIsAssistantSpeaking(true),
         onEnd: () => {
@@ -1195,6 +1214,7 @@ export const WhatsAppAgentModal: React.FC = () => {
     stopAssistantMic(true);
     stopAllVoicePlayback();
     setIsAssistantSpeaking(false);
+    assistantCallPhaseRef.current = 'ended';
     setAssistantCallPhase('ended');
   };
 
@@ -1205,38 +1225,48 @@ export const WhatsAppAgentModal: React.FC = () => {
     setActiveTab('call');
 
     if (!startRingingCall) {
-      if (assistantCallPhase === 'idle') setAssistantCallPhase('connected');
+      if (assistantCallPhase === 'idle') {
+        assistantCallPhaseRef.current = 'connected';
+        setAssistantCallPhase('connected');
+      }
       return;
     }
 
     clearAssistantCallTimers();
+    assistantCallPhaseRef.current = 'ringing';
     setAssistantCallPhase('ringing');
     setAssistantCallSeconds(0);
     hasGreetedAssistantRef.current = true;
 
     const greetLine = lang === 'en' ? SHOP_ASSISTANT_GREETING_EN : SHOP_ASSISTANT_GREETING_BN;
-    preloadStudioTts(greetLine, {
+    let resolvedPreloadUrl: string | null = null;
+    const preloadPromise = preloadStudioTts(greetLine, {
       voice: assistantFemaleVoice,
       style: resolvedAssistantTone,
       lang: lang === 'en' ? 'en' : 'bn'
+    }).then((url) => {
+      resolvedPreloadUrl = url;
+      return url;
     });
 
-    // Brief ringback tone, auto-received under 1 second (850ms)
+    // Ultra-fast call pickup (280ms) with immediate studio greeting playback
     audioEngine.startOutgoingRingback();
 
     callElapsedTimerRef.current = setInterval(() => {
       setAssistantCallSeconds((prev) => prev + 1);
     }, 1000);
 
-    callAnswerTimerRef.current = setTimeout(() => {
+    callAnswerTimerRef.current = setTimeout(async () => {
       audioEngine.stopPhoneRingtone();
       audioEngine.playCallConnectedTone();
+      assistantCallPhaseRef.current = 'connected';
       setAssistantCallPhase('connected');
       setAssistantCallSeconds(0);
-      setTimeout(() => {
-        void speakAssistantVoice(greetLine, true);
-      }, 45);
-    }, 850);
+      const cachedOrLoadedUrl = resolvedPreloadUrl || (await Promise.race([preloadPromise, new Promise<null>((r) => setTimeout(() => r(null), 1200))]));
+      if (isWhatsAppOpenRef.current && activeTabRef.current === 'call' && assistantCallPhaseRef.current === 'connected') {
+        void speakAssistantVoice(greetLine, true, cachedOrLoadedUrl);
+      }
+    }, 280);
   };
 
   const handleSend = async (textToSend?: string) => {
@@ -2242,7 +2272,7 @@ export const WhatsAppAgentModal: React.FC = () => {
                 <div className="flex-1 flex flex-col items-center justify-between p-6 text-center bg-gradient-to-b from-slate-950 via-emerald-950/90 to-slate-950 text-white">
                   <div className="space-y-1 pt-2">
                     <p className="text-xs font-semibold text-emerald-300 tracking-wide">
-                      {t('buyonebd.com ভয়েস সাপোর্ট লাইন', 'buyonebd.com Voice Line')}
+                      {t('BuyOne BD ভয়েস সাপোর্ট লাইন', 'BuyOne BD Voice Line')}
                     </p>
                     <p className="text-[11px] text-slate-400 tabular-nums">
                       {t(`রিং হচ্ছে... ${formatCallTimer(assistantCallSeconds)}`, `Ringing... ${formatCallTimer(assistantCallSeconds)}`)}
@@ -2368,7 +2398,7 @@ export const WhatsAppAgentModal: React.FC = () => {
                     <button
                       type="button"
                       onClick={() => {
-                        const nextLang = assistantVoiceLang === 'bn-BD' ? 'en-US' : 'bn-BD';
+                        const nextLang = assistantVoiceLang === 'en-US' ? 'bn-BD' : 'en-US';
                         setAssistantVoiceLang(nextLang);
                       }}
                       title={t('ভয়েস ভাষা পরিবর্তন', 'Switch Speech Language')}
@@ -2376,17 +2406,17 @@ export const WhatsAppAgentModal: React.FC = () => {
                     >
                       <span
                         className={`px-1.5 py-0.5 rounded-md ${
-                          assistantVoiceLang === 'bn-BD' ? 'bg-emerald-600 text-white' : 'text-slate-400'
-                        }`}
-                      >
-                        বাংলা
-                      </span>
-                      <span
-                        className={`px-1.5 py-0.5 rounded-md ${
                           assistantVoiceLang === 'en-US' ? 'bg-emerald-600 text-white' : 'text-slate-400'
                         }`}
                       >
                         EN
+                      </span>
+                      <span
+                        className={`px-1.5 py-0.5 rounded-md ${
+                          assistantVoiceLang === 'bn-BD' ? 'bg-emerald-600 text-white' : 'text-slate-400'
+                        }`}
+                      >
+                        বাংলা
                       </span>
                     </button>
                     <button
