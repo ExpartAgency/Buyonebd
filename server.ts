@@ -7,6 +7,7 @@ import net from 'net';
 import dotenv from 'dotenv';
 import path from 'path';
 import fs from 'fs';
+import os from 'os';
 import zlib from 'zlib';
 import { fileURLToPath } from 'url';
 import { execFile } from 'child_process';
@@ -8918,6 +8919,121 @@ async function generateViralMediaAssetsForProduct(
     generatedFiles
   };
 }
+
+// Convert recorded Creative Studio canvas video into Ultra Resolution H.264 MP4 (yuv420p + faststart)
+app.post(
+  '/api/admin/creative/convert-mp4',
+  requireAdminAuth,
+  express.raw({ type: ['video/webm', 'video/mp4', 'application/octet-stream'], limit: '150mb' }),
+  async (req, res) => {
+    const rawBuf = Buffer.isBuffer(req.body) ? req.body : null;
+    if (!rawBuf || rawBuf.length < 1024) {
+      return res.status(400).json({ error: 'Valid video binary payload is required.' });
+    }
+
+    const qQuality = String(req.query.quality || '4k').toLowerCase();
+    const qualityTag = qQuality === '1080p' || qQuality === '2k' || qQuality === '4k' ? qQuality : '4k';
+    const fpsRaw = Number(req.query.fps || 30);
+    const targetFps = Number.isFinite(fpsRaw) ? Math.max(24, Math.min(60, Math.round(fpsRaw))) : 30;
+    const rawW = Number(req.query.w || 0);
+    const rawH = Number(req.query.h || 0);
+    const makeEven = (n: number, minVal: number, maxVal: number) => {
+      const clamped = Math.max(minVal, Math.min(maxVal, Math.round(n)));
+      return clamped % 2 === 0 ? clamped : clamped - 1;
+    };
+    const hasExplicitDim = Number.isFinite(rawW) && Number.isFinite(rawH) && rawW >= 320 && rawH >= 320;
+    const targetW = hasExplicitDim ? makeEven(rawW, 320, 4096) : 0;
+    const targetH = hasExplicitDim ? makeEven(rawH, 320, 4096) : 0;
+
+    const uid = crypto.randomUUID();
+    const contentType = String(req.headers['content-type'] || '').toLowerCase();
+    const inExt = contentType.includes('mp4') ? 'mp4' : 'webm';
+    const inputPath = path.join(os.tmpdir(), `buyone-in-${uid}.${inExt}`);
+    const outputPath = path.join(os.tmpdir(), `buyone-out-${uid}.mp4`);
+
+    try {
+      await fs.promises.writeFile(inputPath, rawBuf);
+
+      const scaleFilter = hasExplicitDim
+        ? `scale=${targetW}:${targetH}:flags=lanczos,setsar=1,format=yuv420p`
+        : 'scale=trunc(iw/2)*2:trunc(ih/2)*2:flags=lanczos,setsar=1,format=yuv420p';
+
+      const crf = qualityTag === '4k' ? '16' : qualityTag === '2k' ? '17' : '18';
+      const h264Level = qualityTag === '4k' ? '5.1' : '4.2';
+
+      await execFileAsync(
+        'ffmpeg',
+        [
+          '-y',
+          '-i',
+          inputPath,
+          '-f',
+          'lavfi',
+          '-i',
+          'anullsrc=channel_layout=stereo:sample_rate=44100',
+          '-map',
+          '0:v:0',
+          '-map',
+          '1:a:0',
+          '-vf',
+          scaleFilter,
+          '-r',
+          String(targetFps),
+          '-c:v',
+          'libx264',
+          '-profile:v',
+          'high',
+          '-level:v',
+          h264Level,
+          '-preset',
+          'veryfast',
+          '-crf',
+          crf,
+          '-pix_fmt',
+          'yuv420p',
+          '-c:a',
+          'aac',
+          '-b:a',
+          '128k',
+          '-shortest',
+          '-movflags',
+          '+faststart',
+          outputPath
+        ],
+        { timeout: 180000, maxBuffer: 16 * 1024 * 1024 }
+      );
+
+      if (!fs.existsSync(outputPath)) {
+        return res.status(500).json({ error: 'MP4 encoding failed to generate output file.' });
+      }
+
+      const stat = await fs.promises.stat(outputPath);
+      res.setHeader('Content-Type', 'video/mp4');
+      res.setHeader('Content-Length', String(stat.size));
+      res.setHeader('Content-Disposition', `attachment; filename="buyone-ultra-${qualityTag}.mp4"`);
+      res.setHeader('X-Video-Quality', qualityTag);
+      if (hasExplicitDim) {
+        res.setHeader('X-Video-Width', String(targetW));
+        res.setHeader('X-Video-Height', String(targetH));
+      }
+
+      await new Promise<void>((resolve, reject) => {
+        const readStream = fs.createReadStream(outputPath);
+        readStream.on('error', reject);
+        readStream.on('end', resolve);
+        readStream.pipe(res);
+      });
+    } catch (err: any) {
+      console.error('[Creative MP4 Transcode] Error:', err?.message || err);
+      if (!res.headersSent) {
+        return res.status(500).json({ error: 'Ultra MP4 encoding failed on server.' });
+      }
+    } finally {
+      fs.promises.unlink(inputPath).catch(() => {});
+      fs.promises.unlink(outputPath).catch(() => {});
+    }
+  }
+);
 
 // Helper to build structured viral caption + hashtags via Gemini 4 Hydrogen
 async function generateSocialCaptionWithGemini(product: any, platform: string, lang: 'bn' | 'en', storeName: string, originUrl: string) {

@@ -114,6 +114,63 @@ const STICKER_OPTIONS: StickerBadge[] = [
   'NEW ARRIVAL'
 ];
 
+type VideoQualityPreset = '1080p' | '2k' | '4k';
+
+const VIDEO_QUALITY_META: Record<VideoQualityPreset, { label: string; shortLabel: string; bitrate: number }> = {
+  '1080p': { label: '1080p Full HD (MP4)', shortLabel: '1080p FHD MP4', bitrate: 16_000_000 },
+  '2k': { label: '2K QHD Ultra (MP4)', shortLabel: '2K QHD MP4', bitrate: 24_000_000 },
+  '4k': { label: '4K Ultra HD (MP4)', shortLabel: '4K UHD MP4', bitrate: 35_000_000 }
+};
+
+const getUltraVideoDimensions = (fmt: CreativeFormat, quality: VideoQualityPreset): { w: number; h: number } => {
+  const table: Record<CreativeFormat, Record<VideoQualityPreset, { w: number; h: number }>> = {
+    banner: {
+      '1080p': { w: 1920, h: 1004 },
+      '2k': { w: 2560, h: 1340 },
+      '4k': { w: 3840, h: 2010 }
+    },
+    post: {
+      '1080p': { w: 1080, h: 1080 },
+      '2k': { w: 1440, h: 1440 },
+      '4k': { w: 2160, h: 2160 }
+    },
+    portrait: {
+      '1080p': { w: 1080, h: 1350 },
+      '2k': { w: 1440, h: 1800 },
+      '4k': { w: 2160, h: 2700 }
+    },
+    reel: {
+      '1080p': { w: 1080, h: 1920 },
+      '2k': { w: 1440, h: 2560 },
+      '4k': { w: 2160, h: 3840 }
+    },
+    landscape: {
+      '1080p': { w: 1920, h: 1080 },
+      '2k': { w: 2560, h: 1440 },
+      '4k': { w: 3840, h: 2160 }
+    }
+  };
+  return table[fmt][quality];
+};
+
+const pickBestRecorderMime = (): { mimeType: string; isNativeMp4: boolean } => {
+  const candidates = [
+    { mimeType: 'video/mp4;codecs=avc1.640028', isNativeMp4: true },
+    { mimeType: 'video/mp4;codecs=avc1.42E01E', isNativeMp4: true },
+    { mimeType: 'video/mp4;codecs=avc1', isNativeMp4: true },
+    { mimeType: 'video/mp4', isNativeMp4: true },
+    { mimeType: 'video/webm;codecs=vp9', isNativeMp4: false },
+    { mimeType: 'video/webm;codecs=vp8', isNativeMp4: false },
+    { mimeType: 'video/webm', isNativeMp4: false }
+  ];
+  for (const c of candidates) {
+    if (typeof MediaRecorder !== 'undefined' && typeof MediaRecorder.isTypeSupported === 'function' && MediaRecorder.isTypeSupported(c.mimeType)) {
+      return c;
+    }
+  }
+  return { mimeType: 'video/webm', isNativeMp4: false };
+};
+
 const FORMAT_DIMENSIONS: Record<CreativeFormat, { w: number; h: number; labelBn: string; labelEn: string }> = {
   banner: { w: 1200, h: 628, labelBn: 'এফবি অ্যাড ব্যানার (1200×628)', labelEn: 'Ad Banner (1200×628)' },
   post: { w: 1080, h: 1080, labelBn: '১:১ স্কয়ার পোস্ট (1080×1080)', labelEn: '1:1 Square (1080×1080)' },
@@ -170,6 +227,7 @@ export const CreativeMarketingStudio: React.FC<{ ta: (bn: string, en: string) =>
   const [showHotlineFooter, setShowHotlineFooter] = useState(true);
   const [videoDurationSec, setVideoDurationSec] = useState<number>(15);
   const [videoFps, setVideoFps] = useState<number>(30);
+  const [videoQuality, setVideoQuality] = useState<VideoQualityPreset>('4k');
   const [motionSpeed, setMotionSpeed] = useState<number>(1);
   const [autoCycleTransitions, setAutoCycleTransitions] = useState<boolean>(false);
   const [colorGrade, setColorGrade] = useState<ColorGradeId>('none');
@@ -249,6 +307,7 @@ export const CreativeMarketingStudio: React.FC<{ ta: (bn: string, en: string) =>
   const [couponText, setCouponText] = useState('SAVE100');
   const [isRecordingReel, setIsRecordingReel] = useState(false);
   const [reelProgress, setReelProgress] = useState(0);
+  const [reelStageLabel, setReelStageLabel] = useState('');
   const [isAnimatingPreview, setIsAnimatingPreview] = useState(true);
 
   // Multi-Photo Shot List Picker
@@ -1018,52 +1077,118 @@ export const CreativeMarketingStudio: React.FC<{ ta: (bn: string, en: string) =>
     );
   };
 
+  const transcodeBlobToUltraMp4 = async (
+    rawBlob: Blob,
+    targetFmt: CreativeFormat,
+    quality: VideoQualityPreset,
+    fps: number,
+    isAlreadyMp4: boolean
+  ): Promise<{ blob: Blob; targetW: number; targetH: number; transcoded: boolean }> => {
+    const outRes = getUltraVideoDimensions(targetFmt, quality);
+    const params = new URLSearchParams({
+      quality,
+      fps: String(Math.max(24, Math.min(60, fps || 30))),
+      w: String(outRes.w),
+      h: String(outRes.h)
+    });
+    try {
+      const resp = await fetch(`/api/admin/creative/convert-mp4?${params.toString()}`, {
+        method: 'POST',
+        headers: getAdminAuthHeaders({ 'Content-Type': rawBlob.type?.split(';')[0] || 'application/octet-stream' }),
+        body: rawBlob
+      });
+      if (resp.ok && (resp.headers.get('content-type') || '').includes('mp4')) {
+        const mp4Blob = await resp.blob();
+        if (mp4Blob.size > 1024) {
+          return { blob: mp4Blob, targetW: outRes.w, targetH: outRes.h, transcoded: true };
+        }
+      }
+      if (!isAlreadyMp4) {
+        const errText = await resp.text().catch(() => '');
+        throw new Error(errText || `MP4 conversion failed (${resp.status})`);
+      }
+      return { blob: new Blob([rawBlob], { type: 'video/mp4' }), targetW: outRes.w, targetH: outRes.h, transcoded: false };
+    } catch (err) {
+      if (isAlreadyMp4) {
+        return { blob: new Blob([rawBlob], { type: 'video/mp4' }), targetW: outRes.w, targetH: outRes.h, transcoded: false };
+      }
+      throw err;
+    }
+  };
+
   const handleDownloadReelVideo = () => {
     const canvas = canvasRef.current;
     if (!canvas || typeof (canvas as any).captureStream !== 'function' || typeof MediaRecorder === 'undefined') {
       addToast(
         'warning',
         ta('ব্রাউজার সাপোর্ট নেই', 'Video Export Unsupported'),
-        ta('দয়া করে Chrome/Edge ব্যবহার করুন অথবা PNG ডাউনলোড করুন।', 'Use Chrome/Edge for WebM Video export or download PNG.')
+        ta('দয়া করে Chrome/Edge ব্যবহার করুন অথবা PNG ডাউনলোড করুন।', 'Use Chrome/Edge for Ultra MP4 export or download PNG.')
       );
       return;
     }
 
+    const safeFps = Math.max(24, Math.min(60, videoFps || 30));
+    const qMeta = VIDEO_QUALITY_META[videoQuality];
+
     setIsAnimatingPreview(true);
     setIsRecordingReel(true);
     setReelProgress(0);
+    setReelStageLabel(ta('ক্যাপচার', 'Capturing'));
 
     setTimeout(() => {
       try {
-        const stream = (canvas as any).captureStream(Math.max(24, Math.min(60, videoFps || 30)));
-        const mimeType = MediaRecorder.isTypeSupported('video/webm;codecs=vp9')
-          ? 'video/webm;codecs=vp9'
-          : 'video/webm';
-        const recorder = new MediaRecorder(stream, { mimeType });
+        const stream = (canvas as any).captureStream(safeFps);
+        const picked = pickBestRecorderMime();
+        let recorder: MediaRecorder;
+        try {
+          recorder = new MediaRecorder(stream, {
+            mimeType: picked.mimeType,
+            videoBitsPerSecond: qMeta.bitrate
+          });
+        } catch {
+          recorder = new MediaRecorder(stream, { videoBitsPerSecond: qMeta.bitrate });
+        }
         const chunks: BlobPart[] = [];
 
         recorder.ondataavailable = (ev) => {
           if (ev.data && ev.data.size > 0) chunks.push(ev.data);
         };
-        recorder.onstop = () => {
-          const blob = new Blob(chunks, { type: 'video/webm' });
-          const url = URL.createObjectURL(blob);
-          const a = document.createElement('a');
-          a.href = url;
-          a.download = `buyone-${format}-${transitionStyle}-${Date.now()}.webm`;
-          a.click();
-          setTimeout(() => URL.revokeObjectURL(url), 4000);
-          setIsRecordingReel(false);
-          setReelProgress(100);
-          addToast('success', ta('প্রো ভিডিও ডাউনলোড সম্পন্ন!', 'Pro Video Downloaded!'), `${dim.w}×${dim.h}px · ${videoFps}fps · ${transitionStyle}`);
+        recorder.onstop = async () => {
+          try {
+            const rawBlob = new Blob(chunks, { type: picked.mimeType.split(';')[0] || 'video/webm' });
+            setReelStageLabel(ta(`${videoQuality.toUpperCase()} MP4 এনকোডিং...`, `Encoding ${videoQuality.toUpperCase()} MP4...`));
+            setReelProgress(98);
+            const finalVideo = await transcodeBlobToUltraMp4(rawBlob, format, videoQuality, safeFps, picked.isNativeMp4);
+            const url = URL.createObjectURL(finalVideo.blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = `buyone-${format}-${videoQuality}-${transitionStyle}-${Date.now()}.mp4`;
+            a.click();
+            setTimeout(() => URL.revokeObjectURL(url), 5000);
+            setReelProgress(100);
+            addToast(
+              'success',
+              ta('আল্ট্রা MP4 ভিডিও ডাউনলোড সম্পন্ন!', 'Ultra MP4 Video Downloaded!'),
+              `${finalVideo.targetW}×${finalVideo.targetH}px · ${safeFps}fps · H.264 MP4`
+            );
+          } catch (encErr: any) {
+            addToast(
+              'error',
+              ta('MP4 এনকোডিং ব্যর্থ', 'MP4 Encoding Failed'),
+              ta('আবার চেষ্টা করুন অথবা 1080p MP4 নির্বাচন করুন।', encErr?.message || 'Could not encode MP4. Try 1080p or check admin login.')
+            );
+          } finally {
+            setIsRecordingReel(false);
+            setReelStageLabel('');
+          }
         };
 
-        recorder.start();
+        recorder.start(250);
         const startTime = Date.now();
         const durationMs = Math.max(5000, Math.min(60000, videoDurationSec * 1000));
         const interval = setInterval(() => {
           const elapsed = Date.now() - startTime;
-          setReelProgress(Math.min(100, Math.round((elapsed / durationMs) * 100)));
+          setReelProgress(Math.min(95, Math.round((elapsed / durationMs) * 95)));
           if (elapsed >= durationMs) {
             clearInterval(interval);
             if (recorder.state !== 'inactive') recorder.stop();
@@ -1071,33 +1196,56 @@ export const CreativeMarketingStudio: React.FC<{ ta: (bn: string, en: string) =>
         }, 100);
       } catch {
         setIsRecordingReel(false);
+        setReelStageLabel('');
         addToast('error', ta('ভিডিও রেন্ডার ব্যর্থ', 'Video Export Failed'), ta('আবার চেষ্টা করুন।', 'Could not record canvas stream.'));
       }
     }, 150);
   };
 
-  // Offscreen Bulk Batch Generator (PNG Images & HD WebM Videos)
+  // Offscreen Bulk Batch Generator (PNG Images & Ultra Resolution H.264 MP4 Videos)
   const recordOffscreenVideo = (
     offCanvas: HTMLCanvasElement,
     drawTick: (phase: number) => void,
-    durationMs = 3000
-  ): Promise<string> =>
+    durationMs: number,
+    targetFmt: CreativeFormat,
+    quality: VideoQualityPreset,
+    fps: number
+  ): Promise<{ url: string; targetW: number; targetH: number }> =>
     new Promise((resolve, reject) => {
       if (typeof (offCanvas as any).captureStream !== 'function' || typeof MediaRecorder === 'undefined') {
         return reject(new Error('MediaRecorder unsupported'));
       }
-      const stream = (offCanvas as any).captureStream(25);
-      const mimeType = MediaRecorder.isTypeSupported('video/webm;codecs=vp9') ? 'video/webm;codecs=vp9' : 'video/webm';
-      const recorder = new MediaRecorder(stream, { mimeType });
+      const safeFps = Math.max(24, Math.min(60, fps || 30));
+      const qMeta = VIDEO_QUALITY_META[quality];
+      const stream = (offCanvas as any).captureStream(safeFps);
+      const picked = pickBestRecorderMime();
+      let recorder: MediaRecorder;
+      try {
+        recorder = new MediaRecorder(stream, {
+          mimeType: picked.mimeType,
+          videoBitsPerSecond: qMeta.bitrate
+        });
+      } catch {
+        recorder = new MediaRecorder(stream, { videoBitsPerSecond: qMeta.bitrate });
+      }
       const chunks: BlobPart[] = [];
       recorder.ondataavailable = (e) => {
         if (e.data && e.data.size > 0) chunks.push(e.data);
       };
-      recorder.onstop = () => {
-        const blob = new Blob(chunks, { type: 'video/webm' });
-        resolve(URL.createObjectURL(blob));
+      recorder.onstop = async () => {
+        try {
+          const rawBlob = new Blob(chunks, { type: picked.mimeType.split(';')[0] || 'video/webm' });
+          const finalVideo = await transcodeBlobToUltraMp4(rawBlob, targetFmt, quality, safeFps, picked.isNativeMp4);
+          resolve({
+            url: URL.createObjectURL(finalVideo.blob),
+            targetW: finalVideo.targetW,
+            targetH: finalVideo.targetH
+          });
+        } catch (err) {
+          reject(err);
+        }
       };
-      recorder.start();
+      recorder.start(250);
       const start = performance.now();
       const step = () => {
         const elapsed = performance.now() - start;
@@ -1224,7 +1372,7 @@ export const CreativeMarketingStudio: React.FC<{ ta: (bn: string, en: string) =>
         } catch {}
       } else {
         try {
-          const videoUrl = await recordOffscreenVideo(
+          const mp4Out = await recordOffscreenVideo(
             offCanvas,
             (phase) => {
               drawCreativeFrame(ctx, {
@@ -1261,17 +1409,26 @@ export const CreativeMarketingStudio: React.FC<{ ta: (bn: string, en: string) =>
                 hookBadge: showHookBadge
               });
             },
-            Math.max(5000, Math.min(60000, videoDurationSec * 1000))
+            Math.max(5000, Math.min(60000, videoDurationSec * 1000)),
+            batchFormat,
+            videoQuality,
+            videoFps
           );
           generatedList.push({
             id: `vid-${item.id}-${Date.now()}`,
             title: item.hl,
             type: 'video',
-            formatLabel: `${outDim.w}×${outDim.h} WebM`,
-            url: videoUrl,
-            filename: `buyone-bulk-video-${item.id}.webm`
+            formatLabel: `${mp4Out.targetW}×${mp4Out.targetH} MP4`,
+            url: mp4Out.url,
+            filename: `buyone-bulk-${item.id}-${videoQuality}.mp4`
           });
-        } catch {}
+        } catch (bulkErr: any) {
+          addToast(
+            'error',
+            ta('বাল্ক MP4 ব্যর্থ', 'Bulk MP4 Failed'),
+            bulkErr?.message || ta('অ্যাডমিন লগইন যাচাই করে আবার চেষ্টা করুন।', 'Could not encode MP4 clip.')
+          );
+        }
       }
     }
 
@@ -1281,7 +1438,7 @@ export const CreativeMarketingStudio: React.FC<{ ta: (bn: string, en: string) =>
     addToast(
       'success',
       ta(`${generatedList.length}টি বাল্ক ক্রিয়েটিভ তৈরি হয়েছে!`, `Generated ${generatedList.length} Bulk Creatives!`),
-      modeType === 'image' ? 'PNG Pack Ready' : 'WebM Pro Videos Ready'
+      modeType === 'image' ? 'PNG Pack Ready' : `${VIDEO_QUALITY_META[videoQuality].shortLabel} Pack Ready`
     );
   };
 
@@ -1703,7 +1860,7 @@ export const CreativeMarketingStudio: React.FC<{ ta: (bn: string, en: string) =>
             </div>
           </div>
 
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+          <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
             <div>
               <label className="block text-[10px] font-bold text-slate-400 mb-1">{ta('ছবি ফিট', 'Photo Fit')}</label>
               <select
@@ -1732,6 +1889,18 @@ export const CreativeMarketingStudio: React.FC<{ ta: (bn: string, en: string) =>
                 <option value={30}>30s Full Commercial</option>
                 <option value={45}>45s Deep Showcase</option>
                 <option value={60}>60s YouTube Short</option>
+              </select>
+            </div>
+            <div>
+              <label className="block text-[10px] font-bold text-slate-400 mb-1">{ta('MP4 রেজোলিউশন', 'MP4 Resolution')}</label>
+              <select
+                value={videoQuality}
+                onChange={(e) => setVideoQuality(e.target.value as VideoQualityPreset)}
+                className="w-full px-2 py-1.5 bg-slate-950 border border-amber-500/60 rounded-lg text-amber-300 font-bold text-[11px]"
+              >
+                <option value="1080p">1080p FHD MP4</option>
+                <option value="2k">2K QHD MP4</option>
+                <option value="4k">4K Ultra HD MP4</option>
               </select>
             </div>
             <div>
@@ -1955,8 +2124,8 @@ export const CreativeMarketingStudio: React.FC<{ ta: (bn: string, en: string) =>
               {isRecordingReel ? <RefreshCw className="w-4 h-4 animate-spin" /> : <Film className="w-4 h-4" />}
               <span>
                 {isRecordingReel
-                  ? `${ta('রেন্ডার', 'Rendering')} ${reelProgress}%`
-                  : ta(`প্রো ভিডিও (${videoDurationSec}s)`, `Export Video (${videoDurationSec}s)`)}
+                  ? `${reelStageLabel || ta('রেন্ডার', 'Rendering')} ${reelProgress}%`
+                  : ta(`আল্ট্রা MP4 ভিডিও (${videoDurationSec}s · ${videoQuality.toUpperCase()})`, `Export MP4 (${videoDurationSec}s · ${videoQuality.toUpperCase()})`)}
               </span>
             </button>
 
@@ -2100,8 +2269,8 @@ export const CreativeMarketingStudio: React.FC<{ ta: (bn: string, en: string) =>
             </h4>
             <p className="text-[11px] text-slate-400">
               {ta(
-                'উপরের নির্বাচিত কালার, ট্রানজিশন ও ফ্রেম স্টাইল অনুযায়ী একসাথে একাধিক পণ্যের PNG পোস্টার ও HD WebM ভিডিও তৈরি করুন।',
-                'Batch-render PNG creatives & HD WebM videos using your active transition, theme colors, sticker & frame style.'
+                'উপরের নির্বাচিত কালার, ট্রানজিশন ও ফ্রেম স্টাইল অনুযায়ী একসাথে একাধিক পণ্যের PNG পোস্টার ও Ultra H.264 MP4 ভিডিও তৈরি করুন।',
+                'Batch-render PNG creatives & Ultra Resolution H.264 MP4 videos using your active transition, theme colors, sticker & frame style.'
               )}
             </p>
           </div>
@@ -2294,7 +2463,7 @@ export const CreativeMarketingStudio: React.FC<{ ta: (bn: string, en: string) =>
             className="px-4 py-2.5 rounded-xl bg-rose-600 hover:bg-rose-500 text-white font-black flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
           >
             <Film className="w-4 h-4" />
-            <span>{isBatchRunning ? batchProgressText || 'Rendering...' : ta(`বাল্ক HD ভিডিও (${videoDurationSec}s WebM)`, `Bulk Generate HD Videos (${videoDurationSec}s WebM)`)}</span>
+            <span>{isBatchRunning ? batchProgressText || 'Rendering...' : ta(`বাল্ক Ultra MP4 (${videoDurationSec}s · ${videoQuality.toUpperCase()})`, `Bulk Generate MP4 (${videoDurationSec}s · ${videoQuality.toUpperCase()})`)}</span>
           </button>
         </div>
 
