@@ -1,6 +1,5 @@
 import React, { useState, useRef, useEffect } from 'react';
 import {
-  MessageCircle,
   X,
   Send,
   CheckCheck,
@@ -16,7 +15,6 @@ import {
   MessageSquareText,
   Copy,
   Check,
-  Link2,
   ClipboardList,
   Mic,
   MicOff,
@@ -120,9 +118,6 @@ export const WhatsAppAgentModal: React.FC = () => {
     openAllProductsPage,
     executeAIAgentCommand,
     whatsappProductDraft,
-    setWhatsappProductDraft,
-    buildProductWhatsAppUrl,
-    sendCustomerWhatsAppInquiry,
     submitChatInquiry,
     getPartnerPriceInfo,
     addToast,
@@ -131,18 +126,12 @@ export const WhatsAppAgentModal: React.FC = () => {
     t
   } = useStore();
 
-  const [activeTab, setActiveTab] = useState<'chat' | 'whatsapp' | 'call'>('call');
+  const [activeTab, setActiveTab] = useState<'chat' | 'call'>('call');
   const [inputMessage, setInputMessage] = useState('');
   const [isSending, setIsSending] = useState(false);
   const [unreadReplyCount, setUnreadReplyCount] = useState(0);
   const [callerName, setCallerName] = useState(customerProfile?.name || '');
   const [callerPhone, setCallerPhone] = useState(customerProfile?.phone || '');
-  const [waName, setWaName] = useState(customerProfile?.name || '');
-  const [waPhone, setWaPhone] = useState(customerProfile?.phone || '');
-  const [waMessage, setWaMessage] = useState('');
-  const [isSendingWaInquiry, setIsSendingWaInquiry] = useState(false);
-  const [waSentReceipt, setWaSentReceipt] = useState(false);
-  const [copiedProductUrl, setCopiedProductUrl] = useState(false);
   const [copiedCouponCode, setCopiedCouponCode] = useState<string | null>(null);
   const [showDeliveryEstimator, setShowDeliveryEstimator] = useState(false);
   const [estimatorZone, setEstimatorZone] = useState<'dhakaInside' | 'dhakaSub' | 'dhakaOutside'>('dhakaInside');
@@ -224,8 +213,9 @@ export const WhatsAppAgentModal: React.FC = () => {
   assistantMessagesRef.current = assistantMessages;
   const isWhatsAppOpenRef = useRef<boolean>(isWhatsAppOpen);
   isWhatsAppOpenRef.current = isWhatsAppOpen;
-  const activeTabRef = useRef<'chat' | 'whatsapp' | 'call'>(activeTab);
+  const activeTabRef = useRef<'chat' | 'call'>(activeTab);
   activeTabRef.current = activeTab;
+  const silentRetryCountRef = useRef<number>(0);
   const assistantCallPhaseRef = useRef<'idle' | 'ringing' | 'connected' | 'ended'>(assistantCallPhase);
   assistantCallPhaseRef.current = assistantCallPhase;
   const hasGreetedAssistantRef = useRef<boolean>(false);
@@ -247,12 +237,10 @@ export const WhatsAppAgentModal: React.FC = () => {
   useEffect(() => {
     if (customerProfile?.name) {
       setCallerName((prev) => prev || customerProfile.name);
-      setWaName((prev) => prev || customerProfile.name);
       setLeadName((prev) => prev || customerProfile.name);
     }
     if (customerProfile?.phone) {
       setCallerPhone((prev) => prev || customerProfile.phone);
-      setWaPhone((prev) => prev || customerProfile.phone);
       setLeadPhone((prev) => prev || customerProfile.phone);
     }
   }, [customerProfile?.name, customerProfile?.phone]);
@@ -290,8 +278,6 @@ export const WhatsAppAgentModal: React.FC = () => {
       });
       if (res.success) {
         setLeadSubmittedOk(true);
-        setWaName(leadName.trim());
-        setWaPhone(`${leadCountryCode}${leadPhone.trim().replace(/^0+/, '')}`);
       } else {
         setLeadError(res.error || t('বার্তা পাঠানো যায়নি, আবার চেষ্টা করুন।', 'Could not send inquiry. Please try again.'));
       }
@@ -302,11 +288,10 @@ export const WhatsAppAgentModal: React.FC = () => {
     }
   };
 
-  // Automatically open WhatsApp tab and prefill product details + URL when opened from a product page
+  // Automatically open Live Chat tab and prefill product details when opened from a product page
   useEffect(() => {
     if (isWhatsAppOpen && whatsappProductDraft) {
-      setActiveTab('whatsapp');
-      setWaSentReceipt(false);
+      setActiveTab('chat');
       const { product, variantText, quantity = 1, productUrl } = whatsappProductDraft;
       const pricing = getPartnerPriceInfo(product, quantity);
       const titleText = lang === 'bn' ? product.titleBn || product.title : product.title;
@@ -315,7 +300,8 @@ export const WhatsAppAgentModal: React.FC = () => {
         (lang === 'bn'
           ? `আসসালামু আলাইকুম! আমি এই পণ্যটি সম্পর্কে জানতে চাই:\nপণ্য: ${titleText}\nমূল্য: ৳${pricing.unitPrice}${variantText ? `\nভ্যারিয়েন্ট: ${variantText}` : ''}${quantity > 1 ? `\nপরিমাণ: ${quantity} টি` : ''}\nলিংক: ${productUrl}`
           : `Assalamu Alaikum! I would like to inquire about this product:\nProduct: ${titleText}\nPrice: ৳${pricing.unitPrice}${variantText ? `\nVariant: ${variantText}` : ''}${quantity > 1 ? `\nQty: ${quantity}` : ''}\nProduct URL: ${productUrl}`);
-      setWaMessage(prefilled);
+      setInputMessage(prefilled);
+      setLeadQuery(prefilled);
     }
   }, [isWhatsAppOpen, whatsappProductDraft, lang]);
 
@@ -469,6 +455,7 @@ export const WhatsAppAgentModal: React.FC = () => {
         onStart: () => setIsAssistantSpeaking(true),
         onEnd: () => {
           setIsAssistantSpeaking(false);
+          silentRetryCountRef.current = 0;
           if (
             allowAutoListenAfter &&
             autoListenRef.current &&
@@ -481,7 +468,8 @@ export const WhatsAppAgentModal: React.FC = () => {
               if (
                 isWhatsAppOpenRef.current &&
                 activeTabRef.current === 'call' &&
-                assistantCallPhaseRef.current === 'connected'
+                assistantCallPhaseRef.current === 'connected' &&
+                !isAssistantBusyRef.current
               ) {
                 void startAssistantMicListening();
               }
@@ -1028,7 +1016,7 @@ export const WhatsAppAgentModal: React.FC = () => {
   };
 
   const transcribeAudioBlobWithGemini = async (audioBlob: Blob, mimeType: string) => {
-    if (!audioBlob || audioBlob.size < 450 || isAssistantBusyRef.current) return;
+    if (!audioBlob || audioBlob.size < 250 || isAssistantBusyRef.current) return;
     isAssistantBusyRef.current = true;
     setIsAssistantThinking(true);
     let transcript = '';
@@ -1040,7 +1028,7 @@ export const WhatsAppAgentModal: React.FC = () => {
         reader.readAsDataURL(audioBlob);
       });
       const controller = new AbortController();
-      const timeoutId = setTimeout(() => controller.abort(), 11000);
+      const timeoutId = setTimeout(() => controller.abort(), 15000);
       try {
         const resp = await fetch('/api/shop-assistant/transcribe', {
           method: 'POST',
@@ -1065,9 +1053,30 @@ export const WhatsAppAgentModal: React.FC = () => {
     }
 
     if (transcript && isWhatsAppOpenRef.current) {
+      silentRetryCountRef.current = 0;
       await askShopAssistant(transcript, true);
     } else if (isWhatsAppOpenRef.current) {
-      showQuietMicHint(t('আবার বলুন বা নিচের বক্সে লিখুন', 'Tap mic to speak or type below'));
+      if (
+        activeTabRef.current === 'call' &&
+        assistantCallPhaseRef.current === 'connected' &&
+        autoListenRef.current &&
+        silentRetryCountRef.current < 6
+      ) {
+        silentRetryCountRef.current += 1;
+        showQuietMicHint(t('বলুন, আমি শুনছি...', 'Speak clearly, I am listening...'));
+        setTimeout(() => {
+          if (
+            isWhatsAppOpenRef.current &&
+            activeTabRef.current === 'call' &&
+            assistantCallPhaseRef.current === 'connected' &&
+            !isAssistantBusyRef.current
+          ) {
+            void startAssistantMicListening();
+          }
+        }, 350);
+      } else {
+        showQuietMicHint(t('আবার বলুন বা নিচের বক্সে লিখুন', 'Tap mic to speak or type below'));
+      }
     }
   };
 
@@ -1157,15 +1166,16 @@ export const WhatsAppAgentModal: React.FC = () => {
             if (level > peakLevel) peakLevel = level;
             const now = Date.now();
 
-            if (speechBandAvg > 14 || maxDeviation > 7) {
+            if (speechBandAvg > 9 || maxDeviation > 4.5) {
               heardSpeech = true;
               lastLoudAt = now;
+              silentRetryCountRef.current = 0;
             }
             const elapsed = now - startedAt;
             const quietFor = now - lastLoudAt;
-            if ((heardSpeech && quietFor >= 1350) || (!heardSpeech && elapsed >= 6800) || elapsed >= 12000) {
+            if ((heardSpeech && quietFor >= 1650) || (!heardSpeech && elapsed >= 9500) || elapsed >= 18000) {
               stopTriggered = true;
-              const discardSilentAutoStop = !heardSpeech && peakLevel < 5;
+              const discardSilentAutoStop = !heardSpeech && peakLevel < 2.5;
               suppressMicTranscribeRef.current = discardSilentAutoStop;
               stopAssistantMic(discardSilentAutoStop);
             }
@@ -1176,7 +1186,7 @@ export const WhatsAppAgentModal: React.FC = () => {
           if (mediaRecorderRef.current && mediaRecorderRef.current.state === 'recording') {
             stopAssistantMic(false);
           }
-        }, 7000);
+        }, 9000);
       }
 
       recorder.ondataavailable = (ev: BlobEvent) => {
@@ -1195,6 +1205,25 @@ export const WhatsAppAgentModal: React.FC = () => {
         if (!shouldSkip && chunks.length > 0) {
           const blob = new Blob(chunks, { type: effectiveMime });
           void transcribeAudioBlobWithGemini(blob, effectiveMime.split(';')[0]);
+        } else if (
+          shouldSkip &&
+          isWhatsAppOpenRef.current &&
+          activeTabRef.current === 'call' &&
+          assistantCallPhaseRef.current === 'connected' &&
+          autoListenRef.current &&
+          silentRetryCountRef.current < 6
+        ) {
+          silentRetryCountRef.current += 1;
+          setTimeout(() => {
+            if (
+              isWhatsAppOpenRef.current &&
+              activeTabRef.current === 'call' &&
+              assistantCallPhaseRef.current === 'connected' &&
+              !isAssistantBusyRef.current
+            ) {
+              void startAssistantMicListening();
+            }
+          }, 300);
         }
       };
 
@@ -1219,6 +1248,7 @@ export const WhatsAppAgentModal: React.FC = () => {
   };
 
   const endVoiceAssistantCall = () => {
+    silentRetryCountRef.current = 0;
     clearAssistantCallTimers();
     stopAssistantMic(true);
     stopAllVoicePlayback();
@@ -1228,6 +1258,7 @@ export const WhatsAppAgentModal: React.FC = () => {
   };
 
   const openShopAssistantTab = (startRingingCall = true) => {
+    silentRetryCountRef.current = 0;
     unlockVoiceAudio();
     stopAllVoicePlayback();
     setIsAssistantSpeaking(false);
@@ -1316,7 +1347,7 @@ export const WhatsAppAgentModal: React.FC = () => {
     } else if (action === 'tab_call') {
       openShopAssistantTab(true);
     } else if (action === 'tab_whatsapp') {
-      setActiveTab('whatsapp');
+      setActiveTab('chat');
     } else if (action === 'tab_flash') {
       setActiveTab('chat');
       handleSend(lang === 'bn' ? 'আজকের সেরা অফার কি কি?' : 'What are today hot deals?');
@@ -1363,72 +1394,6 @@ export const WhatsAppAgentModal: React.FC = () => {
     }
   };
 
-  const getWhatsAppDirectLink = () => {
-    if (whatsappProductDraft) {
-      return buildProductWhatsAppUrl(whatsappProductDraft.product, {
-        variantText: whatsappProductDraft.variantText,
-        quantity: whatsappProductDraft.quantity,
-        customMessage: waMessage.trim() || undefined
-      });
-    }
-    const cleanNumber = String(settings.whatsappNumber || '8801917942662').replace(/[^\d]/g, '');
-    const defaultText =
-      waMessage.trim() ||
-      (lang === 'bn'
-        ? `আসসালামু আলাইকুম ${settings.storeName}, আমি একটি পণ্য বা অর্ডার সম্পর্কে জানতে চাই।`
-        : `Assalamu Alaikum ${settings.storeName}, I would like assistance with a product or order.`);
-    return `https://wa.me/${cleanNumber}?text=${encodeURIComponent(defaultText)}`;
-  };
-
-  const openRealWhatsApp = () => {
-    const a = document.createElement('a');
-    a.href = getWhatsAppDirectLink();
-    a.target = '_blank';
-    a.rel = 'noopener noreferrer';
-    document.body.appendChild(a);
-    a.click();
-    a.remove();
-  };
-
-  const handleSubmitWhatsAppInquiry = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (isSendingWaInquiry) return;
-    const messageBody =
-      waMessage.trim() ||
-      (lang === 'bn'
-        ? `আসসালামু আলাইকুম ${settings.storeName}, আমার সহায়তা প্রয়োজন।`
-        : `Assalamu Alaikum ${settings.storeName}, I need assistance.`);
-
-    setIsSendingWaInquiry(true);
-    try {
-      const attachedProduct = whatsappProductDraft?.product;
-      const pricing = attachedProduct
-        ? getPartnerPriceInfo(attachedProduct, whatsappProductDraft?.quantity || 1)
-        : null;
-      const ok = await sendCustomerWhatsAppInquiry({
-        phone: waPhone.trim() || customerProfile?.phone || '01XXXXXXXXX',
-        name: waName.trim() || customerProfile?.name || 'Website Visitor',
-        message: messageBody,
-        productId: attachedProduct?.id,
-        productTitle: attachedProduct ? (lang === 'bn' ? attachedProduct.titleBn : attachedProduct.title) : undefined,
-        productPrice: pricing?.unitPrice,
-        productUrl: whatsappProductDraft?.productUrl
-      });
-      if (ok) {
-        setWaSentReceipt(true);
-      }
-    } finally {
-      setIsSendingWaInquiry(false);
-    }
-  };
-
-  const handleCopyAttachedUrl = () => {
-    if (!whatsappProductDraft?.productUrl) return;
-    navigator.clipboard?.writeText(whatsappProductDraft.productUrl).catch(() => {});
-    setCopiedProductUrl(true);
-    addToast('success', t('লিংক কপি হয়েছে', 'Product URL copied'), whatsappProductDraft.productUrl);
-    setTimeout(() => setCopiedProductUrl(false), 1800);
-  };
 
   const formatMessageText = (rawText: string) => {
     if (!rawText) return '';
@@ -1481,32 +1446,22 @@ export const WhatsAppAgentModal: React.FC = () => {
           {/* Header */}
           <div className="bg-slate-950 px-3.5 sm:px-4 pt-[max(0.875rem,env(safe-area-inset-top))] pb-3 sm:py-3.5 text-white flex items-center justify-between gap-2 sm:gap-3 shrink-0 border-b border-slate-800">
             <div className="flex items-center gap-2.5 min-w-0">
-              {activeTab === 'whatsapp' ? (
-                <div className="relative w-9 h-9 rounded-xl bg-[#25D366]/20 border border-[#25D366]/50 flex items-center justify-center text-[#25D366] shrink-0">
-                  <MessageCircle className="w-5 h-5" />
-                </div>
-              ) : (
-                <div className="relative w-9 h-9 rounded-full ring-2 ring-emerald-400/60 overflow-hidden bg-slate-900 shrink-0">
-                  <img
-                    src={assistantAvatar}
-                    alt={assistantDisplayName}
-                    referrerPolicy="no-referrer"
-                    className="w-full h-full object-cover"
-                  />
-                </div>
-              )}
+              <div className="relative w-9 h-9 rounded-full ring-2 ring-emerald-400/60 overflow-hidden bg-slate-900 shrink-0">
+                <img
+                  src={assistantAvatar}
+                  alt={assistantDisplayName}
+                  referrerPolicy="no-referrer"
+                  className="w-full h-full object-cover"
+                />
+              </div>
               <div className="min-w-0">
                 <h4 className="text-sm font-bold text-white truncate tracking-tight">
-                  {activeTab === 'whatsapp'
-                    ? `${settings.storeName} · WhatsApp`
-                    : activeTab === 'call'
+                  {activeTab === 'call'
                     ? assistantDisplayName
                     : `${settings.storeName} ${t('লাইভ সাপোর্ট', 'Live Support')}`}
                 </h4>
                 <p className="text-[11px] text-emerald-300/90 truncate">
-                  {activeTab === 'whatsapp'
-                    ? t('অফিসিয়াল WhatsApp কাস্টমার কেয়ার', 'Official WhatsApp Customer Care')
-                    : activeTab === 'call'
+                  {activeTab === 'call'
                     ? assistantCallPhase === 'ringing'
                       ? t('কল যাচ্ছে... ১ সেকেন্ডের মধ্যে রিসিভ হবে', 'Ringing... Answering within 1s')
                       : assistantCallPhase === 'connected'
@@ -1548,26 +1503,8 @@ export const WhatsAppAgentModal: React.FC = () => {
             </div>
           </div>
 
-          {/* Unified 3-Mode Switcher (Chat · Voice Call · WhatsApp) */}
-          <div className="grid grid-cols-3 bg-white dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 text-xs font-semibold shrink-0">
-            <button
-              type="button"
-              onClick={() => {
-                if (activeTab === 'call' && assistantCallPhase === 'ringing') {
-                  clearAssistantCallTimers();
-                  setAssistantCallPhase('idle');
-                }
-                setActiveTab('chat');
-              }}
-              className={`py-2.5 px-1.5 sm:px-2 flex items-center justify-center gap-1 sm:gap-1.5 cursor-pointer border-b-2 transition-colors whitespace-nowrap ${
-                activeTab === 'chat'
-                  ? 'border-emerald-700 text-emerald-700 dark:text-emerald-400 dark:border-emerald-400 bg-emerald-50/50 dark:bg-emerald-950/20'
-                  : 'border-transparent text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
-              }`}
-            >
-              <MessageSquareText className="w-3.5 h-3.5 shrink-0" />
-              <span className="truncate">{t('লাইভ চ্যাট', 'Live Chat')}</span>
-            </button>
+          {/* Clean 2-Mode Switcher (Voice Call · Live Chat) */}
+          <div className="grid grid-cols-2 bg-white dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 text-xs font-semibold shrink-0">
             <button
               type="button"
               onClick={() => {
@@ -1575,7 +1512,7 @@ export const WhatsAppAgentModal: React.FC = () => {
                   openShopAssistantTab(true);
                 }
               }}
-              className={`py-2.5 px-1.5 sm:px-2 flex items-center justify-center gap-1 sm:gap-1.5 cursor-pointer border-b-2 transition-colors whitespace-nowrap ${
+              className={`py-2.5 px-2 flex items-center justify-center gap-1.5 cursor-pointer border-b-2 transition-colors whitespace-nowrap ${
                 activeTab === 'call'
                   ? 'border-emerald-700 text-emerald-700 dark:text-emerald-400 dark:border-emerald-400 bg-emerald-50/50 dark:bg-emerald-950/20'
                   : 'border-transparent text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
@@ -1591,16 +1528,16 @@ export const WhatsAppAgentModal: React.FC = () => {
                   clearAssistantCallTimers();
                   setAssistantCallPhase('idle');
                 }
-                setActiveTab('whatsapp');
+                setActiveTab('chat');
               }}
-              className={`py-2.5 px-1.5 sm:px-2 flex items-center justify-center gap-1 sm:gap-1.5 cursor-pointer border-b-2 transition-colors whitespace-nowrap ${
-                activeTab === 'whatsapp'
-                  ? 'border-emerald-600 text-emerald-700 dark:text-emerald-400 dark:border-emerald-400 bg-emerald-50/50 dark:bg-emerald-950/20'
+              className={`py-2.5 px-2 flex items-center justify-center gap-1.5 cursor-pointer border-b-2 transition-colors whitespace-nowrap ${
+                activeTab === 'chat'
+                  ? 'border-emerald-700 text-emerald-700 dark:text-emerald-400 dark:border-emerald-400 bg-emerald-50/50 dark:bg-emerald-950/20'
                   : 'border-transparent text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
               }`}
             >
-              <MessageCircle className="w-3.5 h-3.5 shrink-0 text-emerald-600 dark:text-emerald-400" />
-              <span className="truncate">WhatsApp</span>
+              <MessageSquareText className="w-3.5 h-3.5 shrink-0" />
+              <span className="truncate">{t('লাইভ চ্যাট', 'Live Chat')}</span>
             </button>
           </div>
 
@@ -1761,15 +1698,14 @@ export const WhatsAppAgentModal: React.FC = () => {
                         >
                           {t('সরাসরি লাইভ চ্যাট খুলুন →', 'Switch to Live Chat →')}
                         </button>
-                        <a
-                          href={getWhatsAppDirectLink()}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="text-emerald-700 dark:text-emerald-400 font-semibold hover:underline inline-flex items-center gap-1"
+                        <button
+                          type="button"
+                          onClick={() => openShopAssistantTab(true)}
+                          className="text-emerald-700 dark:text-emerald-400 font-semibold hover:underline inline-flex items-center gap-1 cursor-pointer"
                         >
-                          <MessageCircle className="w-3.5 h-3.5" />
-                          <span>{t('WhatsApp অ্যাপে চ্যাট', 'Open WhatsApp')}</span>
-                        </a>
+                          <PhoneCall className="w-3.5 h-3.5" />
+                          <span>{t('ভয়েস কল করুন', 'Voice Call Now')}</span>
+                        </button>
                       </div>
                     </form>
                   ) : (
@@ -1799,17 +1735,14 @@ export const WhatsAppAgentModal: React.FC = () => {
                         >
                           {t('লাইভ চ্যাটে উত্তর দেখুন', 'Continue in Live Chat')}
                         </button>
-                        <a
-                          href={`https://wa.me/${String(settings.whatsappNumber || '8801917942662').replace(/[^\d]/g, '')}?text=${encodeURIComponent(
-                            `Name: ${leadName}\nPhone: ${leadCountryCode}${leadPhone}\nQuery: ${leadQuery}`
-                          )}`}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="w-full py-2.5 rounded-xl bg-white dark:bg-slate-900 border border-emerald-300 dark:border-emerald-700 text-emerald-700 dark:text-emerald-300 font-bold text-xs flex items-center justify-center gap-1.5"
+                        <button
+                          type="button"
+                          onClick={() => openShopAssistantTab(true)}
+                          className="w-full py-2.5 rounded-xl bg-white dark:bg-slate-900 border border-emerald-300 dark:border-emerald-700 text-emerald-700 dark:text-emerald-300 font-bold text-xs flex items-center justify-center gap-1.5 cursor-pointer"
                         >
-                          <MessageCircle className="w-4 h-4" />
-                          <span>{t('WhatsApp অ্যাপে পাঠান', 'Continue on WhatsApp App')}</span>
-                        </a>
+                          <PhoneCall className="w-4 h-4" />
+                          <span>{t('সরাসরি ভয়েস কল করুন', 'Start Voice Call')}</span>
+                        </button>
                         <button
                           type="button"
                           onClick={() => {
@@ -2099,181 +2032,7 @@ export const WhatsAppAgentModal: React.FC = () => {
             </>
           )}
 
-          {/* TAB 2: WHATSAPP DIRECT CHAT & PRODUCT INQUIRY */}
-          {activeTab === 'whatsapp' && (
-            <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-4 pb-[max(1.25rem,env(safe-area-inset-bottom))] sm:pb-4 space-y-3.5 bg-slate-50/70 dark:bg-slate-950 text-slate-900 dark:text-slate-100">
-              {/* Official WhatsApp Direct Banner */}
-              <div className="p-3.5 rounded-2xl bg-emerald-950/95 border border-emerald-700/50 text-white space-y-2.5">
-                <div className="flex items-start justify-between gap-2">
-                  <div className="flex items-center gap-2.5">
-                    <div className="w-9 h-9 rounded-xl bg-emerald-500/20 border border-emerald-500/40 flex items-center justify-center text-emerald-300 shrink-0">
-                      <MessageCircle className="w-5 h-5" />
-                    </div>
-                    <div>
-                      <h5 className="text-xs font-bold text-white">
-                        {t('অফিসিয়াল WhatsApp সাপোর্ট ও অর্ডার চ্যাট', 'Official WhatsApp Order & Product Chat')}
-                      </h5>
-                      <p className="text-[11px] font-mono text-emerald-300 tabular-nums">
-                        +{String(settings.whatsappNumber || '8801917942662').replace(/[^\d]/g, '')}
-                      </p>
-                    </div>
-                  </div>
-                </div>
-
-                <button
-                  type="button"
-                  onClick={openRealWhatsApp}
-                  className="w-full py-2.5 px-3 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-black text-xs flex items-center justify-center gap-2 cursor-pointer transition-colors"
-                >
-                  <MessageCircle className="w-4 h-4" />
-                  <span>
-                    {whatsappProductDraft
-                      ? t('পণ্যের লিংকসহ WhatsApp অ্যাপে চ্যাট করুন', 'Open WhatsApp App with Product Link')
-                      : t('সরাসরি WhatsApp অ্যাপে চ্যাট করুন', 'Start Live WhatsApp App Chat')}
-                  </span>
-                  <ArrowUpRight className="w-3.5 h-3.5" />
-                </button>
-              </div>
-
-              {/* Attached Product Context Card */}
-              {whatsappProductDraft && (
-                <div className="p-3 rounded-2xl bg-white dark:bg-slate-900 border border-emerald-200 dark:border-emerald-800/70 space-y-2 shadow-xs">
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-[10px] font-bold uppercase tracking-wider text-emerald-700 dark:text-emerald-400 flex items-center gap-1">
-                      <Link2 className="w-3 h-3" />
-                      {t('সংযুক্ত পণ্য ও লাইভ URL', 'Attached Product & Live URL')}
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => setWhatsappProductDraft(null)}
-                      className="text-[10px] text-slate-400 hover:text-rose-500 cursor-pointer"
-                    >
-                      {t('সরান', 'Clear')}
-                    </button>
-                  </div>
-
-                  <div className="flex items-center gap-2.5">
-                    {whatsappProductDraft.product.images?.[0]?.trim() ? (
-                      <img
-                        src={whatsappProductDraft.product.images[0]}
-                        alt={whatsappProductDraft.product.title}
-                        referrerPolicy="no-referrer"
-                        className="w-12 h-12 rounded-xl object-cover border border-slate-200 dark:border-slate-700 shrink-0"
-                      />
-                    ) : (
-                      <div className="w-12 h-12 rounded-xl bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 shrink-0" />
-                    )}
-                    <div className="min-w-0 flex-1">
-                      <p className="text-xs font-bold text-slate-900 dark:text-white truncate">
-                        {lang === 'bn'
-                          ? whatsappProductDraft.product.titleBn || whatsappProductDraft.product.title
-                          : whatsappProductDraft.product.title}
-                      </p>
-                      <p className="text-[11px] font-mono font-bold text-emerald-700 dark:text-emerald-400 tabular-nums">
-                        ৳{getPartnerPriceInfo(whatsappProductDraft.product, whatsappProductDraft.quantity || 1).unitPrice}
-                        {whatsappProductDraft.variantText ? ` · ${whatsappProductDraft.variantText}` : ''}
-                      </p>
-                    </div>
-                  </div>
-
-                  <div className="flex items-center gap-1.5 bg-slate-100 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-lg px-2 py-1.5">
-                    <span className="text-[10px] font-mono text-slate-600 dark:text-slate-300 truncate flex-1">
-                      {whatsappProductDraft.productUrl}
-                    </span>
-                    <button
-                      type="button"
-                      onClick={handleCopyAttachedUrl}
-                      className="px-2 py-1 rounded bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-[10px] font-bold text-slate-700 dark:text-slate-200 flex items-center gap-1 cursor-pointer shrink-0"
-                    >
-                      {copiedProductUrl ? <Check className="w-3 h-3 text-emerald-600" /> : <Copy className="w-3 h-3" />}
-                      <span>{copiedProductUrl ? t('কপিড', 'Copied') : t('কপি', 'Copy')}</span>
-                    </button>
-                  </div>
-                </div>
-              )}
-
-              {/* Direct Storefront -> WhatsApp Support Desk Inquiry Form */}
-              <form
-                onSubmit={handleSubmitWhatsAppInquiry}
-                className="p-3.5 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 space-y-2.5"
-              >
-                <div className="flex items-center justify-between gap-2">
-                  <h5 className="text-xs font-bold text-slate-900 dark:text-white">
-                    {t('ওয়েবসাইট থেকে সরাসরি WhatsApp ডেস্কে বার্তা পাঠান', 'Send Message to Our WhatsApp Support Desk')}
-                  </h5>
-                </div>
-
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                  <div>
-                    <label className="block text-[10px] font-semibold text-slate-500 dark:text-slate-400 mb-1">
-                      {t('আপনার নাম', 'Your Name')}
-                    </label>
-                    <input
-                      type="text"
-                      value={waName}
-                      onChange={(e) => setWaName(e.target.value)}
-                      placeholder={t('নাম লিখুন', 'Full name')}
-                      className="w-full px-3 py-2 rounded-lg bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-base sm:text-xs text-slate-900 dark:text-white focus:outline-none focus:border-emerald-600"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-[10px] font-semibold text-slate-500 dark:text-slate-400 mb-1">
-                      {t('আপনার WhatsApp নম্বর', 'Your WhatsApp Number')}
-                    </label>
-                    <input
-                      type="tel"
-                      required
-                      value={waPhone}
-                      onChange={(e) => setWaPhone(e.target.value)}
-                      placeholder="01XXXXXXXXX"
-                      className="w-full px-3 py-2 rounded-lg bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-base sm:text-xs text-slate-900 dark:text-white font-mono focus:outline-none focus:border-emerald-600"
-                    />
-                  </div>
-                </div>
-
-                <div>
-                  <label className="block text-[10px] font-semibold text-slate-500 dark:text-slate-400 mb-1">
-                    {t('বার্তা (পণ্যের লিংকসহ)', 'Message (Includes Product URL)')}
-                  </label>
-                  <textarea
-                    rows={3}
-                    required
-                    value={waMessage}
-                    onChange={(e) => setWaMessage(e.target.value)}
-                    placeholder={t(
-                      'পণ্য, সাইজ, ডেলিভারি বা অর্ডার সম্পর্কে লিখুন...',
-                      'Ask about price, size, delivery or share a product inquiry...'
-                    )}
-                    className="w-full px-3 py-2 rounded-lg bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-base sm:text-xs text-slate-900 dark:text-white focus:outline-none focus:border-emerald-600 resize-none"
-                  />
-                </div>
-
-                <button
-                  type="submit"
-                  disabled={isSendingWaInquiry}
-                  className="w-full py-2.5 rounded-xl bg-slate-900 dark:bg-emerald-700 hover:bg-slate-800 dark:hover:bg-emerald-600 disabled:opacity-50 text-white font-bold text-xs flex items-center justify-center gap-2 cursor-pointer transition-colors"
-                >
-                  <Send className="w-3.5 h-3.5" />
-                  <span>
-                    {isSendingWaInquiry
-                      ? t('পাঠানো হচ্ছে...', 'Sending...')
-                      : t('WhatsApp সাপোর্ট ডেস্কে পাঠান', 'Send to WhatsApp Support Desk')}
-                  </span>
-                </button>
-
-                {waSentReceipt && (
-                  <p className="text-[11px] text-emerald-700 dark:text-emerald-400 font-semibold text-center bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800 rounded-lg py-1.5 px-2">
-                    {t(
-                      'আপনার বার্তা সাপোর্ট ডেস্কে পৌঁছেছে। শীঘ্রই WhatsApp-এ উত্তর পাবেন।',
-                      'Inquiry delivered to our WhatsApp Support Desk. We will reply to your WhatsApp shortly.'
-                    )}
-                  </p>
-                )}
-              </form>
-            </div>
-          )}
-
-          {/* TAB 3: RINGING -> <1s ANSWER -> VOICE SHOP ASSISTANT (Female Bangladeshi Natural Voice) */}
+          {/* TAB 2: RINGING -> <1s ANSWER -> VOICE SHOP ASSISTANT (Female Bangladeshi Natural Voice) */}
           {activeTab === 'call' && (
             <div className="min-h-0 flex-1 flex flex-col bg-slate-50/80 dark:bg-slate-950 text-slate-900 dark:text-slate-100">
               {assistantCallPhase === 'ringing' ? (

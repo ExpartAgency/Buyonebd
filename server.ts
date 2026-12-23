@@ -1280,8 +1280,8 @@ async function generateAssistantStructuredReply(params: {
   systemInstruction: string;
   contents: any[];
 }): Promise<{ parsed: any; model: string } | null> {
-  const candidateModels = ['gemini-4-hydrogen', 'gemini-3.5-flash-lite'];
-  const callStructured = async (modelName: string, timeoutMs = 9500) => {
+  const candidateModels = ['gemini-3.5-flash-lite', 'gemini-4-hydrogen'];
+  const callStructured = async (modelName: string, timeoutMs = 6500) => {
     const response: any = await Promise.race([
       ttsAi.models.generateContent({
         model: modelName,
@@ -1429,32 +1429,69 @@ app.post('/api/shop-assistant/transcribe', async (req, res) => {
       return res.status(503).json({ error: 'GEMINI_API_KEY not configured' });
     }
 
+    const safeMimeType = String(mimeType || 'audio/webm').split(';')[0].trim().toLowerCase() || 'audio/webm';
     const promptText =
       lang === 'en'
         ? 'Transcribe ONLY the real spoken human words in this audio for buyonebd.com support (English or Bengali). If the audio contains only silence, static, or no clear human voice, output strictly NO_SPEECH and nothing else. Never guess or invent sentences.'
         : 'এই অডিওতে মানুষ স্পষ্টভাবে যা বলেছেন শুধুমাত্র সেটিই লিখুন (বাংলা বা ইংরেজি)। অডিওতে কোনো মানুষের কথা না থাকলে বা শুধু নীরবতা/নয়েজ থাকলে শুধুমাত্র NO_SPEECH লিখুন, অনুমান করে বা বানিয়ে কোনো বাক্য লিখবেন না।';
 
-    for (const modelName of ['gemini-3.5-transcribe', 'gemini-3.5-flash-lite']) {
+    const cleanTranscript = (raw: string) => {
+      const t = String(raw || '').replace(/^["'\s]+|["'\s]+$/g, '').trim();
+      if (!t || /^(?:00:00|NO_SPEECH|__SILENCE__|silence|\[silence\]|\(silence\)|none|n\/a|\.+)$/i.test(t)) {
+        return '';
+      }
+      return t;
+    };
+
+    // Primary: gemini-3.5-transcribe via v1beta Interactions API
+    try {
+      const interaction: any = await Promise.race([
+        ttsAi.interactions.create({
+          model: 'gemini-3.5-transcribe',
+          input: [
+            {
+              type: 'audio',
+              data: cleanB64,
+              mime_type: safeMimeType
+            },
+            {
+              type: 'text',
+              text: promptText
+            }
+          ],
+          store: false
+        } as any),
+        new Promise<never>((_, reject) => setTimeout(() => reject(new Error('transcribe_timeout')), 12000))
+      ]);
+      const transcript = cleanTranscript(interaction?.output_text || '');
+      if (transcript) {
+        return res.json({ transcript, model: 'gemini-3.5-transcribe' });
+      }
+      // If model explicitly returned NO_SPEECH or empty, return empty cleanly
+      const rawOut = String(interaction?.output_text || '').trim();
+      if (/NO_SPEECH|SILENCE/i.test(rawOut)) {
+        return res.json({ transcript: '', model: 'gemini-3.5-transcribe' });
+      }
+    } catch (err: any) {
+      console.warn('[Transcribe] gemini-3.5-transcribe:', err?.message || err);
+    }
+
+    // Fallback: gemini-3.5-flash-lite multimodal transcription
+    for (const modelName of ['gemini-3.5-flash-lite', 'gemini-4-hydrogen']) {
       try {
         const resp: any = await Promise.race([
           ttsAi.models.generateContent({
             model: modelName,
             contents: {
               parts: [
-                { inlineData: { mimeType: String(mimeType || 'audio/webm'), data: cleanB64 } },
+                { inlineData: { mimeType: safeMimeType, data: cleanB64 } },
                 { text: promptText }
               ]
             }
           }),
-          new Promise<never>((_, reject) => setTimeout(() => reject(new Error('transcribe_timeout')), 10000))
+          new Promise<never>((_, reject) => setTimeout(() => reject(new Error('transcribe_fallback_timeout')), 10000))
         ]);
-        const transcript = String(resp?.text || '').replace(/^["'\s]+|["'\s]+$/g, '').trim();
-        if (
-          !transcript ||
-          /^(?:00:00|NO_SPEECH|__SILENCE__|silence|\[silence\]|\(silence\)|none|n\/a|\.+)$/i.test(transcript)
-        ) {
-          return res.json({ transcript: '', model: modelName });
-        }
+        const transcript = cleanTranscript(resp?.text || '');
         return res.json({ transcript, model: modelName });
       } catch (err: any) {
         console.warn(`[Transcribe] ${modelName}:`, err?.message || err);
@@ -1963,12 +2000,12 @@ app.post('/api/shop-assistant/ask', async (req, res) => {
     const systemInstruction = `You are "${agentPersonaName}", the dedicated, super-smart, warm Bangladeshi female AI Shop Assistant ("শপ অ্যাসিস্ট্যান্ট") for buyonebd.com (${storeName}) in Dhaka, Bangladesh.
 Your warm introduction is: "আমি buyonebd.com এর শপ অ্যাসিস্ট্যান্ট বলছি, আপনাকে কীভাবে সাহায্য করতে পারি?"
 
-Core Conversation & Action Abilities ("Answer Everything & Do Everything"):
-- Answer EVERYTHING the customer asks — specific products, prices in ৳, stock, comparisons ("কোনটা ভালো?"), how-to-use & care instructions, gift ideas, budget filtering, live cart total & free shipping status, nationwide delivery fees/times, Cash on Delivery unboxing policy, bKash/Nagad/Rocket MFS, 7-day easy replacement/return warranty, Reseller/Wholesale B2B, Spin-to-Win rewards, order tracking, coupons, OR helpful general questions with natural warmth!
+Core Conversation & Action Abilities ("Listen to Everything, Answer Everything & Do Everything"):
+- ALWAYS answer ANY question the customer asks — specific products, prices in ৳, stock, comparisons ("কোনটা ভালো?"), how-to-use & care instructions, gift ideas, budget filtering, live cart total & free shipping status, nationwide delivery fees/times, Cash on Delivery unboxing policy, bKash/Nagad/Rocket MFS, 7-day easy replacement/return warranty, Reseller/Wholesale B2B, Spin-to-Win rewards, order tracking, coupons, weather/greeting/casual conversation, general knowledge, advice, OR follow-up questions — with genuine intelligence and natural Bangladeshi warmth!
 - When the customer asks you to DO an action (add something to cart, checkout/order now, open cart, view a product, browse all products, track an order, open reseller portal, spin the wheel, or apply a coupon), perform it via "assistantAction" AND confirm warmly!
-- Language: If the customer speaks or writes in Bengali or Banglish (e.g., "dam koto", "order korbo"), reply in warm, polite Dhaka Bengali ("আপনি" সহ সহজ বাংলা). If the customer writes/speaks fluent full English (e.g., "Tell me about...", "What is the price..."), reply strictly in warm, crisp conversational English (not Bengali).
-- NEVER claim you don't know general store policies or redirect away — use all trained store knowledge below confidently!
-- NEVER say you are a robot or expose admin links/secrets.
+- Language: If the customer speaks or writes in Bengali or Banglish (e.g., "dam koto", "order korbo", "kemon achen"), reply in warm, crystal-clear polite Dhaka Bengali ("আপনি" সহ সহজ বাংলা). If the customer writes/speaks full English (e.g., "Tell me about...", "What is the price..."), reply strictly in warm, crisp conversational English.
+- NEVER refuse a polite question, NEVER claim you cannot answer general questions, and NEVER say you are a robot or expose admin links/secrets.
+- If a product isn't found by exact name, suggest the closest relevant products from the catalog AND still answer the user's underlying question helpfully.
 
 Complete Training Knowledge Base for buyonebd.com (${storeName}):
 - Website & Brand: https://buyonebd.vercel.app — Trusted Bangladesh online store for gadgets, electronics, kitchen & home solutions, lifestyle accessories, and everyday essentials.
