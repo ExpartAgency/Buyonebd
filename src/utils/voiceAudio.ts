@@ -106,6 +106,9 @@ export function cleanTextForClearSpeech(raw: string): string {
     .replace(/Cash on Delivery/gi, 'ক্যাশ অন ডেলিভারি')
     .replace(/\bCOD\b/gi, 'ক্যাশ অন ডেলিভারি')
     .replace(/\bSteadfast\b/gi, 'স্টিডফাস্ট')
+    .replace(/১\s*চাপুন/g, 'এক চাপুন')
+    .replace(/২\s*চাপুন/g, 'দুই চাপুন')
+    .replace(/৩\s*চাপুন/g, 'তিন চাপুন')
     .replace(/\s+/g, ' ')
     .trim();
 }
@@ -240,7 +243,7 @@ export async function fetchStudioTtsAudioUrl(
 
   const isBangla =
     options?.lang === 'bn' || (options?.lang !== 'en' && /[\u0980-\u09FF]/.test(clean));
-  const voice = options?.voice || 'Kore';
+  const voice = options?.voice || 'Aoede';
   const langCode: 'bn' | 'en' = isBangla ? 'bn' : 'en';
   const cacheKey = getTtsCacheKey(clean, voice, langCode, options?.style);
 
@@ -375,7 +378,9 @@ async function playAudioDataUri(
 ): Promise<boolean> {
   if (token !== activePlaybackToken) return true;
   const audioEl = getOrCreateSharedAudioEl();
-  const safeSpeed = Math.min(1.25, Math.max(0.8, speed || 1));
+  const rawSpeed = Number(speed) || 1;
+  // Preserve exact 1.0x studio pitch near normal speed so Bengali consonants stay crisp on mobile
+  const safeSpeed = Math.abs(rawSpeed - 1) <= 0.1 ? 1.0 : Math.min(1.25, Math.max(0.85, rawSpeed));
 
   if (audioEl) {
     try {
@@ -487,11 +492,13 @@ export async function speakClearText(
   const token = activePlaybackToken;
   const isBangla =
     options?.lang === 'bn' || (options?.lang !== 'en' && /[\u0980-\u09FF]/.test(clean));
-  const targetSpeed = Math.min(1.2, Math.max(0.82, options?.speed || 0.96));
+  const targetSpeed = Math.abs((Number(options?.speed) || 1) - 1) <= 0.1
+    ? 1.0
+    : Math.min(1.2, Math.max(0.85, Number(options?.speed) || 1.0));
   const preferMale = isMalePersonaVoice(options?.voice);
 
   if (options?.preloadedAudioUrl) {
-    const cacheKey = getTtsCacheKey(clean, options?.voice || 'Kore', isBangla ? 'bn' : 'en', options?.style);
+    const cacheKey = getTtsCacheKey(clean, options?.voice || 'Aoede', isBangla ? 'bn' : 'en', options?.style);
     setBoundedClientCache(cacheKey, options.preloadedAudioUrl);
     const playedInline = await playAudioDataUri(
       options.preloadedAudioUrl,
@@ -504,9 +511,9 @@ export async function speakClearText(
   }
 
   if (options?.preferStudioTts !== false) {
-    const timeoutMs = Math.max(8000, options?.fastStartMs ?? 20000);
+    const timeoutMs = Math.max(4500, options?.fastStartMs ?? 12000);
     const audioUrl = await fetchStudioTtsAudioUrl(clean, {
-      voice: options?.voice || 'Kore',
+      voice: options?.voice || 'Aoede',
       style: options?.style,
       lang: isBangla ? 'bn' : 'en',
       timeoutMs,

@@ -91,7 +91,7 @@ export const AIVoiceCallModal: React.FC = () => {
   })();
   const preferredVoiceStyle =
     settings.aiCallSettings.humanTone ||
-    'Crystal-clear, bright, smart 23-year-old Bangladeshi girl in Dhaka speaking with crisp studio enunciation, warm natural smile, expressive helpful cadence, and zero mumbling.';
+    'Smart, warm, smiling 23-year-old Bangladeshi woman in Dhaka speaking fluent native Bengali with crystal-clear pronunciation, crisp consonants, gentle natural pauses, and close-mic studio clarity.';
 
   const assistantAvatarUrl =
     settings.aiCallSettings?.assistantAvatarUrl?.trim() || DEFAULT_SHOP_ASSISTANT_AVATAR;
@@ -310,10 +310,10 @@ export const AIVoiceCallModal: React.FC = () => {
       await speakClearText(text, {
         voice: preferredVoiceName,
         style: preferredVoiceStyle,
-        speed: settings.aiCallSettings.voiceSpeed || 0.98,
+        speed: settings.aiCallSettings.voiceSpeed || 1.0,
         lang: overrideLang || callLang,
         preferStudioTts: true,
-        fastStartMs: 14000,
+        fastStartMs: 7000,
         onStart: () => {
           if (isSpeakerOnRef.current) setAiSpeaking(true);
         },

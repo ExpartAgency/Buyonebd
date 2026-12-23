@@ -120,7 +120,9 @@ import {
   WaitlistEntry,
   ChatInquiry
 } from '../../types';
-import { CreativeMarketingStudio } from './CreativeMarketingStudio';
+const CreativeMarketingStudio = React.lazy(() =>
+  import('./CreativeMarketingStudio').then((m) => ({ default: m.CreativeMarketingStudio }))
+);
 import { PartialOrdersView } from './PartialOrdersView';
 import { AIWebsiteAgentView } from './AIWebsiteAgentView';
 import { LoyaltyRulesPanel } from './LoyaltyRulesPanel';
@@ -7042,14 +7044,14 @@ export const AdminDashboard: React.FC = () => {
                 <label className="inline-flex items-center gap-2.5 px-3.5 py-2 rounded-xl bg-slate-950 border border-slate-700 cursor-pointer shrink-0 text-xs font-black text-emerald-300">
                   <input
                     type="checkbox"
-                    checked={settings.onlyShowMyProducts !== false}
+                    checked={settings.onlyShowMyProducts === true}
                     onChange={(e) => {
                       updateSettings({ onlyShowMyProducts: e.target.checked }, { commit: true });
                     }}
                     className="w-4 h-4 accent-emerald-500 rounded"
                   />
                   <span>
-                    {settings.onlyShowMyProducts !== false
+                    {settings.onlyShowMyProducts === true
                       ? at('আমার পণ্য মোড: চালু', 'Only My Products: ON')
                       : at('সব পণ্য দেখান: চালু', 'Show All Catalog: ON')}
                   </span>
@@ -7147,7 +7149,7 @@ export const AdminDashboard: React.FC = () => {
                     const hasOwnerItems = products.some((p) => !STARTER_DEMO_PRODUCT_IDS.includes(p.id));
                     const isHiddenOnStore =
                       Boolean(prod.isHiddenOnStorefront) ||
-                      (settings.onlyShowMyProducts !== false && hasOwnerItems && isStarterDemo && !prod.forceShowOnStorefront);
+                      (settings.onlyShowMyProducts === true && hasOwnerItems && isStarterDemo && !prod.forceShowOnStorefront);
                     return (
                       <div
                         key={prod.id}
@@ -11280,7 +11282,15 @@ export const AdminDashboard: React.FC = () => {
               </div>
 
               {/* Creative Marketing Studio: Banners, Social Posts & Reels Generator */}
-              <CreativeMarketingStudio ta={at} />
+              <React.Suspense
+                fallback={
+                  <div className="bg-slate-900 border border-slate-800 rounded-3xl p-8 text-center text-xs text-slate-400">
+                    Loading Pro Marketing Creative Studio…
+                  </div>
+                }
+              >
+                <CreativeMarketingStudio ta={at} />
+              </React.Suspense>
 
               <button
                 type="button"

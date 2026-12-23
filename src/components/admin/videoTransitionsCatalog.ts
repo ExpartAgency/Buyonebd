@@ -18,7 +18,17 @@ export type TransitionCategory =
   | 'Luxury Gold & Velvet'
   | 'Retro, VHS & Analog'
   | 'Glass, Mirror & Kaleidoscope'
-  | 'E-Commerce Deal Hooks';
+  | 'E-Commerce Deal Hooks'
+  | 'Spatial AR & Vision Glass'
+  | 'AI Neural & Morph Warps'
+  | 'Kinetic Reels & TikTok Viral'
+  | '3D Hologram & Cyberpunk'
+  | 'Liquid Metal & Chrome FX'
+  | 'Anime Speed & Manga Cuts'
+  | 'UGC Story & Creator Match'
+  | 'Minimal Apple & Keynote'
+  | 'Festival, Eid & Mega Sale'
+  | 'Hyper-Real Lens & Drone';
 
 export interface VideoTransitionSpec {
   id: string;
@@ -28,7 +38,7 @@ export interface VideoTransitionSpec {
 }
 
 export const TRANSITION_CATEGORIES: { id: 'ALL' | TransitionCategory; label: string; labelBn: string }[] = [
-  { id: 'ALL', label: 'All 1,100 Pro Transitions', labelBn: 'সব ১,১০০টি প্রো ট্রানজিশন' },
+  { id: 'ALL', label: 'All 2,100 Pro Transitions', labelBn: 'সব ২,১০০টি প্রো ট্রানজিশন' },
   { id: 'Cinematic Zoom & Pan', label: 'Zoom & Pan (10)', labelBn: 'জুম ও প্যান (১০)' },
   { id: 'Dynamic Slides & Swipes', label: 'Slides & Swipes (10)', labelBn: 'স্লাইড ও সোয়াইপ (১০)' },
   { id: 'Curtains & Split Reveals', label: 'Curtains & Splits (10)', labelBn: 'কার্টেন ও স্প্লিট (১০)' },
@@ -48,7 +58,17 @@ export const TRANSITION_CATEGORIES: { id: 'ALL' | TransitionCategory; label: str
   { id: 'Luxury Gold & Velvet', label: 'Luxury Gold & Velvet (100)', labelBn: 'লাক্সারি গোল্ড ও ভেলভেট (১০০)' },
   { id: 'Retro, VHS & Analog', label: 'Retro, VHS & Analog (100)', labelBn: 'রেট্রো, ভিএইচএস ও অ্যানালগ (১০০)' },
   { id: 'Glass, Mirror & Kaleidoscope', label: 'Glass & Kaleidoscope (100)', labelBn: 'গ্লাস ও ক্যালিডোস্কোপ (১০০)' },
-  { id: 'E-Commerce Deal Hooks', label: 'E-Commerce Deal Hooks (100)', labelBn: 'ই-কমার্স ডিল হুক (১০০)' }
+  { id: 'E-Commerce Deal Hooks', label: 'E-Commerce Deal Hooks (100)', labelBn: 'ই-কমার্স ডিল হুক (১০০)' },
+  { id: 'Spatial AR & Vision Glass', label: 'Spatial AR & Glass (100)', labelBn: 'স্প্যাশিয়াল এআর ও গ্লাস (১০০)' },
+  { id: 'AI Neural & Morph Warps', label: 'AI Neural & Morph (100)', labelBn: 'এআই নিউরাল ও মর্ফ (১০০)' },
+  { id: 'Kinetic Reels & TikTok Viral', label: 'Kinetic TikTok Viral (100)', labelBn: 'কাইনেটিক টিকটক ভাইরাল (১০০)' },
+  { id: '3D Hologram & Cyberpunk', label: '3D Hologram Cyber (100)', labelBn: 'থ্রিডি হলোগ্রাম সাইবার (১০০)' },
+  { id: 'Liquid Metal & Chrome FX', label: 'Liquid Metal & Chrome (100)', labelBn: 'লিকুইড মেটাল ও ক্রোম (১০০)' },
+  { id: 'Anime Speed & Manga Cuts', label: 'Anime & Manga Cuts (100)', labelBn: 'অ্যানিমে ও মাঙ্গা কাট (১০০)' },
+  { id: 'UGC Story & Creator Match', label: 'UGC Creator Match (100)', labelBn: 'ইউজিসি ক্রিয়েটর ম্যাচ (১০০)' },
+  { id: 'Minimal Apple & Keynote', label: 'Minimal Keynote (100)', labelBn: 'মিনিমাল কিনোট (১০০)' },
+  { id: 'Festival, Eid & Mega Sale', label: 'Festival & Eid Sale (100)', labelBn: 'উৎসব, ঈদ ও মেগা সেল (১০০)' },
+  { id: 'Hyper-Real Lens & Drone', label: 'FPV Drone & Optics (100)', labelBn: 'এফপিভি ড্রোন ও অপটিক্স (১০০)' }
 ];
 
 export const VIDEO_TRANSITIONS_100: VideoTransitionSpec[] = [
@@ -272,6 +292,87 @@ const PRO_FAMILY_SPECS: {
     actions: ['Zoom Hook', 'Bounce In', 'Split Compare', 'Spotlight Pop', 'Stamp Cut', 'Swipe Reveal', 'Beat Flash', 'Ribbon Drop', 'Card Toss', 'Push Sale'],
     tints: ['#10b981', '#e11d48', '#f59e0b', '#0ea5e9', '#ec4899', '#8b5cf6'],
     engines: [0, 3, 6, 9, 12, 15, 18]
+  },
+  // ===== Next-10-Year Viral & Spatial Categories (+1,000 -> 2,100 total) =====
+  {
+    category: 'Spatial AR & Vision Glass',
+    categoryBn: 'স্প্যাশিয়াল এআর ও গ্লাস',
+    prefixes: ['Spatial', 'VisionOS', 'AR Window', 'Depth', 'Aero Glass', 'Translucent', 'Orbital', 'Holo Frame', 'Floating', 'Prism Pane'],
+    actions: ['Orbit Reveal', 'Glass Shift', 'Parallax Push', 'Depth Pull', 'Panel Drift', 'Portal Open', 'Refract Glide', 'Layer Swap', 'Bloom Card', 'Air Sweep'],
+    tints: ['#e0f2fe', '#38bdf8', '#c4b5fd', '#a7f3d0', '#ffffff', '#67e8f9'],
+    engines: [20, 22, 15, 11, 24]
+  },
+  {
+    category: 'AI Neural & Morph Warps',
+    categoryBn: 'এআই নিউরাল ও মর্ফ',
+    prefixes: ['Neural', 'Diffusion', 'Latent', 'Synapse', 'Tensor', 'Quantum', 'MorphX', 'Dream', 'PulseAI', 'Vector'],
+    actions: ['Warp Swap', 'Dream Morph', 'Flux Dissolve', 'Wave Fuse', 'Matrix Blend', 'Phase Shift', 'Node Burst', 'Echo Melt', 'Drift Cut', 'Synth Cross'],
+    tints: ['#a855f7', '#06b6d4', '#ec4899', '#6366f1', '#22d3ee', '#34d399'],
+    engines: [23, 2, 10, 24, 6]
+  },
+  {
+    category: 'Kinetic Reels & TikTok Viral',
+    categoryBn: 'কাইনেটিক টিকটক ভাইরাল',
+    prefixes: ['ScrollStop', 'HookSlam', 'ViralBeat', 'ReelsSnap', 'TokZoom', 'TrendCut', 'Creator', 'Punchline', 'LoopSync', 'BassDrop'],
+    actions: ['Whip Zoom', 'Match Cut', 'Slam In', 'Bounce Cut', 'Snap Slide', 'Drop Flash', 'Fast Tilt', 'Spin Hook', 'Pop Switch', 'Speed Swipe'],
+    tints: ['#f43f5e', '#facc15', '#10b981', '#0ea5e9', '#a855f7', '#ffffff'],
+    engines: [25, 16, 7, 12, 21]
+  },
+  {
+    category: '3D Hologram & Cyberpunk',
+    categoryBn: 'থ্রিডি হলোগ্রাম সাইবার',
+    prefixes: ['Cyber2035', 'HoloGrid', 'NeoTokyo', 'Plasma3D', 'TronLine', 'BioTech', 'DataMesh', 'LaserCage', 'OrbitHex', 'FutureUI'],
+    actions: ['Scan Swap', 'Beam Open', 'Mesh Fold', 'Portal Cut', 'Glitch Lock', 'Slice Wipe', 'Neon Flip', 'Pulse Surge', 'HUD Reveal', 'Grid Morph'],
+    tints: ['#06b6d4', '#e879f9', '#22c55e', '#f97316', '#38bdf8', '#f43f5e'],
+    engines: [24, 6, 21, 5, 15]
+  },
+  {
+    category: 'Liquid Metal & Chrome FX',
+    categoryBn: 'লিকুইড মেটাল ও ক্রোম',
+    prefixes: ['Molten', 'Chrome', 'Mercury', 'Titanium', 'SilverFlow', 'FluidGold', 'Cobalt', 'Iridescent', 'Liquid3D', 'Alloy'],
+    actions: ['Wave Wipe', 'Melt Pour', 'Mirror Flow', 'Chrome Ripple', 'Sheen Sweep', 'Bead Morph', 'Foil Cut', 'Silk Surge', 'Metallic Fade', 'Splash Shift'],
+    tints: ['#e2e8f0', '#94a3b8', '#fde047', '#67e8f9', '#d4af37', '#c084fc'],
+    engines: [23, 2, 17, 20, 10]
+  },
+  {
+    category: 'Anime Speed & Manga Cuts',
+    categoryBn: 'অ্যানিমে ও মাঙ্গা কাট',
+    prefixes: ['Manga', 'Shonen', 'Speedline', 'Katana', 'Aura', 'Impact', 'ChibiPop', 'Mecha', 'AnimeFX', 'FlashCut'],
+    actions: ['Slash Wipe', 'Radial Burst', 'Panel Split', 'Impact Zoom', 'Line Storm', 'Blade Swipe', 'Action Shake', 'Spark Flip', 'Power Flash', 'Snap Reveal'],
+    tints: ['#ffffff', '#f43f5e', '#facc15', '#38bdf8', '#fb923c', '#a855f7'],
+    engines: [21, 5, 16, 25, 18]
+  },
+  {
+    category: 'UGC Story & Creator Match',
+    categoryBn: 'ইউজিসি ক্রিয়েটর ম্যাচ',
+    prefixes: ['UGC Raw', 'Unbox', 'POV Cut', 'ReactSplit', 'Review', 'DailyVlog', 'StoryTap', 'BeforeAfter', 'RealTest', 'CreatorCam'],
+    actions: ['Hand Swipe', 'Tap Jump', 'Quick Pan', 'Card Flick', 'Zoom Talk', 'Split Peek', 'Match Swap', 'Smooth Cut', 'Flip Frame', 'Slide Proof'],
+    tints: ['#10b981', '#fbbf24', '#f472b6', '#38bdf8', '#f8fafc', '#fb923c'],
+    engines: [25, 12, 14, 11, 22]
+  },
+  {
+    category: 'Minimal Apple & Keynote',
+    categoryBn: 'মিনিমাল কিনোট',
+    prefixes: ['Keynote', 'BentoPro', 'Cupertino', 'StudioSoft', 'UltraClean', 'Nordic', 'Minimal', 'Editorial', 'AirFlow', 'Precision'],
+    actions: ['Magic Move', 'Soft Spring', 'Bento Open', 'Clean Push', 'Fade Slide', 'Calm Zoom', 'Matte Wipe', 'Grid Rise', 'Feather Cut', 'Smooth Swap'],
+    tints: ['#f8fafc', '#cbd5e1', '#94a3b8', '#e2e8f0', '#38bdf8', '#10b981'],
+    engines: [22, 20, 1, 10, 11]
+  },
+  {
+    category: 'Festival, Eid & Mega Sale',
+    categoryBn: 'উৎসব, ঈদ ও মেগা সেল',
+    prefixes: ['EidGlow', 'Boishakh', 'MegaSale', '11.11', 'BlackFri', 'Festive', 'Victory', 'Ramadan', 'GrandDeal', 'Clearance'],
+    actions: ['Gold Burst', 'Lantern Glow', 'Confetti Pop', 'Star Wipe', 'Ribbon Pull', 'Banner Drop', 'Sparkle Cut', 'Flash Boom', 'Festive Flip', 'Deal Slam'],
+    tints: ['#fde047', '#f59e0b', '#10b981', '#e11d48', '#f97316', '#ffffff'],
+    engines: [21, 18, 3, 15, 22]
+  },
+  {
+    category: 'Hyper-Real Lens & Drone',
+    categoryBn: 'এফপিভি ড্রোন ও অপটিক্স',
+    prefixes: ['FPV Dive', 'DroneOrbit', 'HyperZoom', 'TiltShift', 'Fisheye', 'MacroPull', 'Steadicam', 'SkySweep', 'Gimbal', 'Cinema4K'],
+    actions: ['Barrel Roll', 'Orbit Pan', 'Speed Dive', 'Pull Focus', 'Lens Twist', 'Whip Track', 'Horizon Flip', 'Rack Zoom', 'Glide Shift', 'Apex Cut'],
+    tints: ['#38bdf8', '#fb923c', '#0f172a', '#fde68a', '#34d399', '#cbd5e1'],
+    engines: [20, 8, 25, 23, 13]
   }
 ];
 
@@ -1725,6 +1826,143 @@ export function renderProTransition(p: TransitionDrawContext): void {
               ctx.restore();
             }
             break;
+          case 20: // Spatial AR Orbit Glass Reveal
+            {
+              const arc = Math.sin(s * Math.PI);
+              drawFitImage(currImg, px, cy, pw, ph, 1 + s * 0.12, -s * 40 * dirSign, -arc * 18);
+              if (hasMultiple && s > 0) {
+                ctx.save();
+                ctx.globalAlpha = s;
+                ctx.translate(cx + (1 - s) * 60 * dirSign, mcy + (1 - s) * 28);
+                ctx.scale(0.82 + s * 0.18, 0.82 + s * 0.18);
+                drawFitImage(safeNext, -pw / 2, -ph / 2, pw, ph, 1.04, 0, 0);
+                ctx.strokeStyle = tintHex;
+                ctx.lineWidth = Math.max(2, accentBar);
+                ctx.strokeRect(-pw / 2 + 2, -ph / 2 + 2, pw - 4, ph - 4);
+                ctx.restore();
+                ctx.globalAlpha = 1;
+              }
+            }
+            break;
+          case 21: // Anime Radial Speed-Line Burst Cut
+            drawFitImage(hasMultiple && s > 0.48 ? safeNext : currImg, px, cy, pw, ph, 1 + flashEnv * (zoomAmp + 0.14), 0, 0);
+            if (flashEnv > 0.08) {
+              ctx.save();
+              ctx.translate(cx, mcy);
+              ctx.strokeStyle = tintHex;
+              ctx.globalAlpha = flashEnv * 0.72;
+              const rays = 18 + count * 2;
+              for (let r = 0; r < rays; r++) {
+                const ang = (r / rays) * Math.PI * 2 + s * 0.4;
+                const inner = Math.min(pw, ph) * (0.28 + (r % 3) * 0.06);
+                const outer = Math.hypot(pw, ph) * 0.62;
+                ctx.lineWidth = r % 3 === 0 ? 5 : 2.5;
+                ctx.beginPath();
+                ctx.moveTo(Math.cos(ang) * inner, Math.sin(ang) * inner);
+                ctx.lineTo(Math.cos(ang) * outer, Math.sin(ang) * outer);
+                ctx.stroke();
+              }
+              ctx.restore();
+            }
+            break;
+          case 22: // Bento Grid Staggered Cascade Reveal
+            drawFitImage(currImg, px, cy, pw, ph, 1.02, 0, 0);
+            if (hasMultiple && s > 0) {
+              const cells = [
+                [0, 0, 0.56, 0.56],
+                [0.56, 0, 0.44, 0.34],
+                [0.56, 0.34, 0.44, 0.66],
+                [0, 0.56, 0.56, 0.44]
+              ];
+              ctx.save();
+              ctx.beginPath();
+              cells.forEach(([rx, ry, rw, rh], idx) => {
+                const ct = clamp01((s - idx * 0.12) / 0.58);
+                if (ct > 0) {
+                  const cw = pw * rw * ct;
+                  const ch = ph * rh * ct;
+                  ctx.rect(px + pw * rx + (pw * rw - cw) / 2, cy + ph * ry + (ph * rh - ch) / 2, cw + 1, ch + 1);
+                }
+              });
+              ctx.clip();
+              drawFitImage(safeNext, px, cy, pw, ph, 1.04 - s * 0.04, 0, 0);
+              ctx.restore();
+            }
+            break;
+          case 23: // Liquid Chrome Double-Wave Ripple Morph
+            drawFitImage(currImg, px, cy, pw, ph, 1 + s * 0.08, 0, 0);
+            if (hasMultiple && s > 0) {
+              ctx.save();
+              ctx.beginPath();
+              const baseY = cy + ph * (1 - s);
+              ctx.moveTo(px, cy + ph);
+              for (let x = 0; x <= pw; x += 18) {
+                const wave = Math.sin(x * 0.02 + s * 10) * (20 + count * 2) + Math.cos(x * 0.05 - s * 8) * 10;
+                ctx.lineTo(px + x, baseY + wave);
+              }
+              ctx.lineTo(px + pw, cy + ph);
+              ctx.closePath();
+              ctx.clip();
+              drawFitImage(safeNext, px, cy, pw, ph, 1.06 - s * 0.06, 0, 0);
+              ctx.restore();
+              ctx.save();
+              ctx.strokeStyle = tintHex;
+              ctx.lineWidth = accentBar * 1.8;
+              ctx.globalAlpha = flashEnv * 0.85;
+              ctx.beginPath();
+              for (let x = 0; x <= pw; x += 18) {
+                const wave = Math.sin(x * 0.02 + s * 10) * (20 + count * 2) + Math.cos(x * 0.05 - s * 8) * 10;
+                if (x === 0) ctx.moveTo(px + x, baseY + wave);
+                else ctx.lineTo(px + x, baseY + wave);
+              }
+              ctx.stroke();
+              ctx.restore();
+            }
+            break;
+          case 24: // Hologram Shard Diamond Zoom
+            drawFitImage(currImg, px, cy, pw, ph, 1 + s * 0.14, 0, 0);
+            if (hasMultiple && s > 0) {
+              const shards = 6;
+              ctx.save();
+              ctx.beginPath();
+              for (let i = 0; i < shards; i++) {
+                const ang = (i / shards) * Math.PI * 2 + s * 0.65;
+                const d = (1 - s) * 90;
+                const sx = cx + Math.cos(ang) * d;
+                const sy = mcy + Math.sin(ang) * d;
+                const rad = Math.hypot(pw, ph) * 0.42 * s;
+                ctx.moveTo(sx, sy - rad);
+                ctx.lineTo(sx + rad * 0.72, sy);
+                ctx.lineTo(sx, sy + rad);
+                ctx.lineTo(sx - rad * 0.72, sy);
+                ctx.closePath();
+              }
+              ctx.clip();
+              drawFitImage(safeNext, px, cy, pw, ph, 1.08 - s * 0.08, 0, 0);
+              ctx.restore();
+            }
+            break;
+          case 25: // Creator Viral Match-Cut Slam
+            {
+              const slam = easeOutBack(Math.min(1, s * 1.15));
+              if (!hasMultiple || s < 0.45) {
+                const p1 = s / 0.45;
+                drawFitImage(currImg, px, cy, pw, ph, 1 + p1 * 0.34, p1 * -26 * dirSign, 0);
+              } else {
+                const p2 = clamp01((s - 0.45) / 0.55);
+                const popZ = Math.max(0.88, 1.28 - slam * 0.28);
+                const kick = Math.sin(p2 * Math.PI * 3) * 14 * (1 - p2);
+                drawFitImage(safeNext, px, cy, pw, ph, popZ, kick * dirSign, -kick * 0.35);
+              }
+              if (s > 0.38 && s < 0.62) {
+                ctx.save();
+                ctx.fillStyle = '#ffffff';
+                ctx.globalAlpha = (1 - Math.abs(s - 0.5) / 0.12) * 0.55;
+                ctx.fillRect(px, cy, pw, ph);
+                ctx.restore();
+              }
+            }
+            break;
           default: // Kaleidoscope Mirror Split
             drawFitImage(currImg, px, cy, pw, ph, 1 + s * 0.08, 0, 0);
             if (hasMultiple && s > 0) {
@@ -1768,4 +2006,807 @@ export function renderProTransition(p: TransitionDrawContext): void {
       break;
     }
   }
+}
+
+// ===== Next-10-Year Motion, FX, Text Animation & Viral Blueprints =====
+
+export type CameraMotionId =
+  | 'none'
+  | 'ken_burns_in'
+  | 'ken_burns_out'
+  | 'orbit_drift'
+  | 'handheld_ugc'
+  | 'fpv_swoop'
+  | 'heartbeat_pulse'
+  | 'cinematic_pan_lr'
+  | 'cinematic_pan_ud'
+  | 'bass_bounce'
+  | 'dolly_vertigo'
+  | 'slow_float';
+
+export const CAMERA_MOTIONS: { id: CameraMotionId; label: string; labelBn: string }[] = [
+  { id: 'slow_float', label: 'Slow Float (Default)', labelBn: 'স্লো ফ্লোট (ডিফল্ট)' },
+  { id: 'none', label: 'Static Tripod', labelBn: 'স্থির ক্যামেরা' },
+  { id: 'ken_burns_in', label: 'Ken Burns Push-In', labelBn: 'কেন বার্নস জুম ইন' },
+  { id: 'ken_burns_out', label: 'Ken Burns Pull-Out', labelBn: 'কেন বার্নস জুম আউট' },
+  { id: 'orbit_drift', label: 'Spatial 3D Orbit', labelBn: 'স্প্যাশিয়াল থ্রিডি অরবিট' },
+  { id: 'handheld_ugc', label: 'Creator Handheld UGC', labelBn: 'ক্রিয়েটর হ্যান্ডহেল্ড ইউজিসি' },
+  { id: 'fpv_swoop', label: 'FPV Drone Swoop', labelBn: 'এফপিভি ড্রোন সুইপ' },
+  { id: 'heartbeat_pulse', label: 'Heartbeat Beat-Sync', labelBn: 'হার্টবিট বিট-সিঙ্ক' },
+  { id: 'cinematic_pan_lr', label: 'Cinema Pan Left-Right', labelBn: 'সিনেমা প্যান ডানে-বামে' },
+  { id: 'cinematic_pan_ud', label: 'Cinema Tilt Up-Down', labelBn: 'সিনেমা টিল্ট উপরে-নিচে' },
+  { id: 'bass_bounce', label: 'Bass Drop Bounce', labelBn: 'বেস ড্রপ বাউন্স' },
+  { id: 'dolly_vertigo', label: 'Hitchcock Vertigo Zoom', labelBn: 'ভার্টিগো জুম' }
+];
+
+export type VisualFxOverlayId =
+  | 'none'
+  | 'sparkles'
+  | 'confetti_gold'
+  | 'bokeh_orbs'
+  | 'cyber_grid'
+  | 'film_grain'
+  | 'light_leaks'
+  | 'neon_frame'
+  | 'speed_lines'
+  | 'scanlines_vhs'
+  | 'rain_glow'
+  | 'matrix_rain'
+  | 'letterbox_cinema'
+  | 'vignette_luxe'
+  | 'floating_hearts'
+  | 'lens_flare_bar';
+
+export const VISUAL_FX_OVERLAYS: { id: VisualFxOverlayId; label: string; labelBn: string }[] = [
+  { id: 'sparkles', label: 'Sparkle Particles', labelBn: 'স্পার্কল পার্টিক্যাল' },
+  { id: 'none', label: 'Clean (No FX)', labelBn: 'ক্লিন (এফেক্ট ছাড়া)' },
+  { id: 'confetti_gold', label: '24K Gold Confetti', labelBn: 'গোল্ড কনফেটি' },
+  { id: 'bokeh_orbs', label: 'Dreamy Bokeh Orbs', labelBn: 'বোকেহ লাইট অর্ব' },
+  { id: 'cyber_grid', label: 'Spatial Cyber Grid', labelBn: 'সাইবার গ্রিড' },
+  { id: 'film_grain', label: '35mm Cinema Grain', labelBn: '৩৫মিমি ফিল্ম গ্রেইন' },
+  { id: 'light_leaks', label: 'Warm Light Leaks', labelBn: 'ওয়ার্ম লাইট লিকস' },
+  { id: 'neon_frame', label: 'Neon Border Pulse', labelBn: 'নিওন বর্ডার পালস' },
+  { id: 'speed_lines', label: 'Anime Speed Lines', labelBn: 'অ্যানিমে স্পিড লাইন' },
+  { id: 'scanlines_vhs', label: 'Retro VHS Scanlines', labelBn: 'ভিএইচএস স্ক্যানলাইন' },
+  { id: 'rain_glow', label: 'Neon Rain Streaks', labelBn: 'নিওন রেইন স্ট্রিক' },
+  { id: 'matrix_rain', label: 'Digital Code Rain', labelBn: 'ডিজিটাল কোড রেইন' },
+  { id: 'letterbox_cinema', label: 'Cinema Letterbox Bars', labelBn: 'সিনেমা লেটারবক্স' },
+  { id: 'vignette_luxe', label: 'Luxury Vignette', labelBn: 'লাক্সারি ভিনিয়েট' },
+  { id: 'floating_hearts', label: 'Viral Like Hearts', labelBn: 'ভাইরাল লাইক হার্ট' },
+  { id: 'lens_flare_bar', label: 'Anamorphic Lens Flare', labelBn: 'অ্যানামরফিক লেন্স ফ্লেয়ার' }
+];
+
+export type TextMotionId =
+  | 'none'
+  | 'kinetic_pop'
+  | 'typewriter'
+  | 'slide_up_mask'
+  | 'wave_bounce'
+  | 'glitch_flicker'
+  | 'zoom_slam'
+  | 'fade_drift'
+  | 'tracking_expand'
+  | 'elastic_drop'
+  | 'neon_pulse'
+  | 'shake_hook'
+  | 'flip_reveal'
+  | 'karaoke_glow';
+
+export const TEXT_MOTIONS: { id: TextMotionId; label: string; labelBn: string }[] = [
+  { id: 'kinetic_pop', label: 'Kinetic Pop (Viral)', labelBn: 'কাইনেটিক পপ (ভাইরাল)' },
+  { id: 'none', label: 'Static Clean', labelBn: 'স্থির টেক্সট' },
+  { id: 'typewriter', label: 'Live Typewriter', labelBn: 'টাইপরাইটার' },
+  { id: 'slide_up_mask', label: 'Reels Slide-Up Reveal', labelBn: 'স্লাইড-আপ রিভিল' },
+  { id: 'wave_bounce', label: 'Playful Wave Bounce', labelBn: 'ওয়েভ বাউন্স' },
+  { id: 'glitch_flicker', label: 'Cyber Glitch Jitter', labelBn: 'সাইবার গ্লিচ' },
+  { id: 'zoom_slam', label: 'Hook Zoom Slam', labelBn: 'হুক জুম স্ল্যাম' },
+  { id: 'fade_drift', label: 'Luxury Fade Drift', labelBn: 'লাক্সারি ফেড ড্রিফট' },
+  { id: 'tracking_expand', label: 'Cinema Letter Breathe', labelBn: 'সিনেমা লেটার ব্রিদ' },
+  { id: 'elastic_drop', label: 'Elastic Drop Bounce', labelBn: 'ইলাস্টিক ড্রপ' },
+  { id: 'neon_pulse', label: 'Neon Sign Pulse', labelBn: 'নিওন সাইন পালস' },
+  { id: 'shake_hook', label: 'Urgent Hook Shake', labelBn: 'আর্জেন্ট হুক শেক' },
+  { id: 'flip_reveal', label: '3D Flip Reveal', labelBn: 'থ্রিডি ফ্লিপ' },
+  { id: 'karaoke_glow', label: 'Karaoke Spotlight', labelBn: 'কারাওকে স্পটলাইট' }
+];
+
+export type TextEffectId =
+  | 'clean'
+  | 'neon_glow'
+  | 'gold_foil'
+  | 'gradient_sunset'
+  | 'outline_bold'
+  | 'retro_3d'
+  | 'cyber_rgb'
+  | 'shadow_deep'
+  | 'glass_pill'
+  | 'fire_glow'
+  | 'emerald_brand'
+  | 'chrome_silver';
+
+export const TEXT_EFFECTS: { id: TextEffectId; label: string; labelBn: string }[] = [
+  { id: 'clean', label: 'Clean Crisp White', labelBn: 'ক্লিন হোয়াইট' },
+  { id: 'neon_glow', label: 'Neon Accent Glow', labelBn: 'নিওন গ্লো' },
+  { id: 'gold_foil', label: '24K Luxury Gold Foil', labelBn: '২৪কে গোল্ড ফয়েল' },
+  { id: 'gradient_sunset', label: 'Viral Sunset Gradient', labelBn: 'সানসেট গ্রেডিয়েন্ট' },
+  { id: 'outline_bold', label: 'Bold Creator Stroke', labelBn: 'বোল্ড আউটলাইন' },
+  { id: 'retro_3d', label: '3D Extrude Shadow', labelBn: 'থ্রিডি এক্সট্রুড' },
+  { id: 'cyber_rgb', label: 'RGB Chromatic Split', labelBn: 'আরজিবি ক্রোমাটিক' },
+  { id: 'shadow_deep', label: 'Cinema Deep Drop', labelBn: 'সিনেমা ড্রপ শ্যাডো' },
+  { id: 'glass_pill', label: 'Vision Frosted Pill', labelBn: 'ফ্রস্টেড গ্লাস ব্যাকড্রপ' },
+  { id: 'fire_glow', label: 'Flash Deal Fire Glow', labelBn: 'ফায়ার গ্লো' },
+  { id: 'emerald_brand', label: 'BuyOne Emerald Shine', labelBn: 'ইমেরাল্ড শাইন' },
+  { id: 'chrome_silver', label: 'Liquid Chrome Silver', labelBn: 'ক্রোম সিলভার' }
+];
+
+export type ColorGradeId =
+  | 'none'
+  | 'warm'
+  | 'cinema'
+  | 'vivid'
+  | 'luxury'
+  | 'bw'
+  | 'cyber_teal'
+  | 'golden_hour'
+  | 'matte_film'
+  | 'arctic_crisp';
+
+export const COLOR_GRADE_PRESETS: { id: ColorGradeId; label: string; filter: string }[] = [
+  { id: 'none', label: 'Natural (Original)', filter: 'none' },
+  { id: 'warm', label: 'Warm Golden Glow', filter: 'sepia(0.18) saturate(1.22) brightness(1.04)' },
+  { id: 'cinema', label: 'Cinema Teal & Orange', filter: 'contrast(1.12) saturate(1.15) hue-rotate(-6deg)' },
+  { id: 'vivid', label: 'Vivid E-Com Pop', filter: 'saturate(1.38) contrast(1.08)' },
+  { id: 'luxury', label: 'Moody Luxury Contrast', filter: 'contrast(1.18) brightness(0.96) saturate(0.9)' },
+  { id: 'bw', label: 'Editorial Noir B&W', filter: 'grayscale(1) contrast(1.15)' },
+  { id: 'cyber_teal', label: '2035 Cyber Neon', filter: 'contrast(1.16) saturate(1.42) hue-rotate(12deg)' },
+  { id: 'golden_hour', label: 'Golden Hour Reel', filter: 'sepia(0.24) saturate(1.3) brightness(1.06) contrast(1.05)' },
+  { id: 'matte_film', label: 'Soft Matte 35mm', filter: 'contrast(0.92) brightness(1.05) saturate(0.88)' },
+  { id: 'arctic_crisp', label: 'Arctic Studio Crisp', filter: 'brightness(1.06) contrast(1.1) saturate(1.08) hue-rotate(-10deg)' }
+];
+
+export interface ViralHookBlueprint {
+  id: string;
+  label: string;
+  badge: string;
+  themeId: string;
+  transitionId: string;
+  cameraMotion: CameraMotionId;
+  fxOverlay: VisualFxOverlayId;
+  textMotion: TextMotionId;
+  textEffect: TextEffectId;
+  colorGrade: ColorGradeId;
+  durationSec: number;
+  fps: number;
+  motionSpeed: number;
+  beatSync: boolean;
+  sticker: string;
+  headlineSample: string;
+  subtextSample: string;
+  ctaSample: string;
+}
+
+export const VIRAL_HOOK_PRESETS: ViralHookBlueprint[] = [
+  {
+    id: 'thumb_stopper',
+    label: '3s Thumb Stopper',
+    badge: 'VIRAL',
+    themeId: 'flash',
+    transitionId: 'pro_1301',
+    cameraMotion: 'bass_bounce',
+    fxOverlay: 'speed_lines',
+    textMotion: 'zoom_slam',
+    textEffect: 'fire_glow',
+    colorGrade: 'vivid',
+    durationSec: 15,
+    fps: 60,
+    motionSpeed: 1.5,
+    beatSync: true,
+    sticker: 'FLASH SALE',
+    headlineSample: 'STOP SCROLLING! LIMITED DROP',
+    subtextSample: 'Check parcel first · 64-District COD',
+    ctaSample: 'ORDER NOW'
+  },
+  {
+    id: 'apple_keynote',
+    label: 'Apple Keynote',
+    badge: '2030',
+    themeId: 'obsidian_gold',
+    transitionId: 'pro_1801',
+    cameraMotion: 'ken_burns_in',
+    fxOverlay: 'vignette_luxe',
+    textMotion: 'fade_drift',
+    textEffect: 'chrome_silver',
+    colorGrade: 'arctic_crisp',
+    durationSec: 20,
+    fps: 60,
+    motionSpeed: 0.8,
+    beatSync: false,
+    sticker: 'NEW ARRIVAL',
+    headlineSample: 'ENGINEERED FOR EVERYDAY LUXURY',
+    subtextSample: 'Minimal perfection · Express Dhaka Delivery',
+    ctaSample: 'EXPLORE NOW'
+  },
+  {
+    id: 'spatial_future',
+    label: 'Spatial AR Future',
+    badge: 'AR',
+    themeId: 'royal',
+    transitionId: 'pro_1101',
+    cameraMotion: 'orbit_drift',
+    fxOverlay: 'cyber_grid',
+    textMotion: 'tracking_expand',
+    textEffect: 'glass_pill',
+    colorGrade: 'cyber_teal',
+    durationSec: 15,
+    fps: 60,
+    motionSpeed: 1.0,
+    beatSync: true,
+    sticker: 'BEST SELLER',
+    headlineSample: 'NEXT-GEN SMART ESSENTIAL',
+    subtextSample: 'Designed for the future · BuyOne BD',
+    ctaSample: 'SHOP NOW'
+  },
+  {
+    id: 'tiktok_fast',
+    label: 'TikTok Fast-Cut',
+    badge: 'TT',
+    themeId: 'coral_pop',
+    transitionId: 'pro_1605',
+    cameraMotion: 'handheld_ugc',
+    fxOverlay: 'floating_hearts',
+    textMotion: 'wave_bounce',
+    textEffect: 'outline_bold',
+    colorGrade: 'vivid',
+    durationSec: 12,
+    fps: 60,
+    motionSpeed: 1.8,
+    beatSync: true,
+    sticker: 'BEST SELLER',
+    headlineSample: 'EVERYONE IN BD IS BUYING THIS!',
+    subtextSample: 'Cash on delivery · Limited stock left',
+    ctaSample: 'GRAB YOURS'
+  },
+  {
+    id: 'eid_mega',
+    label: 'Eid Mega Festive',
+    badge: 'EID',
+    themeId: 'eid_royal',
+    transitionId: 'pro_1901',
+    cameraMotion: 'slow_float',
+    fxOverlay: 'confetti_gold',
+    textMotion: 'kinetic_pop',
+    textEffect: 'gold_foil',
+    colorGrade: 'golden_hour',
+    durationSec: 20,
+    fps: 30,
+    motionSpeed: 1.0,
+    beatSync: true,
+    sticker: 'EID SPECIAL',
+    headlineSample: 'EID MEGA OFFER IS LIVE!',
+    subtextSample: 'Free gift vibes · 64-District COD',
+    ctaSample: 'CLAIM DEAL'
+  },
+  {
+    id: 'cyber_tech',
+    label: 'Cyber Hologram',
+    badge: 'FX',
+    themeId: 'violet_neon',
+    transitionId: 'pro_1401',
+    cameraMotion: 'fpv_swoop',
+    fxOverlay: 'matrix_rain',
+    textMotion: 'glitch_flicker',
+    textEffect: 'cyber_rgb',
+    colorGrade: 'cyber_teal',
+    durationSec: 15,
+    fps: 60,
+    motionSpeed: 1.5,
+    beatSync: true,
+    sticker: 'LIMITED STOCK',
+    headlineSample: 'UPGRADE YOUR TECH GAME',
+    subtextSample: '100% authentic quality · Fast courier',
+    ctaSample: 'BUY NOW'
+  },
+  {
+    id: 'cinema_luxe',
+    label: 'Cinema Gold Luxe',
+    badge: 'PRO',
+    themeId: 'ivory_luxe',
+    transitionId: 'pro_1501',
+    cameraMotion: 'dolly_vertigo',
+    fxOverlay: 'letterbox_cinema',
+    textMotion: 'slide_up_mask',
+    textEffect: 'gold_foil',
+    colorGrade: 'luxury',
+    durationSec: 25,
+    fps: 24,
+    motionSpeed: 0.75,
+    beatSync: false,
+    sticker: 'NONE',
+    headlineSample: 'TIMELESS CRAFT. MODERN YOU.',
+    subtextSample: 'Verified quality · Open-box inspection',
+    ctaSample: 'ORDER TODAY'
+  },
+  {
+    id: 'bd_cod_urgency',
+    label: 'BD Flash Urgency',
+    badge: 'COD',
+    themeId: 'bd_victory',
+    transitionId: 'pro_1999',
+    cameraMotion: 'heartbeat_pulse',
+    fxOverlay: 'neon_frame',
+    textMotion: 'shake_hook',
+    textEffect: 'emerald_brand',
+    colorGrade: 'warm',
+    durationSec: 15,
+    fps: 30,
+    motionSpeed: 1.25,
+    beatSync: true,
+    sticker: '64-DISTRICT COD',
+    headlineSample: 'TODAY ONLY · FLASH PRICE DROP',
+    subtextSample: 'Pay after checking parcel anywhere in BD',
+    ctaSample: 'CASH ON DELIVERY'
+  },
+  {
+    id: 'retro_vhs',
+    label: 'Retro 35mm Story',
+    badge: 'RETRO',
+    themeId: 'sunset',
+    transitionId: 'pro_0801',
+    cameraMotion: 'cinematic_pan_lr',
+    fxOverlay: 'scanlines_vhs',
+    textMotion: 'typewriter',
+    textEffect: 'retro_3d',
+    colorGrade: 'matte_film',
+    durationSec: 20,
+    fps: 24,
+    motionSpeed: 0.9,
+    beatSync: false,
+    sticker: 'NEW ARRIVAL',
+    headlineSample: 'CLASSIC STYLE REBORN',
+    subtextSample: 'Timeless aesthetic · Ships across BD',
+    ctaSample: 'GET IT NOW'
+  },
+  {
+    id: 'ugc_review',
+    label: 'UGC Review Story',
+    badge: 'UGC',
+    themeId: 'ocean_teal',
+    transitionId: 'pro_1701',
+    cameraMotion: 'handheld_ugc',
+    fxOverlay: 'bokeh_orbs',
+    textMotion: 'karaoke_glow',
+    textEffect: 'shadow_deep',
+    colorGrade: 'warm',
+    durationSec: 18,
+    fps: 30,
+    motionSpeed: 1.0,
+    beatSync: false,
+    sticker: 'FREE DELIVERY',
+    headlineSample: 'HONEST REVIEW: WORTH EVERY TAKA?',
+    subtextSample: 'Thousands of happy BD customers',
+    ctaSample: 'SEE PRICE'
+  }
+];
+
+export function computeCameraTransform(
+  motion: CameraMotionId,
+  phase: number,
+  beatSync: boolean
+): { x: number; y: number; scale: number; rotate: number } {
+  const t = phase * Math.PI * 2;
+  const beatBoost = beatSync ? Math.pow(Math.max(0, Math.sin(t * 4)), 6) * 0.045 : 0;
+  switch (motion) {
+    case 'none':
+      return { x: 0, y: 0, scale: 1 + beatBoost, rotate: 0 };
+    case 'ken_burns_in':
+      return { x: (phase - 0.5) * 14, y: (phase - 0.5) * -8, scale: 1 + phase * 0.08 + beatBoost, rotate: 0 };
+    case 'ken_burns_out':
+      return { x: (0.5 - phase) * 14, y: (0.5 - phase) * 8, scale: 1.08 - phase * 0.08 + beatBoost, rotate: 0 };
+    case 'orbit_drift':
+      return { x: Math.cos(t) * 14, y: Math.sin(t) * 10, scale: 1.02 + Math.sin(t * 2) * 0.02 + beatBoost, rotate: Math.sin(t) * 0.018 };
+    case 'handheld_ugc':
+      return {
+        x: Math.sin(t * 3.1) * 7 + Math.cos(t * 5.3) * 4,
+        y: Math.cos(t * 2.7) * 6 + Math.sin(t * 4.9) * 3,
+        scale: 1.01 + beatBoost,
+        rotate: Math.sin(t * 2.3) * 0.014
+      };
+    case 'fpv_swoop':
+      return { x: Math.sin(t * 2) * 20, y: Math.cos(t) * 14, scale: 1.03 + Math.sin(t * 2) * 0.05 + beatBoost, rotate: Math.sin(t * 2) * 0.032 };
+    case 'heartbeat_pulse': {
+      const hb = Math.pow(Math.max(0, Math.sin(t * 3)), 8) * 0.065;
+      return { x: 0, y: Math.sin(t) * 6, scale: 1 + hb + beatBoost, rotate: 0 };
+    }
+    case 'cinematic_pan_lr':
+      return { x: Math.sin(t) * 18, y: 0, scale: 1.02 + beatBoost, rotate: 0 };
+    case 'cinematic_pan_ud':
+      return { x: 0, y: Math.sin(t) * 16, scale: 1.02 + beatBoost, rotate: 0 };
+    case 'bass_bounce': {
+      const bounce = Math.abs(Math.sin(t * 4)) * 0.05;
+      return { x: 0, y: -Math.abs(Math.sin(t * 4)) * 12, scale: 1 + bounce + beatBoost, rotate: Math.sin(t * 2) * 0.012 };
+    }
+    case 'dolly_vertigo':
+      return { x: 0, y: 0, scale: 1 + Math.sin(t) * 0.075 + beatBoost, rotate: Math.cos(t) * 0.01 };
+    case 'slow_float':
+    default:
+      return { x: 0, y: Math.sin(t) * 10, scale: 1 + beatBoost, rotate: 0 };
+  }
+}
+
+export function drawVisualFxOverlay(
+  ctx: CanvasRenderingContext2D,
+  w: number,
+  h: number,
+  phase: number,
+  accent: string,
+  fx: VisualFxOverlayId
+): void {
+  if (fx === 'none') return;
+  ctx.save();
+  ctx.filter = 'none';
+  switch (fx) {
+    case 'sparkles':
+      for (let i = 0; i < 16; i++) {
+        const sx = ((i * 197 + phase * (i % 2 === 0 ? 120 : -90)) % w + w) % w;
+        const sy = ((i * 151 - phase * 180) % h + h) % h;
+        const rad = 2 + (i % 3) * 1.6;
+        ctx.fillStyle = i % 3 === 0 ? `${accent}aa` : 'rgba(255,255,255,0.34)';
+        ctx.beginPath();
+        ctx.arc(sx, sy, rad, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      break;
+    case 'confetti_gold':
+      for (let i = 0; i < 28; i++) {
+        const x = ((i * 113 + Math.sin(phase * Math.PI * 2 + i) * 38) % w + w) % w;
+        const y = ((i * 89 + phase * h * 1.1) % h + h) % h;
+        ctx.save();
+        ctx.translate(x, y);
+        ctx.rotate(phase * Math.PI * 4 + i);
+        ctx.fillStyle = i % 3 === 0 ? '#fde047' : i % 3 === 1 ? '#f59e0b' : accent;
+        ctx.globalAlpha = 0.78;
+        ctx.fillRect(-6, -3, 12, 6);
+        ctx.restore();
+      }
+      break;
+    case 'bokeh_orbs':
+      for (let i = 0; i < 12; i++) {
+        const bx = ((i * 179 + Math.sin(phase * Math.PI * 2 + i) * 45) % w + w) % w;
+        const by = ((i * 233 + Math.cos(phase * Math.PI * 2 + i) * 35) % h + h) % h;
+        const br = 24 + (i % 4) * 18;
+        ctx.fillStyle = i % 2 === 0 ? `${accent}26` : 'rgba(255,255,255,0.12)';
+        ctx.beginPath();
+        ctx.arc(bx, by, br, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      break;
+    case 'cyber_grid': {
+      ctx.strokeStyle = `${accent}2c`;
+      ctx.lineWidth = 1.5;
+      const step = 64;
+      const shift = (phase * step) % step;
+      for (let x = -step + shift; x < w + step; x += step) {
+        ctx.beginPath();
+        ctx.moveTo(x, 0);
+        ctx.lineTo(x, h);
+        ctx.stroke();
+      }
+      for (let y = -step + shift; y < h + step; y += step) {
+        ctx.beginPath();
+        ctx.moveTo(0, y);
+        ctx.lineTo(w, y);
+        ctx.stroke();
+      }
+      break;
+    }
+    case 'film_grain':
+      for (let i = 0; i < 160; i++) {
+        const gx = ((i * 97 + Math.floor(phase * 30) * 131) % w + w) % w;
+        const gy = ((i * 173 + Math.floor(phase * 30) * 79) % h + h) % h;
+        ctx.fillStyle = i % 2 === 0 ? 'rgba(255,255,255,0.11)' : 'rgba(0,0,0,0.16)';
+        ctx.fillRect(gx, gy, 2.5, 2.5);
+      }
+      break;
+    case 'light_leaks': {
+      const lx = w * (0.2 + 0.6 * Math.sin(phase * Math.PI * 2) * 0.5 + 0.3);
+      const lg = ctx.createRadialGradient(lx, h * 0.12, 10, lx, h * 0.12, w * 0.58);
+      lg.addColorStop(0, 'rgba(251,146,60,0.36)');
+      lg.addColorStop(0.5, 'rgba(251,191,36,0.14)');
+      lg.addColorStop(1, 'rgba(0,0,0,0)');
+      ctx.fillStyle = lg;
+      ctx.fillRect(0, 0, w, h);
+      break;
+    }
+    case 'neon_frame': {
+      const pulse = 0.55 + 0.45 * Math.sin(phase * Math.PI * 4);
+      ctx.strokeStyle = accent;
+      ctx.globalAlpha = pulse;
+      ctx.lineWidth = 10;
+      ctx.shadowColor = accent;
+      ctx.shadowBlur = 24;
+      ctx.strokeRect(14, 14, w - 28, h - 28);
+      break;
+    }
+    case 'speed_lines':
+      ctx.translate(w / 2, h / 2);
+      ctx.strokeStyle = 'rgba(255,255,255,0.22)';
+      for (let i = 0; i < 36; i++) {
+        const ang = (i / 36) * Math.PI * 2 + phase * 0.5;
+        const inner = Math.min(w, h) * (0.34 + (i % 4) * 0.03);
+        const outer = Math.hypot(w, h) * 0.6;
+        ctx.lineWidth = i % 3 === 0 ? 4 : 1.5;
+        ctx.beginPath();
+        ctx.moveTo(Math.cos(ang) * inner, Math.sin(ang) * inner);
+        ctx.lineTo(Math.cos(ang) * outer, Math.sin(ang) * outer);
+        ctx.stroke();
+      }
+      break;
+    case 'scanlines_vhs':
+      ctx.fillStyle = 'rgba(0,0,0,0.18)';
+      for (let y = 0; y < h; y += 6) ctx.fillRect(0, y, w, 2);
+      ctx.fillStyle = 'rgba(255,255,255,0.08)';
+      ctx.fillRect(0, (phase * h) % h, w, 24);
+      break;
+    case 'rain_glow':
+      ctx.strokeStyle = `${accent}58`;
+      ctx.lineWidth = 2;
+      for (let i = 0; i < 30; i++) {
+        const rx = ((i * 73) % w + w) % w;
+        const ry = ((i * 119 + phase * h * 2.2) % h + h) % h;
+        ctx.beginPath();
+        ctx.moveTo(rx, ry);
+        ctx.lineTo(rx - 10, ry + 34);
+        ctx.stroke();
+      }
+      break;
+    case 'matrix_rain':
+      ctx.font = 'bold 18px monospace';
+      ctx.fillStyle = `${accent}55`;
+      for (let c = 0; c < 18; c++) {
+        const cx = ((c * w) / 18) + 12;
+        const cy = ((c * 137 + phase * h * 1.4) % h + h) % h;
+        const glyph = c % 2 === 0 ? '01' : '10';
+        ctx.fillText(glyph, cx, cy);
+        ctx.fillText('11', cx, (cy + 24) % h);
+      }
+      break;
+    case 'letterbox_cinema': {
+      const barH = Math.round(h * 0.055);
+      ctx.fillStyle = '#000000';
+      ctx.fillRect(0, 0, w, barH);
+      ctx.fillRect(0, h - barH, w, barH);
+      break;
+    }
+    case 'vignette_luxe': {
+      const vg = ctx.createRadialGradient(w / 2, h / 2, Math.min(w, h) * 0.3, w / 2, h / 2, Math.hypot(w, h) * 0.62);
+      vg.addColorStop(0, 'rgba(0,0,0,0)');
+      vg.addColorStop(1, 'rgba(0,0,0,0.58)');
+      ctx.fillStyle = vg;
+      ctx.fillRect(0, 0, w, h);
+      break;
+    }
+    case 'floating_hearts':
+      ctx.font = 'bold 34px system-ui, sans-serif';
+      for (let i = 0; i < 10; i++) {
+        const hx = ((i * 157 + Math.sin(phase * Math.PI * 2 + i) * 26) % (w - 40)) + 20;
+        const hy = h - (((i * 183 + phase * h * 1.1) % h + h) % h);
+        ctx.globalAlpha = 0.45 + (i % 3) * 0.12;
+        ctx.fillStyle = i % 2 === 0 ? '#fb7185' : '#f43f5e';
+        ctx.fillText('❤', hx, hy);
+      }
+      break;
+    case 'lens_flare_bar': {
+      const fy = h * 0.22 + Math.sin(phase * Math.PI * 2) * h * 0.08;
+      const fg = ctx.createLinearGradient(0, fy, w, fy);
+      fg.addColorStop(0, 'rgba(255,255,255,0)');
+      fg.addColorStop(0.5, `${accent}78`);
+      fg.addColorStop(1, 'rgba(255,255,255,0)');
+      ctx.fillStyle = fg;
+      ctx.fillRect(0, fy - 4, w, 8);
+      break;
+    }
+  }
+  ctx.restore();
+}
+
+export function drawKineticHeadline(
+  ctx: CanvasRenderingContext2D,
+  text: string,
+  x: number,
+  y: number,
+  maxW: number,
+  lineH: number,
+  fontSize: number,
+  fontStack: string,
+  align: CanvasTextAlign,
+  phase: number,
+  accent: string,
+  motion: TextMotionId,
+  effect: TextEffectId,
+  maxLines = 3
+): number {
+  const words = text.split(/\s+/);
+  const fullLen = text.length;
+  const visibleText =
+    motion === 'typewriter'
+      ? text.slice(0, Math.max(1, Math.floor((Math.min(1, phase * 1.6)) * fullLen)))
+      : text;
+
+  const lines: string[] = [];
+  let line = '';
+  const activeWords = motion === 'typewriter' ? visibleText.split(/\s+/) : words;
+  ctx.save();
+  ctx.font = `900 ${fontSize}px ${fontStack}`;
+  for (let i = 0; i < activeWords.length; i++) {
+    const test = line ? `${line} ${activeWords[i]}` : activeWords[i];
+    if (ctx.measureText(test).width > maxW && line) {
+      lines.push(line);
+      line = activeWords[i];
+      if (lines.length >= maxLines - 1) break;
+    } else {
+      line = test;
+    }
+  }
+  if (line) lines.push(line);
+
+  // Motion transform
+  const t = phase * Math.PI * 2;
+  let ox = 0;
+  let oy = 0;
+  let scX = 1;
+  let scY = 1;
+  let alpha = 1;
+  switch (motion) {
+    case 'kinetic_pop': {
+      const p = 1 + Math.sin(t * 2) * 0.04;
+      scX = p;
+      scY = p;
+      break;
+    }
+    case 'slide_up_mask':
+      oy = Math.max(0, (1 - smoothStep(phase * 3.2)) * 34);
+      alpha = clamp01(phase * 3.2 + 0.25);
+      break;
+    case 'wave_bounce':
+      oy = Math.sin(t * 2.5) * 8;
+      break;
+    case 'glitch_flicker':
+      ox = Math.sin(t * 14) > 0.85 ? (Math.sin(t * 37) > 0 ? 7 : -7) : 0;
+      break;
+    case 'zoom_slam': {
+      const eb = easeOutBack(Math.min(1, phase * 2.8));
+      const z = phase < 0.35 ? 0.72 + eb * 0.28 : 1 + Math.sin(t) * 0.025;
+      scX = z;
+      scY = z;
+      break;
+    }
+    case 'fade_drift':
+      oy = Math.sin(t) * 6;
+      alpha = 0.78 + 0.22 * Math.sin(t * 1.5);
+      break;
+    case 'tracking_expand':
+      scX = 1 + Math.sin(t) * 0.045;
+      break;
+    case 'elastic_drop': {
+      const eb = easeOutBack(Math.min(1, phase * 2.4));
+      oy = (1 - eb) * -32;
+      break;
+    }
+    case 'neon_pulse':
+      alpha = 0.75 + 0.25 * Math.sin(t * 4);
+      break;
+    case 'shake_hook':
+      ox = Math.sin(t * 10) * 5;
+      break;
+    case 'flip_reveal':
+      scY = Math.max(0.2, Math.abs(Math.cos(Math.min(Math.PI, phase * 2.8 * Math.PI) * 0.25)));
+      break;
+    case 'karaoke_glow':
+      scX = 1 + Math.sin(t * 2) * 0.03;
+      break;
+    default:
+      break;
+  }
+
+  ctx.textAlign = align;
+  ctx.globalAlpha = alpha;
+
+  const anchorX = align === 'center' ? x : x + maxW * 0.25;
+  ctx.translate(anchorX + ox, y + oy);
+  ctx.scale(scX, scY);
+  const drawX = align === 'center' ? 0 : -maxW * 0.25;
+
+  lines.forEach((ln, idx) => {
+    const ly = idx * lineH;
+
+    // Backdrop pill for glass_pill effect
+    if (effect === 'glass_pill') {
+      const tw = ctx.measureText(ln).width;
+      const rx = align === 'center' ? drawX - tw / 2 - 18 : drawX - 16;
+      ctx.fillStyle = 'rgba(15,23,42,0.58)';
+      ctx.fillRect(rx, ly - fontSize * 0.88, tw + 36, fontSize * 1.22);
+      ctx.strokeStyle = `${accent}99`;
+      ctx.lineWidth = 2;
+      ctx.strokeRect(rx, ly - fontSize * 0.88, tw + 36, fontSize * 1.22);
+    }
+
+    if (effect === 'cyber_rgb') {
+      ctx.fillStyle = '#06b6d4';
+      ctx.fillText(ln, drawX - 4, ly);
+      ctx.fillStyle = '#f43f5e';
+      ctx.fillText(ln, drawX + 4, ly);
+      ctx.fillStyle = '#ffffff';
+      ctx.fillText(ln, drawX, ly);
+    } else if (effect === 'retro_3d') {
+      ctx.fillStyle = '#0f172a';
+      ctx.fillText(ln, drawX + 5, ly + 5);
+      ctx.fillStyle = accent;
+      ctx.fillText(ln, drawX + 2.5, ly + 2.5);
+      ctx.fillStyle = '#ffffff';
+      ctx.fillText(ln, drawX, ly);
+    } else if (effect === 'outline_bold') {
+      ctx.lineWidth = Math.max(5, Math.round(fontSize * 0.14));
+      ctx.strokeStyle = '#09090b';
+      ctx.strokeText(ln, drawX, ly);
+      ctx.fillStyle = '#ffffff';
+      ctx.fillText(ln, drawX, ly);
+    } else if (effect === 'gold_foil') {
+      const g = ctx.createLinearGradient(drawX, ly - fontSize, drawX, ly + 6);
+      g.addColorStop(0, '#fef08a');
+      g.addColorStop(0.5, '#eab308');
+      g.addColorStop(1, '#ca8a04');
+      ctx.shadowColor = 'rgba(234,179,8,0.55)';
+      ctx.shadowBlur = 16;
+      ctx.fillStyle = g;
+      ctx.fillText(ln, drawX, ly);
+    } else if (effect === 'gradient_sunset') {
+      const g = ctx.createLinearGradient(drawX, ly - fontSize, drawX + 260, ly);
+      g.addColorStop(0, '#fde047');
+      g.addColorStop(0.5, '#fb7185');
+      g.addColorStop(1, '#c084fc');
+      ctx.fillStyle = g;
+      ctx.fillText(ln, drawX, ly);
+    } else if (effect === 'neon_glow') {
+      ctx.shadowColor = accent;
+      ctx.shadowBlur = 24;
+      ctx.fillStyle = '#ffffff';
+      ctx.fillText(ln, drawX, ly);
+    } else if (effect === 'fire_glow') {
+      ctx.shadowColor = '#ef4444';
+      ctx.shadowBlur = 24;
+      ctx.fillStyle = '#fef08a';
+      ctx.fillText(ln, drawX, ly);
+    } else if (effect === 'emerald_brand') {
+      ctx.shadowColor = '#10b981';
+      ctx.shadowBlur = 18;
+      ctx.fillStyle = '#6ee7b7';
+      ctx.fillText(ln, drawX, ly);
+    } else if (effect === 'chrome_silver') {
+      const g = ctx.createLinearGradient(drawX, ly - fontSize, drawX, ly + 8);
+      g.addColorStop(0, '#ffffff');
+      g.addColorStop(0.48, '#cbd5e1');
+      g.addColorStop(0.55, '#475569');
+      g.addColorStop(1, '#f8fafc');
+      ctx.fillStyle = g;
+      ctx.fillText(ln, drawX, ly);
+    } else if (effect === 'shadow_deep') {
+      ctx.shadowColor = 'rgba(0,0,0,0.85)';
+      ctx.shadowBlur = 18;
+      ctx.shadowOffsetY = 6;
+      ctx.fillStyle = '#ffffff';
+      ctx.fillText(ln, drawX, ly);
+    } else {
+      ctx.fillStyle = '#ffffff';
+      ctx.fillText(ln, drawX, ly);
+    }
+
+    if (motion === 'karaoke_glow') {
+      ctx.shadowBlur = 0;
+      ctx.fillStyle = accent;
+      const wIdx = Math.floor(phase * 12) % Math.max(1, ln.length);
+      ctx.fillText(ln.slice(0, wIdx + 1), drawX, ly);
+    }
+  });
+
+  ctx.restore();
+  return y + lines.length * lineH;
 }

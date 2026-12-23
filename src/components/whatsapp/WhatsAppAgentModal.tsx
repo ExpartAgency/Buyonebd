@@ -89,7 +89,7 @@ const SHOP_ASSISTANT_GREETING_EN =
   'Hello! This is Sumana from BuyOne BD. How can I help you today?';
 
 const SMART_BD_GIRL_STYLE =
-  'A bright, smart, cheerful 23-year-old Bangladeshi girl in Dhaka representing BuyOne BD. Crystal-clear close-mic studio voice, crisp syllable enunciation, natural warm smiling tone, lively helpful energy, smooth breathing pauses, zero mumbling and zero robotic stiffness.';
+  'Smart, warm, smiling 23-year-old Bangladeshi woman in Dhaka speaking fluent native Bengali with crystal-clear pronunciation, crisp consonants, gentle natural pauses, and close-mic studio clarity.';
 
 export const WhatsAppAgentModal: React.FC = () => {
   const {
@@ -424,13 +424,22 @@ export const WhatsAppAgentModal: React.FC = () => {
       setIsAssistantSpeaking(false);
     }
     if (isWhatsAppOpen) {
-      // Pre-warm crystal-clear greeting studio WAV immediately on modal open for 0ms call pickup
-      const warmLine = lang === 'en' ? SHOP_ASSISTANT_GREETING_EN : SHOP_ASSISTANT_GREETING_BN;
-      void preloadStudioTts(warmLine, {
+      // Pre-warm crystal-clear active & Bangla greeting studio WAVs immediately for instant call pickup
+      const activeIsEn = lang === 'en';
+      void preloadStudioTts(activeIsEn ? SHOP_ASSISTANT_GREETING_EN : SHOP_ASSISTANT_GREETING_BN, {
         voice: assistantFemaleVoice,
         style: resolvedAssistantTone,
-        lang: lang === 'en' ? 'en' : 'bn'
+        lang: activeIsEn ? 'en' : 'bn'
       });
+      if (activeIsEn) {
+        setTimeout(() => {
+          void preloadStudioTts(SHOP_ASSISTANT_GREETING_BN, {
+            voice: assistantFemaleVoice,
+            style: resolvedAssistantTone,
+            lang: 'bn'
+          });
+        }, 400);
+      }
     }
     return () => {
       clearAssistantCallTimers();
@@ -455,7 +464,7 @@ export const WhatsAppAgentModal: React.FC = () => {
         speed: 1.0,
         lang: isEn ? 'en' : 'bn',
         preferStudioTts: true,
-        fastStartMs: 9000,
+        fastStartMs: 6500,
         preloadedAudioUrl,
         onStart: () => setIsAssistantSpeaking(true),
         onEnd: () => {
@@ -1249,7 +1258,7 @@ export const WhatsAppAgentModal: React.FC = () => {
       return url;
     });
 
-    // Ultra-fast call pickup (280ms) with immediate studio greeting playback
+    // Instant call pickup (100ms) with immediate studio greeting playback
     audioEngine.startOutgoingRingback();
 
     callElapsedTimerRef.current = setInterval(() => {
@@ -1262,11 +1271,11 @@ export const WhatsAppAgentModal: React.FC = () => {
       assistantCallPhaseRef.current = 'connected';
       setAssistantCallPhase('connected');
       setAssistantCallSeconds(0);
-      const cachedOrLoadedUrl = resolvedPreloadUrl || (await Promise.race([preloadPromise, new Promise<null>((r) => setTimeout(() => r(null), 1200))]));
+      const cachedOrLoadedUrl = resolvedPreloadUrl || (await Promise.race([preloadPromise, new Promise<null>((r) => setTimeout(() => r(null), 450))]));
       if (isWhatsAppOpenRef.current && activeTabRef.current === 'call' && assistantCallPhaseRef.current === 'connected') {
         void speakAssistantVoice(greetLine, true, cachedOrLoadedUrl);
       }
-    }, 280);
+    }, 100);
   };
 
   const handleSend = async (textToSend?: string) => {

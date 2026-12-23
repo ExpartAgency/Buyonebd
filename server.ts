@@ -470,7 +470,7 @@ function isLiteralTestProduct(p: any): boolean {
 
 function getVisibleCatalogProducts(saved: any): any[] {
   const allProducts: any[] = Array.isArray(saved?.products) ? saved.products : [];
-  const onlyOwn = saved?.settings?.onlyShowMyProducts !== false;
+  const onlyOwn = saved?.settings?.onlyShowMyProducts === true;
   const hasOwnerAdded = allProducts.some(
     (p: any) => p?.id && !STARTER_DEMO_PRODUCT_IDS.has(String(p.id)) && !isLiteralTestProduct(p)
   );
@@ -552,7 +552,8 @@ function cleanBanglaForTTS(rawText: string): string {
   text = text.replace(/\bBDT\b/gi, 'টাকা');
 
   // Transliterate brand & common e-commerce terms to crisp Dhaka Bengali phonetics
-  text = text.replace(/buyonebd\.com/gi, 'বাইওয়ান বিডি ডট কম');
+  text = text.replace(/buyonebd\.vercel\.app/gi, 'বাইওয়ান বিডি');
+  text = text.replace(/buyonebd\.com/gi, 'বাইওয়ান বিডি');
   text = text.replace(/BuyOne\s*BD/gi, 'বাইওয়ান বিডি');
   text = text.replace(/BuyOne/gi, 'বাইওয়ান');
   text = text.replace(/2-in-1|2 in 1/gi, 'টু ইন ওয়ান');
@@ -573,8 +574,11 @@ function cleanBanglaForTTS(rawText: string): string {
   text = text.replace(/১\s*চাপুন/g, 'এক চাপুন');
   text = text.replace(/২\s*বাটন/g, 'দুই বাটন');
   text = text.replace(/২\s*চাপুন/g, 'দুই চাপুন');
+  text = text.replace(/৩\s*বাটন/g, 'তিন বাটন');
+  text = text.replace(/৩\s*চাপুন/g, 'তিন চাপুন');
   text = text.replace(/\b1\s*press\b/gi, 'এক চাপুন');
   text = text.replace(/\b2\s*press\b/gi, 'দুই চাপুন');
+  text = text.replace(/\b3\s*press\b/gi, 'তিন চাপুন');
 
   // Convert line breaks / separators into natural breathing pauses
   text = text.replace(/\s*[—–|]+\s*/g, ', ');
@@ -632,12 +636,12 @@ async function synthesizeHumanVoiceAudio(params: {
 
   const humanStylePrompt =
     params.style && params.style.trim().length > 10
-      ? `${params.style.trim()}. Crystal-clear high-definition close-mic studio recording with crisp syllable pronunciation, bright cheerful young Dhaka woman timbre, smooth natural breathing pauses, clean acoustics, and zero mumbling, hiss, or robotic stiffness.`
+      ? params.style.trim().slice(0, 260)
       : isBangla
-      ? 'Crystal-clear high-definition studio close-mic voice of a smart, cheerful, articulate 23-year-old Bangladeshi woman in Dhaka speaking fluent everyday Bengali with razor-sharp syllable enunciation, genuine warm smile, gentle natural breathing pauses, and zero distortion or robotic tone.'
-      : 'Crystal-clear high-definition studio close-mic voice of a bright, smart, articulate 23-year-old Bangladeshi customer care girl speaking crisp conversational English with gentle breathing pauses and clear diction.';
+      ? 'Smart, warm, smiling 23-year-old Bangladeshi woman in Dhaka speaking fluent native Bengali with crystal-clear pronunciation, crisp consonants, gentle natural pauses, and close-mic studio clarity.'
+      : 'Smart, warm, smiling 23-year-old Bangladeshi woman speaking crisp, clear conversational English with gentle natural pauses and studio clarity.';
 
-  const cacheKey = `v6_${safeVoice}_${isBangla ? 'bn' : 'en'}_${cleanedText}_${humanStylePrompt.slice(0, 48)}`;
+  const cacheKey = `v7_${safeVoice}_${isBangla ? 'bn' : 'en'}_${cleanedText}`;
   if (audioCache.has(cacheKey)) {
     return { audioUrl: audioCache.get(cacheKey)!, model: 'cache', cached: true };
   }
@@ -653,7 +657,7 @@ async function synthesizeHumanVoiceAudio(params: {
     };
   }
 
-  // Default to high-efficiency gemini-3.8-flash-lite-tts for live voice assistant & customer IVR; fail over to gemini-3.8-flash-tts
+  // Use Interactions API with explicit bn-BD / en-US language tag for crisp native Bangladeshi pronunciation
   const candidateModels = ['gemini-3.8-flash-lite-tts', 'gemini-3.8-flash-tts'];
   let lastError: any = null;
   let sawQuota = false;
@@ -671,41 +675,42 @@ async function synthesizeHumanVoiceAudio(params: {
     }
 
     try {
-      const ttsCall = ttsAi.models.generateContent({
+      const ttsCall = ttsAi.interactions.create({
         model: modelName,
-        contents: [
+        input: [
           {
-            role: 'user',
-            parts: [
+            type: 'text',
+            text: cleanedText,
+            annotations: [
               {
-                text: cleanedText,
-                speechMetadata: {
-                  style: humanStylePrompt,
-                },
+                type: 'speech_metadata',
+                style: humanStylePrompt,
               },
             ],
           },
         ],
-        config: {
-          responseModalities: ['AUDIO'],
-          speechConfig: {
-            voiceConfig: {
-              prebuiltVoiceConfig: { voiceName: safeVoice },
+        response_format: { type: 'audio' },
+        generation_config: {
+          speech_config: [
+            {
+              language: isBangla ? 'bn-BD' : 'en-US',
+              voice: safeVoice,
             },
-          },
+          ],
         },
+        store: false,
       });
 
       const response: any = await Promise.race([
         ttsCall,
-        new Promise((_, reject) => setTimeout(() => reject(new Error(`TTS timeout (${modelName})`)), 10000))
+        new Promise((_, reject) => setTimeout(() => reject(new Error(`TTS timeout (${modelName})`)), 8500))
       ]);
 
-      const inlinePart = response?.candidates?.[0]?.content?.parts?.[0]?.inlineData;
-      const base64Audio = inlinePart?.data;
+      const outputAudio = response?.output_audio;
+      const base64Audio = outputAudio?.data;
       if (base64Audio) {
         ttsModelCooldownUntil.delete(modelName);
-        const audioUrl = ensureWavDataUri(base64Audio, inlinePart?.mimeType || 'audio/wav');
+        const audioUrl = ensureWavDataUri(base64Audio, outputAudio?.mime_type || 'audio/wav');
         setBoundedAudioCache(cacheKey, audioUrl);
         return { audioUrl, model: modelName, cached: false };
       }
@@ -752,7 +757,7 @@ async function synthesizeHumanVoiceAudio(params: {
 // TTS Endpoint for ultra-realistic human phone-call voice
 app.post('/api/tts', async (req, res) => {
   try {
-    const { text, voice = 'Kore', style, lang, forceRetry } = req.body || {};
+    const { text, voice = 'Aoede', style, lang, forceRetry } = req.body || {};
 
     if (!text || typeof text !== 'string') {
       return res.status(400).json({ error: 'Text is required for TTS' });
@@ -797,14 +802,14 @@ app.post('/api/tts', async (req, res) => {
 // Sample preview for instant voice test in Admin Dashboard & Call preview
 app.get('/api/tts/sample', async (req, res) => {
   try {
-    const reqVoice = String(req.query?.voice || 'Kore');
+    const reqVoice = String(req.query?.voice || 'Aoede');
     const reqGender = String(req.query?.gender || '').toLowerCase();
     const forceRetry = req.query?.force === '1' || req.query?.force === 'true';
     const chosenVoice = VALID_GEMINI_VOICES.has(reqVoice)
       ? reqVoice
       : reqGender === 'male'
       ? 'Puck'
-      : 'Kore';
+      : 'Aoede';
     const sampleText =
       reqGender === 'male'
         ? 'আসসালামু আলাইকুম ভাই! বাইওয়ান বিডি থেকে বলছি, কেমন আছেন? আপনার অর্ডারটি কনফার্ম করতে চাইলে অনুগ্রহ করে এক চাপুন।'
@@ -817,6 +822,7 @@ app.get('/api/tts/sample', async (req, res) => {
       forceRetry
     });
     if (result.audioUrl) {
+      if (!forceRetry) res.setHeader('Cache-Control', 'public, max-age=86400');
       return res.json({ audioUrl: result.audioUrl, model: result.model, cached: result.cached });
     }
     return res.status(200).json({
@@ -1863,11 +1869,11 @@ app.post('/api/shop-assistant/ask', async (req, res) => {
         const ttsRes = await Promise.race([
           synthesizeHumanVoiceAudio({
             text: spoken,
-            voice: String(voice || 'Kore'),
+            voice: String(voice || 'Aoede'),
             style: typeof voiceStyle === 'string' ? voiceStyle : undefined,
             lang: targetLang
           }),
-          new Promise<null>((resolve) => setTimeout(() => resolve(null), 5500))
+          new Promise<null>((resolve) => setTimeout(() => resolve(null), 6500))
         ]);
         return ttsRes?.audioUrl || null;
       } catch {
@@ -3329,6 +3335,9 @@ function stripAdminOnlyBlobsForStorefront(data: any) {
     messengerContacts: _messengerContacts,
     messengerMessages: _messengerMessages,
     socialInboxMessages: _socialInboxMessages,
+    userNotifications: _userNotifications,
+    supportChats: _supportChats,
+    browserCalls: _browserCalls,
     ...storefrontCore
   } = data;
   return storefrontCore;
@@ -13753,6 +13762,15 @@ Existing BN draft: ${String(existingDescriptionBn || '').slice(0, 300)}`;
 
   httpServer.listen(port, '0.0.0.0', () => {
     console.log(`Server running at http://0.0.0.0:${port} (mode: ${isProd ? 'production' : 'development'})`);
+    // Non-blocking warm cache for instant AI voice call greeting pickup
+    setTimeout(() => {
+      if (process.env.GEMINI_API_KEY) {
+        const warmBn = 'আসসালামু আলাইকুম! বাইওয়ান বিডি থেকে আমি সুমনা বলছি, আপনাকে কীভাবে সাহায্য করতে পারি?';
+        const warmEn = 'Hello! This is Sumana from BuyOne BD. How can I help you today?';
+        void synthesizeHumanVoiceAudio({ text: warmBn, voice: 'Aoede', lang: 'bn' }).catch(() => {});
+        void synthesizeHumanVoiceAudio({ text: warmEn, voice: 'Aoede', lang: 'en' }).catch(() => {});
+      }
+    }, 1500);
     setTimeout(() => {
       const saved = loadStoreData();
       if (saved) {

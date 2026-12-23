@@ -30,7 +30,22 @@ import {
   TRANSITION_CATEGORIES,
   TransitionCategory,
   TransitionStyle,
-  renderProTransition
+  renderProTransition,
+  CAMERA_MOTIONS,
+  VISUAL_FX_OVERLAYS,
+  TEXT_MOTIONS,
+  TEXT_EFFECTS,
+  COLOR_GRADE_PRESETS,
+  VIRAL_HOOK_PRESETS,
+  CameraMotionId,
+  VisualFxOverlayId,
+  TextMotionId,
+  TextEffectId,
+  ColorGradeId,
+  ViralHookBlueprint,
+  computeCameraTransform,
+  drawVisualFxOverlay,
+  drawKineticHeadline
 } from './videoTransitionsCatalog';
 
 type CreativeFormat = 'banner' | 'post' | 'portrait' | 'reel' | 'landscape';
@@ -145,18 +160,25 @@ export const CreativeMarketingStudio: React.FC<{ ta: (bn: string, en: string) =>
   const [fontStyle, setFontStyle] = useState<FontStyle>('sans');
   const [stickerBadge, setStickerBadge] = useState<StickerBadge>('FLASH SALE');
   const [photoFit, setPhotoFit] = useState<'cover' | 'contain'>('cover');
-  const [showSparkles, setShowSparkles] = useState(true);
+  const [fxOverlay, setFxOverlay] = useState<VisualFxOverlayId>('sparkles');
+  const [cameraMotion, setCameraMotion] = useState<CameraMotionId>('slow_float');
+  const [textMotion, setTextMotion] = useState<TextMotionId>('kinetic_pop');
+  const [textEffect, setTextEffect] = useState<TextEffectId>('clean');
+  const [beatSync, setBeatSync] = useState<boolean>(false);
+  const [showHookBadge, setShowHookBadge] = useState<boolean>(false);
   const [showProgressBar, setShowProgressBar] = useState(true);
   const [showHotlineFooter, setShowHotlineFooter] = useState(true);
   const [videoDurationSec, setVideoDurationSec] = useState<number>(15);
   const [videoFps, setVideoFps] = useState<number>(30);
   const [motionSpeed, setMotionSpeed] = useState<number>(1);
   const [autoCycleTransitions, setAutoCycleTransitions] = useState<boolean>(false);
-  const [colorGrade, setColorGrade] = useState<'none' | 'warm' | 'cinema' | 'vivid' | 'luxury' | 'bw'>('none');
+  const [colorGrade, setColorGrade] = useState<ColorGradeId>('none');
   const [showWatermark, setShowWatermark] = useState<boolean>(true);
   const [captionPlatform, setCaptionPlatform] = useState<'facebook' | 'instagram' | 'tiktok' | 'youtube'>('facebook');
   const [captionCopied, setCaptionCopied] = useState<boolean>(false);
   const [pushPlatform, setPushPlatform] = useState<'facebook' | 'all'>('facebook');
+  const showSparkles = fxOverlay !== 'none';
+  const setShowSparkles = (enabled: boolean) => setFxOverlay(enabled ? 'sparkles' : 'none');
 
   const filteredTransitions = VIDEO_TRANSITIONS_PRO.filter((tr) => {
     const matchCat = transitionCategory === 'ALL' || tr.category === transitionCategory;
@@ -171,6 +193,54 @@ export const CreativeMarketingStudio: React.FC<{ ta: (bn: string, en: string) =>
     const idx = pool.findIndex((t) => t.id === transitionStyle);
     const nextIdx = ((idx < 0 ? 0 : idx) + delta + pool.length) % pool.length;
     setTransitionStyle(pool[nextIdx].id);
+  };
+
+  const applyViralBlueprint = (bp: ViralHookBlueprint) => {
+    setUseCustomColors(false);
+    setThemeId(bp.themeId);
+    setTransitionCategory('ALL');
+    setTransitionSearch('');
+    setTransitionStyle(bp.transitionId as TransitionStyle);
+    setCameraMotion(bp.cameraMotion);
+    setFxOverlay(bp.fxOverlay);
+    setTextMotion(bp.textMotion);
+    setTextEffect(bp.textEffect);
+    setColorGrade(bp.colorGrade);
+    setVideoDurationSec(bp.durationSec);
+    setVideoFps(bp.fps);
+    setMotionSpeed(bp.motionSpeed);
+    setBeatSync(bp.beatSync);
+    setStickerBadge(bp.sticker as StickerBadge);
+    setHeadline(bp.headlineSample);
+    setSubtext(bp.subtextSample);
+    setCtaText(bp.ctaSample);
+    setAutoCycleTransitions(true);
+    setShowHookBadge(bp.id === 'thumb_stopper' || bp.id === 'tiktok_fast' || bp.id === 'bd_cod_urgency');
+    setIsAnimatingPreview(true);
+    addToast('success', ta(`${bp.label} প্রিসেট চালু হয়েছে!`, `Applied "${bp.label}" Blueprint`), `${bp.durationSec}s · ${bp.fps}fps`);
+  };
+
+  const applyRandomViralMix = () => {
+    const randOf = <T,>(arr: readonly T[]): T => arr[Math.floor(Math.random() * arr.length)];
+    const tr = randOf(VIDEO_TRANSITIONS_PRO);
+    const th = randOf(CREATIVE_THEMES);
+    const cam = randOf(CAMERA_MOTIONS);
+    const fx = randOf(VISUAL_FX_OVERLAYS.filter((f) => f.id !== 'none'));
+    const tm = randOf(TEXT_MOTIONS.filter((m) => m.id !== 'none'));
+    const te = randOf(TEXT_EFFECTS);
+    const cg = randOf(COLOR_GRADE_PRESETS);
+    setUseCustomColors(false);
+    setThemeId(th.id);
+    setTransitionStyle(tr.id);
+    setCameraMotion(cam.id);
+    setFxOverlay(fx.id);
+    setTextMotion(tm.id);
+    setTextEffect(te.id);
+    setColorGrade(cg.id);
+    setBeatSync(Math.random() > 0.35);
+    setAutoCycleTransitions(true);
+    setIsAnimatingPreview(true);
+    addToast('success', ta('নতুন ভাইরাল মিক্স তৈরি হয়েছে!', 'Random Viral Mix Applied!'), `${cam.label} · ${fx.label}`);
   };
 
   const [headline, setHeadline] = useState('MEGA FLASH OFFER');
@@ -284,9 +354,15 @@ export const CreativeMarketingStudio: React.FC<{ ta: (bn: string, en: string) =>
       sparkles: boolean;
       progressBar: boolean;
       hotlineFooter: boolean;
-      grade?: 'none' | 'warm' | 'cinema' | 'vivid' | 'luxury' | 'bw';
+      grade?: ColorGradeId;
       autoCycle?: boolean;
       watermark?: boolean;
+      camMotion?: CameraMotionId;
+      fx?: VisualFxOverlayId;
+      txtMotion?: TextMotionId;
+      txtEffect?: TextEffectId;
+      isBeatSync?: boolean;
+      hookBadge?: boolean;
     }
   ) => {
     const {
@@ -314,21 +390,17 @@ export const CreativeMarketingStudio: React.FC<{ ta: (bn: string, en: string) =>
       hotlineFooter,
       grade = 'none',
       autoCycle = false,
-      watermark = false
+      watermark = false,
+      camMotion = 'slow_float',
+      fx,
+      txtMotion = 'kinetic_pop',
+      txtEffect = 'clean',
+      isBeatSync = false,
+      hookBadge = false
     } = opts;
     ctx.clearRect(0, 0, w, h);
-    ctx.filter =
-      grade === 'warm'
-        ? 'sepia(0.18) saturate(1.22) brightness(1.04)'
-        : grade === 'cinema'
-        ? 'contrast(1.12) saturate(1.15) hue-rotate(-6deg)'
-        : grade === 'vivid'
-        ? 'saturate(1.38) contrast(1.08)'
-        : grade === 'luxury'
-        ? 'contrast(1.18) brightness(0.96) saturate(0.9)'
-        : grade === 'bw'
-        ? 'grayscale(1) contrast(1.15)'
-        : 'none';
+    const activeGrade = COLOR_GRADE_PRESETS.find((g) => g.id === grade);
+    ctx.filter = activeGrade?.filter || 'none';
 
     const fontStack =
       fontFam === 'serif'
@@ -359,20 +431,9 @@ export const CreativeMarketingStudio: React.FC<{ ta: (bn: string, en: string) =>
     ctx.fillStyle = orbGrad2;
     ctx.fillRect(0, 0, w, h);
 
-    // Floating sparkle particles
-    if (sparkles) {
-      ctx.save();
-      for (let sp = 0; sp < 14; sp++) {
-        const sx = ((sp * 197 + phase * (sp % 2 === 0 ? 120 : -90)) % w + w) % w;
-        const sy = ((sp * 151 - phase * 180) % h + h) % h;
-        const rad = 2 + (sp % 3) * 1.4;
-        ctx.fillStyle = sp % 3 === 0 ? `${th.accent}88` : 'rgba(255,255,255,0.28)';
-        ctx.beginPath();
-        ctx.arc(sx, sy, rad, 0, Math.PI * 2);
-        ctx.fill();
-      }
-      ctx.restore();
-    }
+    // Dynamic Visual FX Overlay (16 cinematic/viral modes)
+    const activeFx: VisualFxOverlayId = fx ?? (sparkles ? 'sparkles' : 'none');
+    drawVisualFxOverlay(ctx, w, h, phase, th.accent, activeFx);
 
     // Top-left geometric motif
     ctx.fillStyle = 'rgba(255,255,255,0.08)';
@@ -417,8 +478,18 @@ export const CreativeMarketingStudio: React.FC<{ ta: (bn: string, en: string) =>
     };
 
     const drawProductCard = (px: number, py: number, pw: number, ph: number) => {
-      const floatY = fmt === 'reel' || animateFloat ? Math.sin(phase * Math.PI * 2) * 10 : 0;
-      const cy = py + floatY;
+      const cam = animateFloat || fmt === 'reel'
+        ? computeCameraTransform(camMotion, phase, isBeatSync)
+        : { x: 0, y: 0, scale: 1, rotate: 0 };
+      const cardCx = px + pw / 2;
+      const cardCy = py + ph / 2;
+      ctx.save();
+      ctx.translate(cardCx + cam.x, cardCy + cam.y);
+      if (cam.rotate !== 0) ctx.rotate(cam.rotate);
+      if (cam.scale !== 1) ctx.scale(cam.scale, cam.scale);
+      ctx.translate(-cardCx, -cardCy);
+
+      const cy = py;
       ctx.save();
       if (frame === 'neon_border') {
         ctx.shadowColor = th.accent;
@@ -527,6 +598,7 @@ export const CreativeMarketingStudio: React.FC<{ ta: (bn: string, en: string) =>
         ctx.fillText(sticker, 115, 33);
         ctx.restore();
       }
+      ctx.restore();
     };
 
     const drawWrappedText = (text: string, x: number, y: number, maxW: number, lineHeight: number, maxLines = 3) => {
@@ -562,9 +634,22 @@ export const CreativeMarketingStudio: React.FC<{ ta: (bn: string, en: string) =>
       ctx.font = `900 ${Math.round(22 * scaleH)}px ${fontStack}`;
       ctx.fillText(storeBrand, 88 * scaleW, 84 * scaleH);
 
-      ctx.fillStyle = '#ffffff';
-      ctx.font = `900 ${Math.round(52 * scaleH)}px ${fontStack}`;
-      const afterTitleY = drawWrappedText(hl, 64 * scaleW, 175 * scaleH, 580 * scaleW, 64 * scaleH, 3);
+      const afterTitleY = drawKineticHeadline(
+        ctx,
+        hl,
+        64 * scaleW,
+        175 * scaleH,
+        580 * scaleW,
+        64 * scaleH,
+        Math.round(52 * scaleH),
+        fontStack,
+        'left',
+        phase,
+        th.accent,
+        animateFloat ? txtMotion : 'none',
+        txtEffect,
+        3
+      );
 
       ctx.fillStyle = 'rgba(226,232,240,0.9)';
       ctx.font = `600 ${Math.round(26 * scaleH)}px ${fontStack}`;
@@ -623,11 +708,24 @@ export const CreativeMarketingStudio: React.FC<{ ta: (bn: string, en: string) =>
 
       drawProductCard(160, 128, 760, fmt === 'portrait' ? 680 : 510);
 
-      ctx.fillStyle = '#ffffff';
-      ctx.font = `900 52px ${fontStack}`;
-      ctx.textAlign = 'center';
-      drawWrappedText(hl, 540, 725 + yOffset * 2, 940, 60, 2);
+      drawKineticHeadline(
+        ctx,
+        hl,
+        540,
+        725 + yOffset * 2,
+        940,
+        60,
+        52,
+        fontStack,
+        'center',
+        phase,
+        th.accent,
+        animateFloat ? txtMotion : 'none',
+        txtEffect,
+        2
+      );
 
+      ctx.textAlign = 'center';
       ctx.fillStyle = 'rgba(226,232,240,0.88)';
       ctx.font = `600 28px ${fontStack}`;
       ctx.fillText(sub.slice(0, 58), 540, 848 + yOffset * 2.1);
@@ -659,9 +757,22 @@ export const CreativeMarketingStudio: React.FC<{ ta: (bn: string, en: string) =>
       ctx.textAlign = 'center';
       ctx.fillText(storeBrand, 540, 125);
 
-      ctx.fillStyle = '#ffffff';
-      ctx.font = `900 66px ${fontStack}`;
-      drawWrappedText(hl, 540, 245, 920, 76, 3);
+      drawKineticHeadline(
+        ctx,
+        hl,
+        540,
+        245,
+        920,
+        76,
+        66,
+        fontStack,
+        'center',
+        phase,
+        th.accent,
+        animateFloat ? txtMotion : 'none',
+        txtEffect,
+        3
+      );
 
       drawProductCard(130, 455, 820, 830);
 
@@ -698,6 +809,25 @@ export const CreativeMarketingStudio: React.FC<{ ta: (bn: string, en: string) =>
         ctx.fillText(`Order: ${hotlineVal} · Cash On Delivery`, 540, 1848);
       }
       ctx.textAlign = 'left';
+    }
+
+    // Optional Viral 0-3s Hook / Trending badge
+    if (hookBadge) {
+      ctx.save();
+      ctx.filter = 'none';
+      const pulseB = 1 + Math.sin(phase * Math.PI * 6) * 0.04;
+      const bw = fmt === 'reel' ? 236 : 186;
+      const bh = fmt === 'reel' ? 48 : 38;
+      ctx.translate(w - bw - 26, 26 + bh / 2);
+      ctx.scale(pulseB, pulseB);
+      roundRect(0, -bh / 2, bw, bh, bh / 2);
+      ctx.fillStyle = '#e11d48';
+      ctx.fill();
+      ctx.fillStyle = '#ffffff';
+      ctx.font = `900 ${fmt === 'reel' ? 22 : 17}px ${fontStack}`;
+      ctx.textAlign = 'center';
+      ctx.fillText(phase < 0.25 ? '0–3s VIRAL HOOK' : 'TRENDING DEAL', bw / 2, fmt === 'reel' ? 8 : 6);
+      ctx.restore();
     }
 
     // Subtle Brand Watermark badge
@@ -768,7 +898,13 @@ export const CreativeMarketingStudio: React.FC<{ ta: (bn: string, en: string) =>
             hotlineFooter: showHotlineFooter,
             grade: colorGrade,
             autoCycle: autoCycleTransitions,
-            watermark: showWatermark
+            watermark: showWatermark,
+            camMotion: cameraMotion,
+            fx: fxOverlay,
+            txtMotion: textMotion,
+            txtEffect: textEffect,
+            isBeatSync: beatSync,
+            hookBadge: showHookBadge
           });
         }
       }
@@ -1053,7 +1189,16 @@ export const CreativeMarketingStudio: React.FC<{ ta: (bn: string, en: string) =>
           fitMode: photoFit,
           sparkles: showSparkles,
           progressBar: false,
-          hotlineFooter: showHotlineFooter
+          hotlineFooter: showHotlineFooter,
+          grade: colorGrade,
+          autoCycle: autoCycleTransitions,
+          watermark: showWatermark,
+          camMotion: cameraMotion,
+          fx: fxOverlay,
+          txtMotion: textMotion,
+          txtEffect: textEffect,
+          isBeatSync: beatSync,
+          hookBadge: showHookBadge
         });
         try {
           const dataUrl = offCanvas.toDataURL('image/png');
@@ -1104,10 +1249,19 @@ export const CreativeMarketingStudio: React.FC<{ ta: (bn: string, en: string) =>
                 fitMode: photoFit,
                 sparkles: showSparkles,
                 progressBar: showProgressBar,
-                hotlineFooter: showHotlineFooter
+                hotlineFooter: showHotlineFooter,
+                grade: colorGrade,
+                autoCycle: autoCycleTransitions,
+                watermark: showWatermark,
+                camMotion: cameraMotion,
+                fx: fxOverlay,
+                txtMotion: textMotion,
+                txtEffect: textEffect,
+                isBeatSync: beatSync,
+                hookBadge: showHookBadge
               });
             },
-            Math.max(15000, Math.min(30000, videoDurationSec * 1000))
+            Math.max(5000, Math.min(60000, videoDurationSec * 1000))
           );
           generatedList.push({
             id: `vid-${item.id}-${Date.now()}`,
@@ -1138,12 +1292,17 @@ export const CreativeMarketingStudio: React.FC<{ ta: (bn: string, en: string) =>
         <div>
           <h3 className="text-base sm:text-lg font-bold text-white flex items-center gap-2">
             <Sparkles className="w-5 h-5 text-amber-400" />
-            <span>{ta('মার্কেটিং ক্রিয়েটিভ স্টুডিও (১,১০০+ ট্রানজিশন · মাল্টি-ফটো · প্রো ভিডিও ও বাল্ক)', 'Pro Marketing Creative Studio (1,100+ Transitions · Multi-Photo · Pro Video & Bulk)')}</span>
+            <span>
+              {ta(
+                `মার্কেটিং ক্রিয়েটিভ স্টুডিও (${TOTAL_TRANSITION_COUNT.toLocaleString()}+ ট্রানজিশন · মোশন · FX · টেক্সট অ্যানিমেশন)`,
+                `Pro Marketing Creative Studio (${TOTAL_TRANSITION_COUNT.toLocaleString()}+ Transitions · Motion · FX · Viral Reels)`
+              )}
+            </span>
           </h3>
           <p className="text-xs text-slate-400 mt-0.5">
             {ta(
-              '১০০টি প্রো ভিডিও ট্রানজিশন (১৫–৩০ সেকেন্ড), ১২+ প্রো কালার থিম, কাস্টম ব্র্যান্ড কালার ও ১-ক্লিক সোশ্যাল শিডিউল।',
-              '100 pro video transitions (15s–30s duration), 12 color themes, custom brand colors, stickers & 1-click bulk export.'
+              `${TOTAL_TRANSITION_COUNT.toLocaleString()}টি প্রো ট্রানজিশন (৩০ ক্যাটাগরি), ১২টি ক্যামেরা মোশন, ১৬টি FX ওভারলে, ১৪টি টেক্সট মোশন, ১২টি টেক্সট স্টাইল ও ১-ক্লিক ভাইরাল ব্লুপ্রিন্ট।`,
+              `${TOTAL_TRANSITION_COUNT.toLocaleString()} pro transitions (30 categories), 12 camera motions, 16 FX overlays, 14 text motions, 12 text styles, 10 color grades & 1-click viral blueprints.`
             )}
           </p>
         </div>
@@ -1294,7 +1453,37 @@ export const CreativeMarketingStudio: React.FC<{ ta: (bn: string, en: string) =>
             )}
           </div>
 
-          {/* 1,100 Pro Video Transitions (20 Categories + Search + Prev/Next + Auto-Cycle) */}
+          {/* 1-Click Viral Hook Blueprints (2026-2036 Trends) */}
+          <div className="p-3 rounded-2xl bg-slate-950 border border-rose-500/35 space-y-2">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="text-[11px] font-bold text-rose-300 flex items-center gap-1.5">
+                <Wand2 className="w-3.5 h-3.5" />
+                <span>{ta('১-ক্লিক ভাইরাল ব্লুপ্রিন্ট (১০ বছরের ট্রেন্ড)', '1-Click Viral Blueprints (Next 10 Years)')}</span>
+              </span>
+              <button
+                type="button"
+                onClick={applyRandomViralMix}
+                className="px-2.5 py-0.5 rounded-md bg-gradient-to-r from-rose-600 to-amber-500 hover:opacity-95 text-white font-black text-[10px] cursor-pointer"
+              >
+                {ta('র‍্যান্ডম ভাইরাল মিক্স', 'Random Viral Mix')}
+              </button>
+            </div>
+            <div className="flex flex-wrap gap-1.5">
+              {VIRAL_HOOK_PRESETS.map((bp) => (
+                <button
+                  key={bp.id}
+                  type="button"
+                  onClick={() => applyViralBlueprint(bp)}
+                  className="px-2 py-1 rounded-lg bg-slate-900 hover:bg-rose-950/60 border border-slate-700 hover:border-rose-400/60 text-slate-200 text-[10px] font-bold flex items-center gap-1 cursor-pointer"
+                >
+                  <span className="px-1 py-0.2 rounded bg-rose-500/20 text-rose-300 font-mono text-[9px]">{bp.badge}</span>
+                  <span>{bp.label}</span>
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {/* Pro Video Transitions (30 Categories + Search + Prev/Next + Auto-Cycle) */}
           <div className="p-3 rounded-2xl bg-slate-950 border border-amber-500/30 space-y-2">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <label className="text-[11px] font-bold text-amber-300 flex items-center gap-1.5">
@@ -1352,7 +1541,7 @@ export const CreativeMarketingStudio: React.FC<{ ta: (bn: string, en: string) =>
                 type="text"
                 value={transitionSearch}
                 onChange={(e) => setTransitionSearch(e.target.value)}
-                placeholder={ta('১,১০০টি ট্রানজিশন খুঁজুন...', `Search ${TOTAL_TRANSITION_COUNT.toLocaleString()} transitions...`)}
+                placeholder={ta(`${TOTAL_TRANSITION_COUNT.toLocaleString()}টি ট্রানজিশন খুঁজুন...`, `Search ${TOTAL_TRANSITION_COUNT.toLocaleString()} transitions...`)}
                 className="w-full px-2.5 py-1.5 bg-slate-900 border border-slate-700 rounded-lg text-white placeholder-slate-500 text-[11px]"
               />
             </div>
@@ -1369,15 +1558,15 @@ export const CreativeMarketingStudio: React.FC<{ ta: (bn: string, en: string) =>
                   onChange={(e) => setTransitionStyle(e.target.value as TransitionStyle)}
                   className="w-full px-3 py-2 bg-slate-900 border border-slate-700 rounded-xl text-amber-300 font-bold"
                 >
-                  {(filteredTransitions.length > 0 ? filteredTransitions : VIDEO_TRANSITIONS_PRO).slice(0, 250).map((tr) => (
+                  {(filteredTransitions.length > 0 ? filteredTransitions : VIDEO_TRANSITIONS_PRO).slice(0, 400).map((tr) => (
                     <option key={tr.id} value={tr.id}>
                       {tr.label}
                     </option>
                   ))}
                 </select>
-                {filteredTransitions.length > 250 && (
+                {filteredTransitions.length > 400 && (
                   <p className="text-[10px] text-slate-500 mt-0.5">
-                    Showing top 250 of {filteredTransitions.length}. Pick a category or search to view any of {TOTAL_TRANSITION_COUNT.toLocaleString()}.
+                    Showing top 400 of {filteredTransitions.length}. Pick a category or search to view any of {TOTAL_TRANSITION_COUNT.toLocaleString()}.
                   </p>
                 )}
               </div>
@@ -1535,6 +1724,7 @@ export const CreativeMarketingStudio: React.FC<{ ta: (bn: string, en: string) =>
               >
                 <option value={5}>5s Hook Clip</option>
                 <option value={10}>10s Story</option>
+                <option value={12}>12s Viral Cut</option>
                 <option value={15}>15s Pro Reel</option>
                 <option value={18}>18s Dynamic Ad</option>
                 <option value={20}>20s Showcase</option>
@@ -1564,6 +1754,7 @@ export const CreativeMarketingStudio: React.FC<{ ta: (bn: string, en: string) =>
                 className="w-full px-2 py-1.5 bg-slate-950 border border-slate-700 rounded-lg text-sky-300 font-bold text-[11px]"
               >
                 <option value={0.6}>0.6x Calm</option>
+                <option value={0.8}>0.8x Smooth</option>
                 <option value={1}>1.0x Normal</option>
                 <option value={1.5}>1.5x Fast</option>
                 <option value={2}>2.0x Viral</option>
@@ -1571,20 +1762,89 @@ export const CreativeMarketingStudio: React.FC<{ ta: (bn: string, en: string) =>
             </div>
           </div>
 
+          {/* Camera Motion, Visual FX Overlay, Text Motion & Text FX */}
+          <div className="p-2.5 rounded-xl bg-slate-950 border border-sky-500/30 grid grid-cols-2 gap-2">
+            <div>
+              <label className="block text-[10px] font-bold text-sky-300 mb-1">
+                {ta('ক্যামেরা মোশন (১২)', 'Camera Motion (12)')}
+              </label>
+              <select
+                value={cameraMotion}
+                onChange={(e) => setCameraMotion(e.target.value as CameraMotionId)}
+                className="w-full px-2 py-1.5 bg-slate-900 border border-slate-700 rounded-lg text-white font-semibold text-[11px]"
+              >
+                {CAMERA_MOTIONS.map((m) => (
+                  <option key={m.id} value={m.id}>
+                    {ta(m.labelBn, m.label)}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label className="block text-[10px] font-bold text-fuchsia-300 mb-1">
+                {ta('ভিজ্যুয়াল FX ওভারলে (১৬)', 'FX Overlay (16)')}
+              </label>
+              <select
+                value={fxOverlay}
+                onChange={(e) => setFxOverlay(e.target.value as VisualFxOverlayId)}
+                className="w-full px-2 py-1.5 bg-slate-900 border border-slate-700 rounded-lg text-white font-semibold text-[11px]"
+              >
+                {VISUAL_FX_OVERLAYS.map((f) => (
+                  <option key={f.id} value={f.id}>
+                    {ta(f.labelBn, f.label)}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label className="block text-[10px] font-bold text-emerald-300 mb-1">
+                {ta('টেক্সট মোশন (১৪)', 'Text Motion (14)')}
+              </label>
+              <select
+                value={textMotion}
+                onChange={(e) => setTextMotion(e.target.value as TextMotionId)}
+                className="w-full px-2 py-1.5 bg-slate-900 border border-slate-700 rounded-lg text-white font-semibold text-[11px]"
+              >
+                {TEXT_MOTIONS.map((tm) => (
+                  <option key={tm.id} value={tm.id}>
+                    {ta(tm.labelBn, tm.label)}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label className="block text-[10px] font-bold text-amber-300 mb-1">
+                {ta('টেক্সট স্টাইল / FX (১২)', 'Text Style / FX (12)')}
+              </label>
+              <select
+                value={textEffect}
+                onChange={(e) => setTextEffect(e.target.value as TextEffectId)}
+                className="w-full px-2 py-1.5 bg-slate-900 border border-slate-700 rounded-lg text-white font-semibold text-[11px]"
+              >
+                {TEXT_EFFECTS.map((te) => (
+                  <option key={te.id} value={te.id}>
+                    {ta(te.labelBn, te.label)}
+                  </option>
+                ))}
+              </select>
+            </div>
+          </div>
+
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
             <div>
-              <label className="block text-[10px] font-bold text-slate-400 mb-1">{ta('কালার গ্রেড ফিল্টার', 'Color Grade Filter')}</label>
+              <label className="block text-[10px] font-bold text-slate-400 mb-1">
+                {ta('কালার গ্রেড ফিল্টার (১০)', 'Color Grade Filter (10)')}
+              </label>
               <select
                 value={colorGrade}
-                onChange={(e) => setColorGrade(e.target.value as 'none' | 'warm' | 'cinema' | 'vivid' | 'luxury' | 'bw')}
+                onChange={(e) => setColorGrade(e.target.value as ColorGradeId)}
                 className="w-full px-2.5 py-1.5 bg-slate-950 border border-slate-700 rounded-lg text-amber-200 font-semibold text-[11px]"
               >
-                <option value="none">Natural (Original)</option>
-                <option value="warm">Warm Golden Glow</option>
-                <option value="cinema">Cinema Teal & Orange</option>
-                <option value="vivid">Vivid E-Com Pop</option>
-                <option value="luxury">Moody Luxury Contrast</option>
-                <option value="bw">Editorial Noir B&W</option>
+                {COLOR_GRADE_PRESETS.map((cg) => (
+                  <option key={cg.id} value={cg.id}>
+                    {cg.label}
+                  </option>
+                ))}
               </select>
             </div>
             <label className="flex items-center gap-2 px-3 py-1.5 mt-auto rounded-lg bg-slate-950 border border-amber-500/30 text-[11px] font-bold text-amber-200 cursor-pointer">
@@ -1601,7 +1861,15 @@ export const CreativeMarketingStudio: React.FC<{ ta: (bn: string, en: string) =>
           <div className="flex flex-wrap items-center gap-3 px-2.5 py-2 rounded-xl bg-slate-950 border border-slate-800 text-[11px]">
             <label className="inline-flex items-center gap-1.5 text-slate-200 cursor-pointer">
               <input type="checkbox" checked={showSparkles} onChange={(e) => setShowSparkles(e.target.checked)} className="accent-emerald-500 rounded" />
-              <span>{ta('স্পার্কল এফেক্ট', 'Sparkle FX')}</span>
+              <span>{ta('FX ওভারলে', 'FX Layer')}</span>
+            </label>
+            <label className="inline-flex items-center gap-1.5 text-rose-300 font-bold cursor-pointer">
+              <input type="checkbox" checked={beatSync} onChange={(e) => setBeatSync(e.target.checked)} className="accent-rose-500 rounded" />
+              <span>{ta('বিট-সিঙ্ক পালস', 'Beat-Sync Pulse')}</span>
+            </label>
+            <label className="inline-flex items-center gap-1.5 text-amber-300 font-bold cursor-pointer">
+              <input type="checkbox" checked={showHookBadge} onChange={(e) => setShowHookBadge(e.target.checked)} className="accent-amber-500 rounded" />
+              <span>{ta('৩সে হুক ব্যাজ', '3s Hook Badge')}</span>
             </label>
             <label className="inline-flex items-center gap-1.5 text-slate-200 cursor-pointer">
               <input type="checkbox" checked={showProgressBar} onChange={(e) => setShowProgressBar(e.target.checked)} className="accent-emerald-500 rounded" />
@@ -1740,9 +2008,14 @@ export const CreativeMarketingStudio: React.FC<{ ta: (bn: string, en: string) =>
                   : captionPlatform === 'youtube'
                   ? `${pTitle} | ${headline} (${pDisc > 0 ? `${pDisc}% OFF` : 'Best Deal in BD'})`
                   : `${headline} — ${pTitle}${pDisc > 0 ? ` (${pDisc}% OFF!)` : ''}`;
+              const videoHookScript = `0-3s Hook: "${hookLine}" → 3-${Math.max(6, videoDurationSec - 4)}s Reveal: Show ${selectedPhotos.length || 1} shot(s) with ${cameraMotion.replace(/_/g, ' ')} + ${fxOverlay.replace(/_/g, ' ')} FX → Final 4s CTA: "${ctaText} at ৳${pPrice.toLocaleString()} (64-District COD)"`;
               const generated = `${hookLine}\n${subtext}\n\nPrice: ৳${pPrice.toLocaleString()}${pOrig > pPrice ? ` (Regular ৳${pOrig.toLocaleString()})` : ''}\n${couponText ? `Promo Code: ${couponText}\n` : ''}Cash on Delivery across all 64 districts in Bangladesh.\nOrder now: ${pUrl}\n\n#BuyOneBD #OnlineShoppingBD #CashOnDelivery #${captionPlatform === 'youtube' ? 'Shorts' : captionPlatform === 'tiktok' ? 'TikTokBD' : captionPlatform === 'instagram' ? 'ReelsBD' : 'BangladeshDeals'}`;
               return (
                 <>
+                  <div className="px-2.5 py-1.5 rounded-lg bg-amber-950/35 border border-amber-500/30 text-[10px] text-amber-200 leading-relaxed">
+                    <span className="font-black uppercase tracking-wide text-amber-300 mr-1">3s Video Hook Script:</span>
+                    {videoHookScript}
+                  </div>
                   <textarea
                     readOnly
                     value={generated}
@@ -1809,7 +2082,10 @@ export const CreativeMarketingStudio: React.FC<{ ta: (bn: string, en: string) =>
               <Wand2 className="w-3 h-3 text-amber-400" />
               <span>{ta('টিপস: ২+ ছবি যোগ করলে সব ভিডিও ট্রানজিশন অটো চলবে', 'Tip: Add 2+ photos to preview all animated transitions & timeline bar')}</span>
             </span>
-            <span className="font-mono text-sky-300">Theme: {theme.label}</span>
+            <span className="font-mono text-sky-300">
+              {theme.label} · {cameraMotion.replace(/_/g, ' ')} · {fxOverlay.replace(/_/g, ' ')} · {textMotion.replace(/_/g, ' ')}/{textEffect.replace(/_/g, ' ')}
+              {beatSync ? ' · Beat' : ''}
+            </span>
           </div>
         </div>
       </div>

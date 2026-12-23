@@ -1056,7 +1056,7 @@ function mergeSettings(raw: any): StoreSettings {
   return {
     ...INITIAL_SETTINGS,
     ...raw,
-    onlyShowMyProducts: raw.onlyShowMyProducts !== false,
+    onlyShowMyProducts: raw.onlyShowMyProducts === true,
     hotline: migrateLegacyPhoneStr(raw.hotline ?? INITIAL_SETTINGS.hotline),
     whatsappNumber: migrateLegacyPhoneStr(raw.whatsappNumber ?? INITIAL_SETTINGS.whatsappNumber, true),
     deliveryFees: { ...INITIAL_SETTINGS.deliveryFees, ...(raw.deliveryFees || {}) },
@@ -1920,7 +1920,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
   const visibleStoreProducts = React.useMemo(() => {
     const hasOwnerAddedProducts = products.some((p) => !STARTER_DEMO_PRODUCT_IDS.includes(p.id));
-    const hideStarterDemos = settings.onlyShowMyProducts !== false && hasOwnerAddedProducts;
+    const hideStarterDemos = settings.onlyShowMyProducts === true && hasOwnerAddedProducts;
     return products.filter((p) => {
       if (p.isHiddenOnStorefront) return false;
       if (hideStarterDemos && STARTER_DEMO_PRODUCT_IDS.includes(p.id) && !p.forceShowOnStorefront) return false;
