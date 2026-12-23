@@ -7239,12 +7239,13 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
     // 3. Also pull from Firestore directly using stateless getDoc/getDocs (avoids persistent Watch/onSnapshot internal assertion crashes)
     const isNavigatorOnline = typeof navigator === 'undefined' || navigator.onLine !== false;
+    const minFirestoreCooldownMs = isFirebaseAdminConnectedRef.current ? 120_000 : 600_000;
     const shouldPullFirestore =
       isNavigatorOnline &&
       !isFirestorePullInFlightRef.current &&
-      (forceFirestore ||
-        lastFirestorePullAtRef.current === 0 ||
-        Date.now() - lastFirestorePullAtRef.current >= 25000);
+      (lastFirestorePullAtRef.current === 0 ||
+        (forceFirestore && Date.now() - lastFirestorePullAtRef.current >= 60_000) ||
+        Date.now() - lastFirestorePullAtRef.current >= minFirestoreCooldownMs);
 
     if (shouldPullFirestore) {
       isFirestorePullInFlightRef.current = true;
@@ -7253,7 +7254,9 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         const [cfgRes, prodRes, mediaRes, blogRes, pubRevRes] = await Promise.allSettled([
           fetchStorefrontSettingsFromFirestore(),
           fetchProductsFromFirestore(),
-          fetchMediaLibraryFromFirestore(),
+          isFirebaseAdminConnectedRef.current
+            ? fetchMediaLibraryFromFirestore()
+            : Promise.resolve<MediaItem[]>([]),
           fetchBlogPostsFromFirestore(true),
           isFirebaseAdminConnectedRef.current
             ? Promise.resolve<ProductReview[] | null>(null)
@@ -7610,7 +7613,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
     const handleVisibilityOrFocus = () => {
       if (document.visibilityState === 'visible') {
-        fetchStoreSnapshotFromServer(true, true);
+        fetchStoreSnapshotFromServer(true, false);
       }
     };
     window.addEventListener('focus', handleVisibilityOrFocus);
@@ -7618,7 +7621,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
     const pollInterval = setInterval(
       () => fetchStoreSnapshotFromServer(true, false),
-      activeView === 'admin' ? 8000 : 15000
+      activeView === 'admin' ? 15000 : 45000
     );
 
     return () => {
