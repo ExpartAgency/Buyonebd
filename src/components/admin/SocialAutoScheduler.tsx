@@ -503,7 +503,7 @@ export const SocialAutoScheduler: React.FC = () => {
   };
 
   const n8nCallbackUrl =
-    typeof window !== 'undefined' ? `${window.location.origin}/api/n8n/callback` : 'https://buyonebd.vercel.app/api/n8n/callback';
+    typeof window !== 'undefined' ? `${window.location.origin}/api/n8n/callback` : 'https://m.buyonebd.com/api/n8n/callback';
 
   const filteredPosts = useMemo(() => {
     return socialPosts.filter((p) => (platformFilter === 'all' ? true : p.platform === platformFilter));
@@ -512,7 +512,7 @@ export const SocialAutoScheduler: React.FC = () => {
   const socialQueueFeedUrl =
     typeof window !== 'undefined'
       ? `${window.location.origin}/api/feeds/social-queue.json`
-      : 'https://buyonebd.vercel.app/api/feeds/social-queue.json';
+      : 'https://m.buyonebd.com/api/feeds/social-queue.json';
 
   const handleCopyHelper = (key: string, value: string, label: string) => {
     navigator.clipboard?.writeText(value).catch(() => {});
@@ -1246,7 +1246,7 @@ export const SocialAutoScheduler: React.FC = () => {
                           caption: 'Caption + Offer Price',
                           hashtags: ['#BuyOneBD', '#CashOnDelivery'],
                           imageUrl: 'https://...',
-                          productUrl: 'https://buyonebd.vercel.app/product/...',
+                          productUrl: 'https://m.buyonebd.com/product/...',
                           scheduledAt: new Date().toISOString()
                         },
                         null,
@@ -2601,7 +2601,7 @@ export const SocialAutoScheduler: React.FC = () => {
               <p className="text-[10px] font-bold text-slate-300">{at('সব সোশ্যাল ও মেসেঞ্জারে ১-ক্লিক ভাইরাল শেয়ার:', '1-Click All Social & Messenger Viral Share:')}</p>
               <div className="flex flex-wrap gap-1.5 text-[10px] font-bold">
                 <a
-                  href={`https://www.facebook.com/sharer/sharer.php?u=${encodeURIComponent(typeof window !== 'undefined' ? window.location.origin : 'https://buyonebd.vercel.app')}&quote=${encodeURIComponent(viralCustomMsg || `🔥 BuyOne BD সেরা অফার! ৬৪ জেলায় ক্যাশ অন ডেলিভারি। Page: ${facebookPageUrl}`)}`}
+                  href={`https://www.facebook.com/sharer/sharer.php?u=${encodeURIComponent(typeof window !== 'undefined' ? window.location.origin : 'https://m.buyonebd.com')}&quote=${encodeURIComponent(viralCustomMsg || `🔥 BuyOne BD সেরা অফার! ৬৪ জেলায় ক্যাশ অন ডেলিভারি। Page: ${facebookPageUrl}`)}`}
                   target="_blank"
                   rel="noopener noreferrer"
                   className="px-2.5 py-1.5 rounded-lg bg-sky-600/20 border border-sky-500/40 text-sky-300 hover:bg-sky-600/30 inline-flex items-center gap-1"
@@ -2628,7 +2628,7 @@ export const SocialAutoScheduler: React.FC = () => {
                   <span>Messenger Blast</span>
                 </a>
                 <a
-                  href={`https://t.me/share/url?url=${encodeURIComponent(typeof window !== 'undefined' ? window.location.origin : 'https://buyonebd.vercel.app')}&text=${encodeURIComponent(viralCustomMsg || `🔥 BuyOne BD Viral Catalog Deals! ${facebookPageUrl}`)}`}
+                  href={`https://t.me/share/url?url=${encodeURIComponent(typeof window !== 'undefined' ? window.location.origin : 'https://m.buyonebd.com')}&text=${encodeURIComponent(viralCustomMsg || `🔥 BuyOne BD Viral Catalog Deals! ${facebookPageUrl}`)}`}
                   target="_blank"
                   rel="noopener noreferrer"
                   className="px-2.5 py-1.5 rounded-lg bg-cyan-600/20 border border-cyan-500/40 text-cyan-300 hover:bg-cyan-600/30 inline-flex items-center gap-1"
@@ -2643,7 +2643,7 @@ export const SocialAutoScheduler: React.FC = () => {
                       'viral-share-copy',
                       waDispatchQueue?.messageText ||
                         viralCustomMsg ||
-                        `🔥 BuyOne BD সেরা অফার! ৬৪ জেলায় ক্যাশ অন ডেলিভারি: ${typeof window !== 'undefined' ? window.location.origin : 'https://buyonebd.vercel.app'}\n📘 Facebook Page & Reels: ${facebookPageUrl}`,
+                        `🔥 BuyOne BD সেরা অফার! ৬৪ জেলায় ক্যাশ অন ডেলিভারি: ${typeof window !== 'undefined' ? window.location.origin : 'https://m.buyonebd.com'}\n📘 Facebook Page & Reels: ${facebookPageUrl}`,
                       'Viral Copy + Links'
                     )
                   }
@@ -3415,7 +3415,7 @@ export const SocialAutoScheduler: React.FC = () => {
                       <AtSign className="w-3.5 h-3.5" />
                     </a>
                     <a
-                      href={`https://twitter.com/intent/tweet?text=${encodeURIComponent(`${post.title}\n${post.caption.slice(0, 180)}`)}&url=${encodeURIComponent(post.productUrl || 'https://buyonebd.vercel.app')}`}
+                      href={`https://twitter.com/intent/tweet?text=${encodeURIComponent(`${post.title}\n${post.caption.slice(0, 180)}`)}&url=${encodeURIComponent(post.productUrl || 'https://m.buyonebd.com')}`}
                       target="_blank"
                       rel="noopener noreferrer"
                       className="p-1.5 rounded-lg bg-indigo-950/70 hover:bg-indigo-800 border border-indigo-700 text-indigo-300"

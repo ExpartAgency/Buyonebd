@@ -897,7 +897,7 @@ export const CreativeMarketingStudio: React.FC<{ ta: (bn: string, en: string) =>
       ctx.fillStyle = '#ffffff';
       ctx.font = `bold 20px ${fontStack}`;
       ctx.textAlign = 'right';
-      ctx.fillText(settings.seoSettings?.canonicalUrl?.replace(/^https?:\/\//, '') || 'buyonebd.vercel.app', w - 28, h - 22);
+      ctx.fillText(settings.seoSettings?.canonicalUrl?.replace(/^https?:\/\//, '') || 'm.buyonebd.com', w - 28, h - 22);
       ctx.textAlign = 'left';
       ctx.restore();
     }
@@ -2168,7 +2168,7 @@ export const CreativeMarketingStudio: React.FC<{ ta: (bn: string, en: string) =>
               const pPrice = Number(product?.price || 0);
               const pOrig = Number(product?.originalPrice || 0);
               const pDisc = pOrig > pPrice ? Math.round(((pOrig - pPrice) / pOrig) * 100) : 0;
-              const pUrl = product ? getProductCanonicalUrl(product) : 'https://buyonebd.vercel.app';
+              const pUrl = product ? getProductCanonicalUrl(product) : 'https://m.buyonebd.com';
               const hookLine =
                 captionPlatform === 'tiktok'
                   ? `STOP SCROLLING! ${headline} — only ৳${pPrice.toLocaleString()}!`

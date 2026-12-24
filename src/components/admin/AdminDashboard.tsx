@@ -9089,7 +9089,7 @@ export const AdminDashboard: React.FC = () => {
                               eventId: `test_${Date.now()}`,
                               pixelId: settings.marketingSettings?.facebookPixel?.pixelId,
                               accessToken: settings.marketingSettings?.facebookPixel?.accessToken,
-                              sourceUrl: typeof window !== 'undefined' ? window.location.href : 'https://buyonebd.vercel.app',
+                              sourceUrl: typeof window !== 'undefined' ? window.location.href : 'https://m.buyonebd.com',
                               userAgent: typeof navigator !== 'undefined' ? navigator.userAgent : 'BuyOneBD',
                               testMode: true
                             })
@@ -11034,7 +11034,7 @@ export const AdminDashboard: React.FC = () => {
 
               {/* UTM Campaign Link Builder & 1-Click Catalog CSV Feed */}
               {(() => {
-                const baseOrigin = typeof window !== 'undefined' ? window.location.origin : 'https://buyonebd.vercel.app';
+                const baseOrigin = typeof window !== 'undefined' ? window.location.origin : 'https://m.buyonebd.com';
                 const targetPath = utmProductSlug ? `/product/${utmProductSlug}` : '/';
                 const utmParams = new URLSearchParams();
                 if (utmSource.trim()) utmParams.set('utm_source', utmSource.trim());
@@ -13836,7 +13836,7 @@ export const AdminDashboard: React.FC = () => {
                 {/* Live Google Search Snippet Preview */}
                 <div className="p-4 rounded-xl bg-white text-slate-900 space-y-1 border border-slate-300">
                   <div className="text-[11px] text-emerald-700 font-mono truncate">
-                    {settings.seoSettings?.canonicalUrl || 'https://buyonebd.vercel.app'}
+                    {settings.seoSettings?.canonicalUrl || 'https://m.buyonebd.com'}
                   </div>
                   <div className="text-base font-bold text-blue-700 line-clamp-1">
                     {settings.seoSettings?.metaTitle || settings.storeName}
@@ -13866,7 +13866,7 @@ export const AdminDashboard: React.FC = () => {
                       onChange={(e) =>
                         updateSettings({ seoSettings: { ...settings.seoSettings!, canonicalUrl: e.target.value } })
                       }
-                      placeholder="https://buyonebd.vercel.app"
+                      placeholder="https://m.buyonebd.com"
                       className="w-full px-3 py-2 bg-slate-950 border border-slate-800 rounded-xl text-white font-mono"
                     />
                   </div>
@@ -14028,7 +14028,7 @@ export const AdminDashboard: React.FC = () => {
                             seoSettings: {
                               ...settings.seoSettings!,
                               robotsTxt:
-                                'User-agent: *\nAllow: /\nDisallow: /hossain\nSitemap: https://buyonebd.vercel.app/sitemap.xml'
+                                'User-agent: *\nAllow: /\nDisallow: /hossain\nSitemap: https://m.buyonebd.com/sitemap.xml'
                             }
                           })
                         }
@@ -14041,7 +14041,7 @@ export const AdminDashboard: React.FC = () => {
                       rows={4}
                       value={
                         settings.seoSettings?.robotsTxt ||
-                        'User-agent: *\nAllow: /\nDisallow: /hossain\nSitemap: https://buyonebd.vercel.app/sitemap.xml'
+                        'User-agent: *\nAllow: /\nDisallow: /hossain\nSitemap: https://m.buyonebd.com/sitemap.xml'
                       }
                       onChange={(e) =>
                         updateSettings({
@@ -15704,6 +15704,25 @@ export const AdminDashboard: React.FC = () => {
                         updateSettings({
                           smtpSettings: {
                             ...settings.smtpSettings!,
+                            host: 'smtp.titan.email',
+                            port: 465,
+                            secure: true,
+                            user: settings.smtpSettings?.user || 'agent@m.buyonebd.com',
+                            fromEmail: settings.smtpSettings?.fromEmail || 'agent@m.buyonebd.com',
+                            enabled: true
+                          }
+                        })
+                      }
+                      className="px-2.5 py-1.5 rounded-lg bg-emerald-900/50 hover:bg-emerald-800/70 border border-emerald-500/30 text-[11px] font-bold text-emerald-200 cursor-pointer"
+                    >
+                      Titan Email SSL (:465)
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        updateSettings({
+                          smtpSettings: {
+                            ...settings.smtpSettings!,
                             host: 'smtp.gmail.com',
                             port: 465,
                             secure: true,
@@ -15759,7 +15778,7 @@ export const AdminDashboard: React.FC = () => {
                           smtpSettings: { ...settings.smtpSettings!, host: e.target.value }
                         })
                       }
-                      placeholder="smtp.gmail.com"
+                      placeholder="smtp.titan.email"
                       className="w-full px-3 py-2 bg-slate-950 border border-slate-800 rounded-xl text-white font-mono"
                     />
                   </div>
@@ -15786,7 +15805,7 @@ export const AdminDashboard: React.FC = () => {
                           smtpSettings: { ...settings.smtpSettings!, user: e.target.value }
                         })
                       }
-                      placeholder="support@buyonebd.com"
+                      placeholder="agent@m.buyonebd.com"
                       className="w-full px-3 py-2 bg-slate-950 border border-slate-800 rounded-xl text-white font-mono"
                     />
                   </div>
@@ -15800,7 +15819,7 @@ export const AdminDashboard: React.FC = () => {
                           smtpSettings: { ...settings.smtpSettings!, pass: e.target.value }
                         })
                       }
-                      placeholder="••••••••••••"
+                      placeholder="Saved securely on server (leave blank to keep)"
                       className="w-full px-3 py-2 bg-slate-950 border border-slate-800 rounded-xl text-white font-mono"
                     />
                   </div>
@@ -16575,9 +16594,9 @@ export const AdminDashboard: React.FC = () => {
                       `PORT=3000`,
                       `NODE_ENV=production`,
                       `GEMINI_API_KEY=your_gemini_api_key_here`,
-                      `SMTP_HOST=${settings.smtpSettings?.host || 'smtp.gmail.com'}`,
+                      `SMTP_HOST=${settings.smtpSettings?.host || 'smtp.titan.email'}`,
                       `SMTP_PORT=${settings.smtpSettings?.port || 465}`,
-                      `SMTP_USER=${settings.smtpSettings?.user || 'your_email@gmail.com'}`,
+                      `SMTP_USER=${settings.smtpSettings?.user || 'agent@m.buyonebd.com'}`,
                       `SMTP_PASS=your_app_password`,
                       `STEADFAST_API_KEY=${settings.courierSettings?.steadfast?.apiKey || 'your_steadfast_api_key'}`,
                       `STEADFAST_SECRET_KEY=${settings.courierSettings?.steadfast?.secretKey || 'your_steadfast_secret_key'}`

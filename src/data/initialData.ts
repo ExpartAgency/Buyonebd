@@ -935,13 +935,13 @@ export const INITIAL_SETTINGS: StoreSettings = {
     metaDescription: 'Shop smart gadgets, premium attar, organic food, and lifestyle essentials with nationwide Cash on Delivery at BuyOne BD. AI call confirmation and fast courier delivery.',
     keywords: 'BuyOne BD, online shopping bangladesh, smart gadgets dhaka, organic honey bangladesh, roll-on attar, cash on delivery bangladesh, steadfast courier tracking',
     ogImage: 'https://images.unsplash.com/photo-1523275335684-37898b6baf30?w=1200',
-    canonicalUrl: 'https://buyonebd.vercel.app',
+    canonicalUrl: 'https://m.buyonebd.com',
     robots: 'index, follow',
     twitterHandle: '@buyonebd',
     googleSiteVerification: '',
     schemaType: 'Store',
     sitemapEnabled: true,
-    robotsTxt: `User-agent: *\nAllow: /\nAllow: /products\nAllow: /product/\nAllow: /category/\nAllow: /tracking\nDisallow: /hossain\nDisallow: /api/\n\nSitemap: https://buyonebd.vercel.app/sitemap.xml`
+    robotsTxt: `User-agent: *\nAllow: /\nAllow: /products\nAllow: /product/\nAllow: /category/\nAllow: /tracking\nDisallow: /hossain\nDisallow: /api/\n\nSitemap: https://m.buyonebd.com/sitemap.xml`
   },
   footerSettings: {
     aboutTextBn: 'BuyOne BD হলো বাংলাদেশের বিশ্বস্ত অনলাইন শপিং প্ল্যাটফর্ম। সারাদেশে ক্যাশ অন ডেলিভারি, এআই অটোমেটেড ভয়েস কল কনফার্মেশন ও স্টিডফাস্ট কুরিয়ারের মাধ্যমে দ্রুততম সময়ে আসল পণ্য পৌঁছে দিতে আমরা প্রতিশ্রুতিবদ্ধ।',
@@ -999,16 +999,16 @@ export const INITIAL_SETTINGS: StoreSettings = {
     }
   },
   smtpSettings: {
-    enabled: false,
-    host: 'smtp.gmail.com',
+    enabled: true,
+    host: 'smtp.titan.email',
     port: 465,
     secure: true,
-    user: '',
+    user: 'agent@m.buyonebd.com',
     pass: '',
     fromName: 'BuyOne BD',
-    fromEmail: 'buyonebd@gmail.com',
+    fromEmail: 'agent@m.buyonebd.com',
     sendOnOrderConfirmation: true,
-    sendOnStatusUpdate: false
+    sendOnStatusUpdate: true
   },
   singleProductCms: {
     showDeliveryMatrix: true,
@@ -1249,7 +1249,7 @@ export const INITIAL_SETTINGS: StoreSettings = {
     tagline: 'Trusted Cash on Delivery E-Commerce Across All 64 Districts',
     phone: '+8801917942662',
     email: 'buyonebd@gmail.com',
-    websiteUrl: 'https://buyonebd.vercel.app',
+    websiteUrl: 'https://m.buyonebd.com',
     address: 'House 24, Road 11, Banani, Dhaka-1213, Bangladesh',
     binVatNumber: '',
     tradeLicense: '',

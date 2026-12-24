@@ -30,7 +30,17 @@ if (!fs.existsSync(GENERATED_MEDIA_DIR)) {
 
 const app = express();
 app.disable('x-powered-by');
-app.use('/generated-media', express.static(GENERATED_MEDIA_DIR, { maxAge: '30d', immutable: true }));
+app.use('/generated-media', express.static(GENERATED_MEDIA_DIR, {
+  maxAge: '30d',
+  immutable: true,
+  setHeaders: (res, filePath) => {
+    if (filePath.endsWith('.avif')) {
+      res.setHeader('Content-Type', 'image/avif');
+    } else if (filePath.endsWith('.webp')) {
+      res.setHeader('Content-Type', 'image/webp');
+    }
+  }
+}));
 const isProd = process.env.NODE_ENV === 'production';
 const nginxPort = process.env.NGINX_PORT ? parseInt(process.env.NGINX_PORT, 10) : NaN;
 const envPort = process.env.PORT ? parseInt(process.env.PORT, 10) : NaN;
@@ -2015,7 +2025,7 @@ Core Conversation & Action Abilities ("Listen to Everything, Answer Everything &
 - If a product isn't found by exact name, suggest the closest relevant products from the catalog AND still answer the user's underlying question helpfully.
 
 Complete Training Knowledge Base for buyonebd.com (${storeName}):
-- Website & Brand: https://buyonebd.vercel.app — Trusted Bangladesh online store for gadgets, electronics, kitchen & home solutions, lifestyle accessories, and everyday essentials.
+- Website & Brand: https://m.buyonebd.com — Trusted Bangladesh online store for gadgets, electronics, kitchen & home solutions, lifestyle accessories, and everyday essentials.
 - Hotline & WhatsApp: ${hotline}${liveSettings.whatsappNumber ? ` | WhatsApp: ${liveSettings.whatsappNumber}` : ''}.
 - Categories: ${categoryNames.length > 0 ? categoryNames.join(', ') : 'Gadgets, Electronics, Kitchen & Home, Lifestyle & Personal Care'}.
 - Delivery Fees & ETA: Inside Dhaka City ৳${dhakaInside} (24–48h), Sub-Dhaka (Savar, Gazipur, Narayanganj, Keraniganj) ৳${dhakaSub} (24–48h), Outside Dhaka all 64 districts ৳${dhakaOutside} (48–72h) via Steadfast & Pathao home delivery.
@@ -5847,13 +5857,13 @@ function createSmtpTransporter(smtpInput?: any) {
   const saved = loadStoreData();
   const cfg = { ...(saved?.settings?.smtpSettings || {}), ...(smtpInput || {}) };
 
-  const host = String(cfg.host || process.env.SMTP_HOST || '').trim();
+  const host = String(cfg.host || process.env.SMTP_HOST || 'smtp.titan.email').trim();
   const port = Number(cfg.port || process.env.SMTP_PORT || 465);
-  const secure = cfg.secure !== undefined ? Boolean(cfg.secure) : port === 465;
+  const secure = cfg.secure !== undefined ? Boolean(cfg.secure) : String(process.env.SMTP_SECURE || 'true') !== 'false' && port === 465;
   const user = String(cfg.user || process.env.SMTP_USER || '').trim();
   const pass = String(cfg.pass || process.env.SMTP_PASS || '').trim();
   const fromName = String(cfg.fromName || saved?.settings?.storeName || 'BuyOne BD').trim();
-  const fromEmail = String(cfg.fromEmail || user || 'noreply@buyonebd.com').trim();
+  const fromEmail = String(cfg.fromEmail || process.env.SMTP_FROM_EMAIL || user || 'agent@m.buyonebd.com').trim();
 
   if (!host || !user || !pass) {
     throw new Error('SMTP Host, Username, and Password are required to connect to your mail server.');
@@ -6274,7 +6284,7 @@ app.post('/api/seo/indexnow', requireAdminAuth, async (req, res) => {
       saved?.settings?.seoSettings?.canonicalUrl ||
       `${req.protocol}://${req.get('host')}`
     ).replace(/\/+$/, '');
-    let hostName = 'buyonebd.vercel.app';
+    let hostName = 'm.buyonebd.com';
     try {
       hostName = new URL(canonicalBase).hostname;
     } catch {}
@@ -6775,7 +6785,7 @@ async function generateWebsiteCatalogAutoReply(
   incomingText: string,
   opts: { customerName?: string; productId?: string; originUrl?: string; channel?: SocialInboxChannel; lang?: 'bn' | 'en' } = {}
 ): Promise<string> {
-  const originUrl = (opts.originUrl || saved?.settings?.seoSettings?.canonicalUrl || 'https://buyonebd.vercel.app').replace(/\/+$/, '');
+  const originUrl = (opts.originUrl || saved?.settings?.seoSettings?.canonicalUrl || 'https://m.buyonebd.com').replace(/\/+$/, '');
   const storeName = saved?.settings?.storeName || 'BuyOne BD';
   const fbPageUrl = saved?.settings?.socialAutoConfig?.facebook?.pageUrl || 'https://www.facebook.com/buyonebdscom';
   const customGreeting = String(saved?.settings?.autoMarketingSuite?.autoReplyGreeting || '').trim();
@@ -7901,7 +7911,7 @@ function findProductForSeoRequest(saved: any, reqUrl?: string): any | null {
   if (!rawUrl || !saved || !Array.isArray(saved.products)) return null;
   let candidate = '';
   try {
-    const parsed = new URL(rawUrl, 'https://buyonebd.vercel.app');
+    const parsed = new URL(rawUrl, 'https://m.buyonebd.com');
     const qSlug = parsed.searchParams.get('product') || parsed.searchParams.get('p') || '';
     if (qSlug) {
       candidate = decodeURIComponent(qSlug).trim();
@@ -7979,7 +7989,7 @@ function injectDynamicSeoIntoHtml(html: string, reqUrl?: string, req?: express.R
   if (!seo && !saved?.settings?.storeName && !matchedProduct) return html;
   let out = html;
   const storeName = String(saved?.settings?.storeName || 'BuyOne BD').trim();
-  const storeBaseUrl = String(seo?.canonicalUrl || originUrl || 'https://buyonebd.vercel.app').replace(/\/+$/, '');
+  const storeBaseUrl = String(seo?.canonicalUrl || originUrl || 'https://m.buyonebd.com').replace(/\/+$/, '');
 
   let title = String(seo?.metaTitle || storeName || '').trim();
   let desc = String(seo?.metaDescription || '').trim();
@@ -10183,7 +10193,7 @@ async function dispatchSocialPostItem(
   post: any,
   channelCfg: any,
   n8nCfg?: any,
-  originUrl = 'https://buyonebd.vercel.app',
+  originUrl = 'https://m.buyonebd.com',
   storeName = 'BuyOne BD'
 ): Promise<{ ok: boolean; error?: string; externalPostId?: string; dispatchLog?: string }> {
   const preferredImage = post.bannerUrl || post.imageUrl || '';
@@ -11423,7 +11433,7 @@ app.post('/api/ai/free-channel-pack', requireAdminAuth, async (req, res) => {
     }
     const baseName = product.titleBn || product.title;
     const priceStr = `৳${Number(product.price || 0).toLocaleString()}`;
-    const cleanUrl = productUrl || 'https://buyonebd.vercel.app';
+    const cleanUrl = productUrl || 'https://m.buyonebd.com';
     const fallbackPack = {
       bikroyAdTitle: `${baseName} - Brand New Original | ${priceStr} (COD All BD)`,
       bikroyAdBody: `${baseName}\nPrice: ${priceStr}\nCondition: 100% Brand New & Authentic\nDelivery: 64 Districts Cash on Delivery (0 Advance).\nOrder Directly: ${cleanUrl}${cleanUrl.includes('?') ? '&' : '?'}utm_source=bikroy&utm_medium=free_listing\nWhatsApp: ${whatsapp}`,

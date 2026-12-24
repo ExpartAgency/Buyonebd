@@ -173,7 +173,7 @@ export const GlobalMarketingHub: React.FC = () => {
   };
 
   const at = (bn: string, en: string) => (adminLang === 'en' ? en : bn);
-  const origin = typeof window !== 'undefined' ? window.location.origin : 'https://buyonebd.vercel.app';
+  const origin = typeof window !== 'undefined' ? window.location.origin : 'https://m.buyonebd.com';
 
   const freeProduct = useMemo(
     () => activeOwnProducts.find((p) => p.id === freeProdId) || activeOwnProducts[0] || null,

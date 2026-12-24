@@ -251,7 +251,7 @@ export const SocialSetupVideoPlayer: React.FC<SocialSetupVideoPlayerProps> = ({
         ? 'https://developers.facebook.com/tools/explorer/  ->  BuyOne BD Admin'
         : chapter.id === 'tiktok-yt'
         ? 'https://make.com/webhook  ->  BuyOne BD /api/feeds/social-queue.json'
-        : 'https://buyonebd.vercel.app/hossain  ->  Social Auto-Scheduler';
+        : 'https://m.buyonebd.com/hossain  ->  Social Auto-Scheduler';
     ctx.fillText(urlText, 224, 68);
 
     // Window dots

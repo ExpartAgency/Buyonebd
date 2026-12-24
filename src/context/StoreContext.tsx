@@ -1954,7 +1954,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       const originUrl =
         typeof window !== 'undefined'
           ? window.location.origin
-          : settingsRef.current.seoSettings?.canonicalUrl || 'https://buyonebd.vercel.app';
+          : settingsRef.current.seoSettings?.canonicalUrl || 'https://m.buyonebd.com';
       const baseUrl = `${originUrl}/?product=${encodeURIComponent(slug)}`;
       const platforms: SocialPlatform[] = [
         'facebook',
@@ -2415,7 +2415,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       const matchedProd = productsRef.current.find((p) => p.id === rev.productId);
       if (matchedProd && !matchedProd.isHiddenOnStorefront) {
         const slug = matchedProd.seo?.slug || matchedProd.id;
-        const originUrl = typeof window !== 'undefined' ? window.location.origin : 'https://buyonebd.vercel.app';
+        const originUrl = typeof window !== 'undefined' ? window.location.origin : 'https://m.buyonebd.com';
         const promoPost: SocialScheduledPost = {
           id: `soc-rev-${Date.now()}`,
           platform: 'facebook',
@@ -9334,7 +9334,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     const slug = product.seo?.slug || product.id;
     const origin = typeof window !== 'undefined' && window.location.origin
       ? window.location.origin
-      : (settings.seoSettings?.canonicalUrl || 'https://buyonebd.vercel.app').replace(/\/+$/, '');
+      : (settings.seoSettings?.canonicalUrl || 'https://m.buyonebd.com').replace(/\/+$/, '');
     return `${origin}/product/${encodeURIComponent(slug)}`;
   };
 
@@ -12245,7 +12245,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
   const buildAffiliateReferralUrl = (product?: Product | null): string => {
     const baseUrl =
-      typeof window !== 'undefined' ? window.location.origin : 'https://buyonebd.vercel.app';
+      typeof window !== 'undefined' ? window.location.origin : 'https://m.buyonebd.com';
     const code = activeAffiliate?.affiliateCode || 'AFF-PARTNER';
     if (product) {
       const slug = product.seo?.slug || product.id;

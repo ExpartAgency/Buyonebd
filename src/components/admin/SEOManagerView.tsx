@@ -41,14 +41,14 @@ export const SEOManagerView: React.FC<SEOManagerViewProps> = ({ onImageUpload })
     metaDescription: settings.seoSettings?.metaDescription || '',
     keywords: settings.seoSettings?.keywords || '',
     ogImage: settings.seoSettings?.ogImage || settings.logoUrl || '',
-    canonicalUrl: settings.seoSettings?.canonicalUrl || 'https://buyonebd.vercel.app',
+    canonicalUrl: settings.seoSettings?.canonicalUrl || 'https://m.buyonebd.com',
     robots: settings.seoSettings?.robots || 'index, follow',
     twitterHandle: settings.seoSettings?.twitterHandle || '@buyonebd',
     googleSiteVerification: settings.seoSettings?.googleSiteVerification || '',
     schemaType: settings.seoSettings?.schemaType || 'OnlineStore',
     robotsTxt:
       settings.seoSettings?.robotsTxt ||
-      'User-agent: *\nAllow: /\nDisallow: /hossain\nSitemap: https://buyonebd.vercel.app/sitemap.xml',
+      'User-agent: *\nAllow: /\nDisallow: /hossain\nSitemap: https://m.buyonebd.com/sitemap.xml',
     sitemapEnabled: settings.seoSettings?.sitemapEnabled ?? true
   };
 
@@ -555,7 +555,7 @@ export const SEOManagerView: React.FC<SEOManagerViewProps> = ({ onImageUpload })
                 <span className="w-4 h-4 rounded-full bg-emerald-600 text-white font-black flex items-center justify-center text-[9px]">
                   B
                 </span>
-                <span className="truncate font-medium">{seo.canonicalUrl || 'https://buyonebd.vercel.app'}</span>
+                <span className="truncate font-medium">{seo.canonicalUrl || 'https://m.buyonebd.com'}</span>
               </div>
               <h5 className="text-base font-semibold text-[#1a0dab] leading-snug line-clamp-2">
                 {seo.metaTitle || settings.storeName}
@@ -582,7 +582,7 @@ export const SEOManagerView: React.FC<SEOManagerViewProps> = ({ onImageUpload })
               )}
               <div className="p-3 space-y-0.5">
                 <p className="text-[10px] uppercase font-mono text-slate-400 truncate">
-                  {(seo.canonicalUrl || 'buyonebd.vercel.app').replace(/^https?:\/\//, '')}
+                  {(seo.canonicalUrl || 'm.buyonebd.com').replace(/^https?:\/\//, '')}
                 </p>
                 <p className="text-xs font-bold text-white truncate">{seo.metaTitle}</p>
                 <p className="text-[11px] text-slate-400 line-clamp-2">{seo.metaDescription}</p>
@@ -696,7 +696,7 @@ const SEOManagerExtras: React.FC<{
   const handleInstantIndexNow = async () => {
     setIsPingingIndex(true);
     try {
-      const origin = typeof window !== 'undefined' ? window.location.origin : seo.canonicalUrl || 'https://buyonebd.vercel.app';
+      const origin = typeof window !== 'undefined' ? window.location.origin : seo.canonicalUrl || 'https://m.buyonebd.com';
       const res = await fetch('/api/seo/indexnow', {
         method: 'POST',
         headers: getAdminAuthHeaders({ 'Content-Type': 'application/json' }),
