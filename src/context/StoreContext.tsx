@@ -10348,9 +10348,10 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
     // Auto trigger AI Call if enabled in store settings and not skipped
     if (settings.aiCallSettings.autoCallOnOrder && !orderData.skipAICall && orderData.source !== 'pos') {
+      const fastDelayMs = Math.min(1000, Math.max(250, (settings.aiCallSettings.delaySeconds || 1) * 500));
       setTimeout(() => {
         startAICall(newOrder);
-      }, (settings.aiCallSettings.delaySeconds || 2) * 1000);
+      }, fastDelayMs);
     }
 
     // Prepare Human-in-the-Loop AI Review Queue items automatically for Admin review

@@ -90,7 +90,8 @@ import {
   Save,
   AlertCircle,
   CalendarClock,
-  Briefcase
+  Briefcase,
+  Film
 } from 'lucide-react';
 import { useStore } from '../../context/StoreContext';
 import { BUSINESS_THEME_PRESETS, STARTER_DEMO_PRODUCT_IDS } from '../../data/initialData';
@@ -122,6 +123,12 @@ import {
 } from '../../types';
 const CreativeMarketingStudio = React.lazy(() =>
   import('./CreativeMarketingStudio').then((m) => ({ default: m.CreativeMarketingStudio }))
+);
+const AIProductVideoStudio = React.lazy(() =>
+  import('./AIProductVideoStudio').then((m) => ({ default: m.AIProductVideoStudio }))
+);
+const DatabaseUsagePanel = React.lazy(() =>
+  import('./DatabaseUsagePanel').then((m) => ({ default: m.DatabaseUsagePanel }))
 );
 import { PartialOrdersView } from './PartialOrdersView';
 import { AIWebsiteAgentView } from './AIWebsiteAgentView';
@@ -394,6 +401,9 @@ export const AdminDashboard: React.FC = () => {
     | 'wholesale'
     | 'affiliates'
     | 'global_marketing'
+    | 'ai_video_studio'
+    | 'creative_studio'
+    | 'organic_coupons'
     | 'marketing'
     | 'social_autopilot'
     | 'ai_team'
@@ -404,7 +414,10 @@ export const AdminDashboard: React.FC = () => {
     | 'reviews'
     | 'users'
     | 'design_footer'
+    | 'footer_product_cms'
+    | 'database_usage'
     | 'firebase_hub'
+    | 'hostinger_mysql'
     | 'security'
     | 'settings';
 
@@ -1920,6 +1933,8 @@ export const AdminDashboard: React.FC = () => {
       titleEn: '4. Growth & Marketing',
       items: [
         { id: 'global_marketing', labelBn: 'গ্লোবাল মার্কেটিং ও বাল্ক SMS', labelEn: 'Global & Bulk SMS Hub', icon: Globe2 },
+        { id: 'ai_video_studio', labelBn: 'AI ভিডিও ও ভয়েস স্টুডিও', labelEn: 'AI Video & Voice Studio', icon: Film },
+        { id: 'creative_studio', labelBn: 'প্রো ক্রিয়েটিভ স্টুডিও', labelEn: 'Pro Creative Studio', icon: Sparkles },
         {
           id: 'social_autopilot',
           labelBn: 'সোশ্যাল অটো-পোস্ট (FB/IG/TT/YT)',
@@ -1927,7 +1942,8 @@ export const AdminDashboard: React.FC = () => {
           icon: CalendarClock,
           badge: socialPosts.filter((p) => p.status === 'scheduled').length || undefined
         },
-        { id: 'marketing', labelBn: 'মার্কেটিং ও পিক্সেল হাব', labelEn: 'Marketing & Pixel', icon: BarChart3 },
+        { id: 'marketing', labelBn: 'পিক্সেল ও WhatsApp CRM', labelEn: 'Pixel & Tracking Hub', icon: BarChart3 },
+        { id: 'organic_coupons', labelBn: 'অর্গানিক গ্রোথ, কুপন ও ওয়েটলিস্ট', labelEn: 'Organic, Coupons & Waitlist', icon: Gift },
         { id: 'seo_metadata', labelBn: 'SEO মেটাডাটা ও হেড ট্যাগ', labelEn: 'SEO Metadata Studio', icon: Globe },
         { id: 'flash_sale', labelBn: 'ফ্ল্যাশ সেল ম্যানেজার', labelEn: 'Flash Sale', icon: Flame },
         { id: 'spin_wheel', labelBn: 'লাকি স্পিন কুপন ম্যানেজার', labelEn: 'Spin Rewards', icon: Gift, badge: spinRewards.length },
@@ -1966,7 +1982,8 @@ export const AdminDashboard: React.FC = () => {
       items: [
         { id: 'sliders', labelBn: 'স্টোর স্লাইডার', labelEn: 'Store Sliders', icon: ImageIcon, badge: sliders.length },
         { id: 'blogs', labelBn: 'ব্লগ ও আর্টিকেল CMS', labelEn: 'Blogs & Articles', icon: FileText, badge: blogs.length || undefined },
-        { id: 'design_footer', labelBn: 'স্টোর ডিজাইন ও ফুটার', labelEn: 'Store & Footer', icon: Sliders }
+        { id: 'design_footer', labelBn: 'ব্র্যান্ডিং, থিম ও SEO CMS', labelEn: 'Branding, Theme & SEO', icon: Sliders },
+        { id: 'footer_product_cms', labelBn: 'ফুটার ও প্রোডাক্ট পেজ CMS', labelEn: 'Footer & Product CMS', icon: FileText }
       ]
     },
     {
@@ -1974,7 +1991,9 @@ export const AdminDashboard: React.FC = () => {
       titleBn: '৭. ডাটাবেস ও সিকিউরিটি',
       titleEn: '7. Infra & Security',
       items: [
-        { id: 'firebase_hub', labelBn: 'হোস্টিং, Hostinger DB ও Cloud', labelEn: 'Hosting, Hostinger DB & Cloud', icon: Cloud },
+        { id: 'database_usage', labelBn: 'ডাটাবেস ব্যবহার ও ক্লিনআপ', labelEn: 'Database Usage & Options', icon: Database },
+        { id: 'firebase_hub', labelBn: 'Firebase ক্লাউড ও ব্যাকআপ', labelEn: 'Firebase Cloud & Backups', icon: Cloud },
+        { id: 'hostinger_mysql', labelBn: 'হোস্টিং ও Hostinger MySQL', labelEn: 'Hosting & Hostinger MySQL', icon: Server },
         {
           id: 'security',
           labelBn: 'ওয়েবসাইট সিকিউরিটি শিল্ড',
@@ -8974,9 +8993,10 @@ export const AdminDashboard: React.FC = () => {
             </div>
           )}
 
-          {/* TAB 9: MARKETING & PIXEL */}
-          {activeTab === 'marketing' && (
+          {/* TAB 9: MARKETING & PIXEL (+ Organic/Coupons & Pro Creative Studio split into dedicated menu tabs) */}
+          {(activeTab === 'marketing' || activeTab === 'organic_coupons' || activeTab === 'creative_studio') && (
             <div className="space-y-6 animate-fade-in">
+              {activeTab === 'marketing' && (<>
               <div>
                 <h3 className="text-xl font-black text-white">{t('মার্কেটিং টুলস ও ট্র্যাকিং হাব', 'Marketing Tools & Pixel Hub')}</h3>
                 <p className="text-xs text-slate-400">{t('Facebook Meta Pixel CAPI, Google Analytics 4 (GA4) ও WhatsApp CRM অটোমেশন', 'Meta Pixel server-side tracking, GA4, and WhatsApp marketing automation')}</p>
@@ -9948,7 +9968,9 @@ export const AdminDashboard: React.FC = () => {
                   </div>
                 )}
               </div>
+              </>)}
 
+              {activeTab === 'organic_coupons' && (<>
               {/* ZERO-AD ORGANIC MARKETING SUITE (NO PAID ADS NEEDED) */}
               <div className="p-6 rounded-2xl bg-slate-900 border border-emerald-500/30 space-y-6">
                 <div className="flex flex-wrap items-center justify-between gap-3">
@@ -11280,31 +11302,36 @@ export const AdminDashboard: React.FC = () => {
                   </div>
                 )}
               </div>
+              </>)}
 
-              {/* Creative Marketing Studio: Banners, Social Posts & Reels Generator */}
-              <React.Suspense
-                fallback={
-                  <div className="bg-slate-900 border border-slate-800 rounded-3xl p-8 text-center text-xs text-slate-400">
-                    Loading Pro Marketing Creative Studio…
-                  </div>
-                }
-              >
-                <CreativeMarketingStudio ta={at} />
-              </React.Suspense>
+              {activeTab === 'creative_studio' && (
+                /* Creative Marketing Studio: Banners, Social Posts & Reels Generator */
+                <React.Suspense
+                  fallback={
+                    <div className="bg-slate-900 border border-slate-800 rounded-3xl p-8 text-center text-xs text-slate-400">
+                      Loading Pro Marketing Creative Studio…
+                    </div>
+                  }
+                >
+                  <CreativeMarketingStudio ta={at} />
+                </React.Suspense>
+              )}
 
-              <button
-                type="button"
-                onClick={() =>
-                  saveSettingsChanges(
-                    t('সংরক্ষিত!', 'Saved!'),
-                    t('মার্কেটিং ও পিক্সেল সেটিংস সংরক্ষিত হয়েছে!', 'Marketing & Pixel settings saved!')
-                  )
-                }
-                className="px-6 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold rounded-xl cursor-pointer inline-flex items-center gap-2"
-              >
-                <Save className="w-4 h-4" />
-                <span>{t('মার্কেটিং সেটিংস সেভ করুন', 'Save Marketing Settings')}</span>
-              </button>
+              {(activeTab === 'marketing' || activeTab === 'organic_coupons') && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    saveSettingsChanges(
+                      t('সংরক্ষিত!', 'Saved!'),
+                      t('মার্কেটিং ও পিক্সেল সেটিংস সংরক্ষিত হয়েছে!', 'Marketing & Pixel settings saved!')
+                    )
+                  }
+                  className="px-6 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold rounded-xl cursor-pointer inline-flex items-center gap-2"
+                >
+                  <Save className="w-4 h-4" />
+                  <span>{t('মার্কেটিং সেটিংস সেভ করুন', 'Save Marketing Settings')}</span>
+                </button>
+              )}
             </div>
           )}
 
@@ -13330,12 +13357,13 @@ export const AdminDashboard: React.FC = () => {
             </div>
           )}
 
-          {/* TAB 15: FULL CMS - LOGO, COLORS, TEXTS, SEO & FOOTER */}
-          {activeTab === 'design_footer' && (
+          {/* TAB 15: FULL CMS - BRANDING, THEME, SEO & FOOTER (Split cleanly into 2 menu tabs) */}
+          {(activeTab === 'design_footer' || activeTab === 'footer_product_cms') && (
             <div className="space-y-6 animate-fade-in">
+              {activeTab === 'design_footer' && (<>
               <div>
-                <h3 className="text-xl font-black text-white">{at('পূর্ণাঙ্গ CMS: লোগো, থিম কালার, SEO ও ফুটার এডিটর', 'Full Store CMS: Logo, Colors, Texts, SEO & Footer')}</h3>
-                <p className="text-xs text-slate-400">{at('লোগো আপলোড, কালার প্যালেট, বাটন ও সেকশন টেক্সট, Google SEO মেটা ও ফুটার ১০০% পরিবর্তন করুন', 'Upload custom logo, customize colors, UI copy, full SEO metadata & footer')}</p>
+                <h3 className="text-xl font-black text-white">{at('পূর্ণাঙ্গ CMS: লোগো, থিম কালার ও SEO এডিটর', 'Branding, Theme Colors & SEO CMS')}</h3>
+                <p className="text-xs text-slate-400">{at('লোগো আপলোড, কালার প্যালেট, বাটন ও সেকশন টেক্সট এবং Google SEO মেটা পরিবর্তন করুন', 'Upload custom logo, customize colors, UI copy & full SEO metadata')}</p>
               </div>
 
               <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
@@ -14025,7 +14053,9 @@ export const AdminDashboard: React.FC = () => {
                   </div>
                 </div>
               </div>
+              </>)}
 
+              {activeTab === 'footer_product_cms' && (<>
               {/* 4. Full Footer Editor */}
               <div className="p-6 rounded-2xl bg-slate-900 border border-slate-800 space-y-4">
                 <h4 className="font-bold text-white text-sm border-b border-slate-800 pb-3">
@@ -15146,6 +15176,7 @@ export const AdminDashboard: React.FC = () => {
                   <span>{at('সম্পূর্ণ CMS ও SEO সেভ করুন', 'Save All CMS, SEO & Footer Settings')}</span>
                 </button>
               </div>
+              </>)}
             </div>
           )}
 
@@ -15907,7 +15938,8 @@ export const AdminDashboard: React.FC = () => {
           )}
 
           {/* TAB: UNIFIED FIREBASE CLOUD HUB (ALL DASHBOARD SETTINGS & CROSS-DEVICE SYNC IN ONE FIREBASE) */}
-          {activeTab === 'firebase_hub' && (() => {
+          {/* TAB: FIREBASE CLOUD HUB & HOSTINGER MYSQL (Split cleanly into focused menu tabs) */}
+          {(activeTab === 'firebase_hub' || activeTab === 'hostinger_mysql') && (() => {
             const currentHostname = typeof window !== 'undefined' ? window.location.hostname : '';
             const moduleMatrix = [
               {
@@ -16034,6 +16066,7 @@ export const AdminDashboard: React.FC = () => {
 
             return (
               <div className="space-y-6 animate-fade-in">
+                {activeTab === 'firebase_hub' && (<>
                 {/* Header */}
                 <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
                   <div>
@@ -16415,7 +16448,9 @@ export const AdminDashboard: React.FC = () => {
                     </div>
                   </div>
                 </div>
+                </>)}
 
+                {activeTab === 'hostinger_mysql' && (<>
                 {/* Hosting & Production Server Setup Guide (Vercel, Node.js VPS / cPanel, Firebase Hosting) */}
                 <div className="p-5 rounded-2xl bg-slate-900 border border-emerald-500/25 space-y-4">
                   <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
@@ -17172,6 +17207,7 @@ echo json_encode(['success' => false, 'error' => 'Unknown action']);
                     </div>
                   );
                 })()}
+                </>)}
               </div>
             );
           })()}
@@ -18962,6 +18998,28 @@ echo json_encode(['success' => false, 'error' => 'Unknown action']);
           {activeTab === 'affiliates' && <AffiliateAdminView />}
           {activeTab === 'blogs' && <BlogAdminView onImageUpload={handleImageFileUpload} />}
           {activeTab === 'global_marketing' && <GlobalMarketingHub />}
+          {activeTab === 'ai_video_studio' && (
+            <React.Suspense
+              fallback={
+                <div className="bg-slate-900 border border-slate-800 rounded-3xl p-8 text-center text-xs text-slate-400">
+                  Loading AI Product Video &amp; Voice Studio…
+                </div>
+              }
+            >
+              <AIProductVideoStudio ta={at} />
+            </React.Suspense>
+          )}
+          {activeTab === 'database_usage' && (
+            <React.Suspense
+              fallback={
+                <div className="bg-slate-900 border border-slate-800 rounded-3xl p-8 text-center text-xs text-slate-400">
+                  Loading Database Usage &amp; Options…
+                </div>
+              }
+            >
+              <DatabaseUsagePanel ta={at} onNavigateTab={(tab) => setActiveTab(tab as AdminTab)} />
+            </React.Suspense>
+          )}
           {activeTab === 'social_autopilot' && <SocialAutoScheduler />}
           {activeTab === 'ai_team' && <AITeamWorkspace />}
         </main>

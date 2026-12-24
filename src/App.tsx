@@ -406,7 +406,16 @@ function StoreMainContent() {
         (a, b) => b.originalPrice - b.price - (a.originalPrice - a.price)
       );
     }
-    return list;
+    const idxMap = new Map(list.map((p, i) => [p.id, i]));
+    return [...list].sort((a, b) => {
+      const aIsStarter = /^prod-00[1-8]$/.test(a.id);
+      const bIsStarter = /^prod-00[1-8]$/.test(b.id);
+      if (aIsStarter !== bIsStarter) return aIsStarter ? 1 : -1;
+      if (!aIsStarter && !bIsStarter) {
+        return (idxMap.get(b.id) || 0) - (idxMap.get(a.id) || 0);
+      }
+      return (idxMap.get(a.id) || 0) - (idxMap.get(b.id) || 0);
+    });
   }, [products, searchQuery, selectedCategory, selectedSubcategory, showWishlistOnly, wishlist, isWishlisted, sortBy, productViews, getProductRealStats]);
 
   // Last 5 clicked products tracked in localStorage
@@ -837,16 +846,24 @@ function StoreMainContent() {
             </div>
 
             <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-3 sm:gap-4">
-              {products.filter((p) => p.isFlashSale).slice(0, 4).map((prod, idx) => (
-                <ProductCard
-                  key={`flash-${prod.id}`}
-                  product={prod}
-                  priority={idx < 4}
-                  onViewDetails={(p) => openProductPage(p)}
-                  onQuickView={(p) => setDetailProduct(p)}
-                  onNotifyWaitlist={(p) => setWaitlistProduct(p)}
-                />
-              ))}
+              {products
+                .filter((p) => p.isFlashSale)
+                .sort((a, b) => {
+                  const aIsStarter = /^prod-00[1-8]$/.test(a.id);
+                  const bIsStarter = /^prod-00[1-8]$/.test(b.id);
+                  if (aIsStarter !== bIsStarter) return aIsStarter ? 1 : -1;
+                  return 0;
+                })
+                .map((prod, idx) => (
+                  <ProductCard
+                    key={`flash-${prod.id}`}
+                    product={prod}
+                    priority={idx < 4}
+                    onViewDetails={(p) => openProductPage(p)}
+                    onQuickView={(p) => setDetailProduct(p)}
+                    onNotifyWaitlist={(p) => setWaitlistProduct(p)}
+                  />
+                ))}
             </div>
           </section>
         )}

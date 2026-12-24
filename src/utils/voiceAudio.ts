@@ -280,8 +280,8 @@ export async function fetchStudioTtsAudioUrl(
       }
       if (!resp.ok) return null;
       const data = await resp.json().catch(() => null);
-      if (data?.quotaExceeded && !options?.bypassCooldown) {
-        const secs = Math.min(240, Math.max(60, Number(data.retryAfterSeconds || 120)));
+      if ((data?.quotaExceeded || /timeout/i.test(String(data?.error || ''))) && !options?.bypassCooldown) {
+        const secs = Math.min(240, Math.max(60, Number(data.retryAfterSeconds || 90)));
         studioTtsCooldownUntil = Date.now() + secs * 1000;
       }
       if (data?.audioUrl) {

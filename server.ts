@@ -704,7 +704,7 @@ async function synthesizeHumanVoiceAudio(params: {
 
       const response: any = await Promise.race([
         ttsCall,
-        new Promise((_, reject) => setTimeout(() => reject(new Error(`TTS timeout (${modelName})`)), 8500))
+        new Promise((_, reject) => setTimeout(() => reject(new Error(`TTS timeout (${modelName})`)), 3500))
       ]);
 
       const outputAudio = response?.output_audio;
@@ -717,6 +717,7 @@ async function synthesizeHumanVoiceAudio(params: {
       }
     } catch (err: any) {
       lastError = err;
+      const errMsg = String(err?.message || '');
       if (isTtsQuotaOrRateLimitError(err)) {
         sawQuota = true;
         const delaySecs = extractRetryDelaySeconds(err);
@@ -725,7 +726,12 @@ async function synthesizeHumanVoiceAudio(params: {
         ttsModelCooldownUntil.set(modelName, Date.now() + delaySecs * 1000);
         continue;
       }
-      console.warn(`[TTS] ${modelName} unavailable:`, err?.message || 'Unknown error');
+      if (/TTS timeout/i.test(errMsg)) {
+        ttsModelLastFailAt.set(modelName, Date.now());
+        ttsModelCooldownUntil.set(modelName, Date.now() + 90 * 1000);
+        retryAfterSeconds = Math.max(retryAfterSeconds, 90);
+      }
+      console.warn(`[TTS] ${modelName} unavailable:`, errMsg || 'Unknown error');
     }
   }
 
@@ -9034,6 +9040,911 @@ app.post(
     }
   }
 );
+
+// =====================================================================
+// AI PRODUCT VIDEO & VOICE STUDIO (Backend Admin APIs — No Paid Key Needed)
+// - Script Writer: gemini-3.5-flash-lite / gemini-helium via Interactions API
+// - Neural Voiceover: gemini-3.8-flash-lite-tts / gemini-3.8-flash-tts (v1beta)
+// - Custom Voice Upload: MP3/WAV/WebM/M4A/OGG -> normalized 48kHz stereo WAV
+// - Video Composer: FFmpeg H.264 MP4 (yuv420p, +faststart) + AAC voiceover + optional music bed
+// =====================================================================
+
+const AI_VIDEO_LIBRARY_FILE = path.join(DATA_DIR, 'ai-videos.json');
+const SAFE_VO_BASENAME_RE = /^ai-vo-[a-zA-Z0-9_-]{4,64}\.(wav|mp3|m4a)$/;
+const SAFE_VID_ID_RE = /^vid-[a-zA-Z0-9_-]{4,48}$/;
+
+interface AiVideoLibraryEntry {
+  id: string;
+  productId: string;
+  productName: string;
+  title: string;
+  videoUrl: string;
+  filename: string;
+  voiceoverUrl?: string;
+  aspectRatio: '9:16' | '1:1' | '16:9';
+  quality: '720p' | '1080p' | '2k' | '4k';
+  width: number;
+  height: number;
+  fps: number;
+  durationSec: number;
+  fileSizeBytes: number;
+  hasVoiceover: boolean;
+  bgMusic: string;
+  socialCaption?: string;
+  scriptText?: string;
+  createdAt: string;
+}
+
+function readAiVideoLibrary(): AiVideoLibraryEntry[] {
+  try {
+    if (!fs.existsSync(AI_VIDEO_LIBRARY_FILE)) return [];
+    const raw = fs.readFileSync(AI_VIDEO_LIBRARY_FILE, 'utf-8');
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
+function writeAiVideoLibrary(entries: AiVideoLibraryEntry[]): void {
+  try {
+    fs.writeFileSync(AI_VIDEO_LIBRARY_FILE, JSON.stringify(entries.slice(0, 120), null, 2), 'utf-8');
+  } catch (err) {
+    console.warn('[AI Video Library] Write error:', err);
+  }
+}
+
+function resolveSafeGeneratedMediaFile(basenameOrUrl: string): string | null {
+  if (!basenameOrUrl || typeof basenameOrUrl !== 'string') return null;
+  const cleaned = path.basename(basenameOrUrl.trim().replace(/^\/generated-media\//, ''));
+  if (!SAFE_VO_BASENAME_RE.test(cleaned)) return null;
+  const baseDir = path.resolve(GENERATED_MEDIA_DIR);
+  const fullPath = path.resolve(baseDir, cleaned);
+  if (!fullPath.startsWith(baseDir + path.sep)) return null;
+  return fs.existsSync(fullPath) ? fullPath : null;
+}
+
+async function probeMediaDurationSec(filePath: string): Promise<number> {
+  try {
+    const { stdout } = await execFileAsync(
+      'ffprobe',
+      [
+        '-v',
+        'error',
+        '-show_entries',
+        'format=duration',
+        '-of',
+        'default=noprint_wrappers=1:nokey=1',
+        filePath
+      ],
+      { timeout: 15000 }
+    );
+    const val = Number(String(stdout || '').trim());
+    return Number.isFinite(val) && val > 0 ? Math.round(val * 100) / 100 : 0;
+  } catch {
+    return 0;
+  }
+}
+
+function buildAmbientMusicExpr(preset: string): string | null {
+  switch (preset) {
+    case 'upbeat':
+      // Bright C-major warm shimmer pulse
+      return '0.20*sin(2*PI*261.63*t)*(0.6+0.4*sin(2*PI*2*t))+0.14*sin(2*PI*329.63*t)*(0.6+0.4*cos(2*PI*2*t))+0.10*sin(2*PI*392.00*t)+0.06*sin(2*PI*523.25*t)';
+    case 'luxury':
+      // Smooth slow editorial pad (A minor 9th feel)
+      return '0.22*sin(2*PI*110*t)+0.16*sin(2*PI*164.81*t)+0.12*sin(2*PI*220*t)*(0.7+0.3*sin(2*PI*0.35*t))+0.08*sin(2*PI*246.94*t)';
+    case 'energetic':
+      // Punchy flash-sale rhythmic pulse
+      return '0.22*sin(2*PI*146.83*t)*(0.5+0.5*sin(2*PI*4*t))+0.14*sin(2*PI*220*t)*(0.5+0.5*cos(2*PI*2*t))+0.10*sin(2*PI*293.66*t)+0.07*sin(2*PI*369.99*t)';
+    case 'warm':
+      // Soft inviting acoustic-style chord swell
+      return '0.20*sin(2*PI*196.00*t)+0.15*sin(2*PI*246.94*t)*(0.75+0.25*sin(2*PI*0.5*t))+0.12*sin(2*PI*293.66*t)+0.07*sin(2*PI*392.00*t)';
+    default:
+      return null;
+  }
+}
+
+// 1) AI Video Script & Scene Writer (Gemini Interactions API — free-tier compatible)
+app.post('/api/admin/ai-video/script', requireAdminAuth, async (req, res) => {
+  try {
+    const productName = String(req.body?.productName || '').trim().slice(0, 160);
+    if (!productName) {
+      return res.status(400).json({ error: 'Product name is required.' });
+    }
+    const category = String(req.body?.category || 'General').trim().slice(0, 80);
+    const description = String(req.body?.description || '').trim().slice(0, 800);
+    const price = Number(req.body?.price || 0);
+    const offerPrice = Number(req.body?.offerPrice || 0);
+    const rawLang = String(req.body?.lang || 'bn').toLowerCase();
+    const lang: 'bn' | 'en' | 'mix' = rawLang === 'en' ? 'en' : rawLang === 'mix' ? 'mix' : 'bn';
+    const rawDuration = Number(req.body?.durationSec || 15);
+    const durationSec = Math.max(6, Math.min(60, Math.round(Number.isFinite(rawDuration) ? rawDuration : 15)));
+    const rawScenes = Number(req.body?.sceneCount || 3);
+    const sceneCount = Math.max(1, Math.min(6, Math.round(Number.isFinite(rawScenes) ? rawScenes : 3)));
+    const tone = String(req.body?.tone || 'energetic').trim().slice(0, 40);
+    const aspectRatio = String(req.body?.aspectRatio || '9:16').trim();
+
+    if (!process.env.GEMINI_API_KEY) {
+      return res.status(503).json({
+        error: 'GEMINI_API_KEY is not configured on the server. Write or edit your script manually below.'
+      });
+    }
+
+    const effectivePrice = offerPrice > 0 && offerPrice < price ? offerPrice : price;
+    const discountPct =
+      price > 0 && offerPrice > 0 && offerPrice < price
+        ? Math.round(((price - offerPrice) / price) * 100)
+        : 0;
+    const approxWords = Math.max(14, Math.min(110, Math.round(durationSec * 2.2)));
+
+    const langDirective =
+      lang === 'bn'
+        ? 'Write ALL text (hookLine, voiceoverScript, ctaText, badgeText, scenes, socialCaption) in natural, modern Bangladeshi Bengali script (বাংলা) suitable for spoken Dhaka commercial voiceover. Keep brand name "BuyOne BD" and price digits clear.'
+        : lang === 'mix'
+        ? 'Write natural Banglish / Bangla-English mix widely used by top Bangladeshi e-commerce creators (Bangla script with crisp English product/offer keywords like "Best Deal", "Order Now", "Cash on Delivery").'
+        : 'Write crisp, high-converting commercial English suited for Bangladeshi e-commerce shoppers (mention Taka ৳ price and Cash on Delivery).';
+
+    const prompt = [
+      `Create a high-converting ${durationSec}-second ${aspectRatio} product video ad script for BuyOne BD (Bangladesh e-commerce).`,
+      `Product: ${productName}`,
+      `Category: ${category}`,
+      effectivePrice > 0 ? `Price: ৳${effectivePrice}${discountPct > 0 ? ` (was ৳${price}, ${discountPct}% OFF)` : ''}` : '',
+      description ? `Details: ${description}` : '',
+      `Tone: ${tone}`,
+      `Number of visual scenes: ${sceneCount}`,
+      `Target spoken length: ~${approxWords} words so it fits comfortably inside ${durationSec} seconds.`,
+      langDirective,
+      'Do NOT include stage directions, brackets, emojis, or timestamps inside voiceoverScript — only clean words that sound natural when read aloud by a voice actor.'
+    ]
+      .filter(Boolean)
+      .join('\n');
+
+    const schema = {
+      type: 'object',
+      properties: {
+        hookLine: { type: 'string', description: 'Short punchy 0-3s opening hook line.' },
+        voiceoverScript: { type: 'string', description: 'Clean spoken narration only, no brackets or emojis.' },
+        badgeText: { type: 'string', description: 'Short 2-3 word promo sticker text.' },
+        ctaText: { type: 'string', description: 'Short closing call-to-action button text.' },
+        scenes: {
+          type: 'array',
+          items: {
+            type: 'object',
+            properties: {
+              headline: { type: 'string', description: 'Short bold on-screen headline (3-6 words).' },
+              subline: { type: 'string', description: 'Short supporting caption (4-9 words).' },
+              caption: { type: 'string', description: 'Subtitle line synced with this scene.' }
+            },
+            required: ['headline', 'subline', 'caption']
+          }
+        },
+        socialCaption: { type: 'string', description: 'Facebook/Instagram/TikTok/YouTube caption with hashtags.' }
+      },
+      required: ['hookLine', 'voiceoverScript', 'badgeText', 'ctaText', 'scenes', 'socialCaption']
+    };
+
+    const candidateModels = ['gemini-3.5-flash-lite', 'gemini-helium'];
+    let lastErr: any = null;
+    for (const modelName of candidateModels) {
+      try {
+        const interaction = await ai.interactions.create({
+          model: modelName,
+          system_instruction:
+            'You are a top Bangladeshi e-commerce video ad scriptwriter. Return clean JSON matching the requested schema.',
+          input: prompt,
+          response_format: {
+            type: 'text',
+            mime_type: 'application/json',
+            schema
+          },
+          store: false
+        });
+        const rawText = interaction.output_text?.trim() || '';
+        if (rawText) {
+          const parsed = JSON.parse(rawText);
+          return res.json({
+            model: modelName,
+            script: {
+              hookLine: String(parsed.hookLine || '').slice(0, 120),
+              voiceoverScript: String(parsed.voiceoverScript || '').slice(0, 1200),
+              badgeText: String(parsed.badgeText || (discountPct > 0 ? `${discountPct}% OFF` : 'HOT DEAL')).slice(0, 40),
+              ctaText: String(parsed.ctaText || (lang === 'en' ? 'Order Now — COD' : 'এখনই অর্ডার করুন')).slice(0, 80),
+              scenes: Array.isArray(parsed.scenes)
+                ? parsed.scenes.slice(0, sceneCount).map((s: any) => ({
+                    headline: String(s?.headline || '').slice(0, 90),
+                    subline: String(s?.subline || '').slice(0, 120),
+                    caption: String(s?.caption || '').slice(0, 140)
+                  }))
+                : [],
+              socialCaption: String(parsed.socialCaption || '').slice(0, 1200)
+            }
+          });
+        }
+      } catch (err: any) {
+        lastErr = err;
+        console.warn(`[AI Video Script] ${modelName} error:`, err?.message || err);
+      }
+    }
+
+    const msg = String(lastErr?.message || 'Unable to generate script right now.');
+    const isQuota = /429|RESOURCE_EXHAUSTED|quota|rate limit/i.test(msg);
+    return res.status(isQuota ? 429 : 502).json({
+      error: isQuota
+        ? 'Gemini script rate limit reached. Please retry shortly or type your script manually.'
+        : msg,
+      quotaExceeded: isQuota
+    });
+  } catch (err: any) {
+    console.error('[AI Video Script] Fatal:', err?.message || err);
+    return res.status(500).json({ error: err?.message || 'Failed to generate video script.' });
+  }
+});
+
+// 2) AI Neural Voiceover Generator (saves WAV cleanly inside data/generated-media/)
+app.post('/api/admin/ai-video/voiceover', requireAdminAuth, async (req, res) => {
+  try {
+    const rawText = String(req.body?.text || '').trim().slice(0, 1200);
+    if (!rawText) {
+      return res.status(400).json({ error: 'Voiceover script text is required.' });
+    }
+    const requestedVoice = String(req.body?.voice || 'Kore').trim();
+    const safeVoice = VALID_GEMINI_VOICES.has(requestedVoice) ? requestedVoice : 'Kore';
+    const rawLang = String(req.body?.lang || 'bn').toLowerCase();
+    const isBangla = rawLang !== 'en' && (rawLang === 'bn' || /[\u0980-\u09FF]/.test(rawText));
+    const stylePreset = String(req.body?.style || 'energetic').trim().toLowerCase();
+    const forceRetry = Boolean(req.body?.forceRetry);
+
+    const styleMap: Record<string, string> = {
+      energetic: isBangla
+        ? 'Energetic, smiling, confident young Bangladeshi commercial voice actor in Dhaka speaking crisp fluent Bengali with lively pacing, clear product highlights, and studio broadcast quality.'
+        : 'Energetic, upbeat, confident commercial narrator speaking crisp English with lively pacing and broadcast studio clarity.',
+      warm: isBangla
+        ? 'Warm, friendly, trustworthy Bangladeshi host speaking clear conversational Bengali like recommending a favorite product to a friend.'
+        : 'Warm, friendly, authentic narrator speaking clear conversational English with natural pauses and inviting tone.',
+      luxury: isBangla
+        ? 'Calm, refined, premium luxury brand narrator speaking poised, velvety Bangladeshi Bengali with crisp articulation and studio depth.'
+        : 'Calm, refined luxury brand voiceover speaking smooth, poised English with cinematic studio warmth.',
+      urgent: isBangla
+        ? 'Exciting flash-sale Bangladeshi announcer with crisp high energy, clear numbers and pricing, building immediate excitement without shouting.'
+        : 'Exciting flash-sale commercial announcer with crisp energy, clear pricing emphasis, and engaging momentum.'
+    };
+    const styleInstruction = styleMap[stylePreset] || styleMap.energetic;
+
+    if (!process.env.GEMINI_API_KEY) {
+      return res.status(503).json({
+        error: 'GEMINI_API_KEY is not configured. Upload or record your own voiceover audio below.',
+        quotaExceeded: false
+      });
+    }
+
+    const cleanedText = cleanBanglaForTTS(rawText);
+    const candidateModels = ['gemini-3.8-flash-lite-tts', 'gemini-3.8-flash-tts'];
+    let lastError: any = null;
+    let sawQuota = false;
+    let retryAfterSeconds = 0;
+
+    for (const modelName of candidateModels) {
+      const cooldownUntil = ttsModelCooldownUntil.get(modelName) || 0;
+      const lastFailAt = ttsModelLastFailAt.get(modelName) || 0;
+      const now = Date.now();
+      const canBypass = forceRetry && now - lastFailAt > 45_000;
+      if (now < cooldownUntil && !canBypass) {
+        sawQuota = true;
+        retryAfterSeconds = Math.max(retryAfterSeconds, Math.ceil((cooldownUntil - now) / 1000));
+        continue;
+      }
+
+      try {
+        const ttsCall = ttsAi.interactions.create({
+          model: modelName,
+          input: [
+            {
+              type: 'text',
+              text: cleanedText,
+              annotations: [{ type: 'speech_metadata', style: styleInstruction }]
+            }
+          ],
+          response_format: { type: 'audio' },
+          generation_config: {
+            speech_config: [
+              {
+                language: isBangla ? 'bn-BD' : 'en-US',
+                voice: safeVoice
+              }
+            ]
+          },
+          store: false
+        });
+
+        const response: any = await Promise.race([
+          ttsCall,
+          new Promise((_, reject) => setTimeout(() => reject(new Error(`TTS timeout (${modelName})`)), 18000))
+        ]);
+
+        const outputAudio = response?.output_audio;
+        if (outputAudio?.data) {
+          ttsModelCooldownUntil.delete(modelName);
+          const wavBuf = Buffer.from(outputAudio.data, 'base64');
+          const hash = crypto.createHash('sha1').update(wavBuf).digest('hex').slice(0, 14);
+          const filename = `ai-vo-${hash}.wav`;
+          const outPath = path.join(GENERATED_MEDIA_DIR, filename);
+          await fs.promises.writeFile(outPath, wavBuf);
+          const durationSec = await probeMediaDurationSec(outPath);
+          return res.json({
+            audioUrl: `/generated-media/${filename}`,
+            filename,
+            model: modelName,
+            voice: safeVoice,
+            durationSec: durationSec || Math.max(3, Math.round(cleanedText.split(/\s+/).length / 2.2))
+          });
+        }
+      } catch (err: any) {
+        lastError = err;
+        const errMsg = String(err?.message || '');
+        if (isTtsQuotaOrRateLimitError(err)) {
+          sawQuota = true;
+          const delaySecs = extractRetryDelaySeconds(err);
+          retryAfterSeconds = Math.max(retryAfterSeconds, delaySecs);
+          ttsModelLastFailAt.set(modelName, Date.now());
+          ttsModelCooldownUntil.set(modelName, Date.now() + delaySecs * 1000);
+          continue;
+        }
+        if (/TTS timeout/i.test(errMsg)) {
+          ttsModelLastFailAt.set(modelName, Date.now());
+          ttsModelCooldownUntil.set(modelName, Date.now() + 90_000);
+          retryAfterSeconds = Math.max(retryAfterSeconds, 90);
+        }
+        console.warn(`[AI Video Voiceover] ${modelName} error:`, errMsg);
+      }
+    }
+
+    if (sawQuota) {
+      return res.status(429).json({
+        error:
+          'Gemini TTS Free Tier daily limit reached. You can record your own voice or upload an MP3/WAV voiceover file right below.',
+        quotaExceeded: true,
+        retryAfterSeconds: retryAfterSeconds || 90
+      });
+    }
+
+    return res.status(502).json({
+      error: lastError?.message || 'Voiceover generation failed. You can upload or record your own voice below.',
+      quotaExceeded: false
+    });
+  } catch (err: any) {
+    console.error('[AI Video Voiceover] Fatal:', err?.message || err);
+    return res.status(500).json({ error: err?.message || 'Failed to generate AI voiceover.' });
+  }
+});
+
+// 3) Upload or Record Custom Voiceover Audio (MP3/WAV/M4A/WebM/OGG -> normalized 48kHz stereo WAV)
+app.post(
+  '/api/admin/ai-video/upload-voice',
+  requireAdminAuth,
+  express.raw({
+    type: ['audio/*', 'video/webm', 'application/octet-stream'],
+    limit: '25mb'
+  }),
+  async (req, res) => {
+    const rawBuf = Buffer.isBuffer(req.body) ? req.body : null;
+    if (!rawBuf || rawBuf.length < 256) {
+      return res.status(400).json({ error: 'Valid audio file is required.' });
+    }
+    const uid = crypto.randomUUID().slice(0, 12);
+    const ct = String(req.headers['content-type'] || '').toLowerCase();
+    const ext = ct.includes('mpeg') || ct.includes('mp3')
+      ? 'mp3'
+      : ct.includes('wav')
+      ? 'wav'
+      : ct.includes('ogg')
+      ? 'ogg'
+      : ct.includes('mp4') || ct.includes('m4a') || ct.includes('aac')
+      ? 'm4a'
+      : 'webm';
+    const tmpIn = path.join(os.tmpdir(), `buyone-vo-in-${uid}.${ext}`);
+    const outFilename = `ai-vo-custom-${uid}.wav`;
+    const outPath = path.join(GENERATED_MEDIA_DIR, outFilename);
+
+    try {
+      await fs.promises.writeFile(tmpIn, rawBuf);
+      await execFileAsync(
+        'ffmpeg',
+        [
+          '-y',
+          '-i',
+          tmpIn,
+          '-vn',
+          '-ac',
+          '2',
+          '-ar',
+          '48000',
+          '-c:a',
+          'pcm_s16le',
+          '-t',
+          '90',
+          outPath
+        ],
+        { timeout: 60000, maxBuffer: 8 * 1024 * 1024 }
+      );
+      if (!fs.existsSync(outPath)) {
+        return res.status(500).json({ error: 'Failed to process uploaded voiceover audio.' });
+      }
+      const durationSec = await probeMediaDurationSec(outPath);
+      return res.json({
+        audioUrl: `/generated-media/${outFilename}`,
+        filename: outFilename,
+        durationSec
+      });
+    } catch (err: any) {
+      console.error('[AI Video Upload Voice] Error:', err?.message || err);
+      fs.promises.unlink(outPath).catch(() => {});
+      return res.status(400).json({ error: 'Unsupported or corrupted audio file. Please upload MP3, WAV, M4A, or WebM.' });
+    } finally {
+      fs.promises.unlink(tmpIn).catch(() => {});
+    }
+  }
+);
+
+// 4) Render Final H.264 MP4 Product Video with Voiceover + Optional Ambient Music Bed
+app.post(
+  '/api/admin/ai-video/render',
+  requireAdminAuth,
+  express.raw({ type: ['video/webm', 'video/mp4', 'application/octet-stream'], limit: '150mb' }),
+  async (req, res) => {
+    const rawBuf = Buffer.isBuffer(req.body) ? req.body : null;
+    if (!rawBuf || rawBuf.length < 1024) {
+      return res.status(400).json({ error: 'Valid recorded video payload is required.' });
+    }
+
+    const qQuality = String(req.query.quality || '1080p').toLowerCase();
+    const qualityTag: '720p' | '1080p' | '2k' | '4k' =
+      qQuality === '720p' || qQuality === '2k' || qQuality === '4k' ? qQuality : '1080p';
+    const rawRatio = String(req.query.aspectRatio || '9:16');
+    const aspectRatio: '9:16' | '1:1' | '16:9' =
+      rawRatio === '1:1' || rawRatio === '16:9' ? rawRatio : '9:16';
+    const fpsRaw = Number(req.query.fps || 30);
+    const targetFps = Number.isFinite(fpsRaw) ? Math.max(24, Math.min(60, Math.round(fpsRaw))) : 30;
+    const rawW = Number(req.query.w || 1080);
+    const rawH = Number(req.query.h || 1920);
+    const makeEven = (n: number, minVal: number, maxVal: number) => {
+      const clamped = Math.max(minVal, Math.min(maxVal, Math.round(n)));
+      return clamped % 2 === 0 ? clamped : clamped - 1;
+    };
+    const targetW = makeEven(Number.isFinite(rawW) ? rawW : 1080, 320, 4096);
+    const targetH = makeEven(Number.isFinite(rawH) ? rawH : 1920, 320, 4096);
+    const durRaw = Number(req.query.durationSec || 15);
+    const approxDur = Number.isFinite(durRaw) ? Math.max(3, Math.min(90, durRaw)) : 15;
+
+    const productId = String(req.query.productId || '').trim().slice(0, 80);
+    const productName = String(req.query.productName || 'Product Video').trim().slice(0, 140);
+    const title = String(req.query.title || productName).trim().slice(0, 160);
+    const bgMusic = String(req.query.bgMusic || 'upbeat').trim().toLowerCase();
+    const voiceoverFileParam = String(req.query.voiceoverFile || '').trim();
+    const voiceoverPath = voiceoverFileParam ? resolveSafeGeneratedMediaFile(voiceoverFileParam) : null;
+    const musicVolRaw = Number(req.query.musicVolume ?? 0.14);
+    const musicVolume = Number.isFinite(musicVolRaw) ? Math.max(0.02, Math.min(0.45, musicVolRaw)) : 0.14;
+    const voiceVolRaw = Number(req.query.voiceVolume ?? 1.15);
+    const voiceVolume = Number.isFinite(voiceVolRaw) ? Math.max(0.3, Math.min(2.0, voiceVolRaw)) : 1.15;
+
+    const decodeHeaderMeta = (hdr: unknown): string => {
+      if (typeof hdr !== 'string' || !hdr) return '';
+      try {
+        return Buffer.from(hdr, 'base64').toString('utf-8').slice(0, 1200);
+      } catch {
+        return '';
+      }
+    };
+    const scriptText = decodeHeaderMeta(req.headers['x-video-script']);
+    const socialCaption = decodeHeaderMeta(req.headers['x-video-caption']);
+
+    const vidId = `vid-${Date.now().toString(36)}-${crypto.randomBytes(3).toString('hex')}`;
+    const contentType = String(req.headers['content-type'] || '').toLowerCase();
+    const inExt = contentType.includes('mp4') ? 'mp4' : 'webm';
+    const tmpIn = path.join(os.tmpdir(), `buyone-aivid-in-${vidId}.${inExt}`);
+    const outFilename = `ai-${vidId}.mp4`;
+    const outPath = path.join(GENERATED_MEDIA_DIR, outFilename);
+
+    try {
+      await fs.promises.writeFile(tmpIn, rawBuf);
+      const videoDuration = (await probeMediaDurationSec(tmpIn)) || approxDur;
+      const clampedDur = Math.max(3, Math.min(90, Math.round(videoDuration * 100) / 100));
+
+      const musicExpr = buildAmbientMusicExpr(bgMusic);
+      const ffmpegArgs: string[] = ['-y', '-i', tmpIn];
+
+      let nextInputIdx = 1;
+      let voiceInputIdx = -1;
+      let musicInputIdx = -1;
+
+      if (voiceoverPath) {
+        ffmpegArgs.push('-i', voiceoverPath);
+        voiceInputIdx = nextInputIdx++;
+      }
+      if (musicExpr) {
+        ffmpegArgs.push(
+          '-f',
+          'lavfi',
+          '-i',
+          `aevalsrc=${musicExpr}:s=44100:d=${clampedDur.toFixed(2)}`
+        );
+        musicInputIdx = nextInputIdx++;
+      } else if (voiceInputIdx === -1) {
+        ffmpegArgs.push('-f', 'lavfi', '-i', 'anullsrc=channel_layout=stereo:sample_rate=44100');
+        musicInputIdx = nextInputIdx++;
+      }
+
+      const scaleFilter = `scale=${targetW}:${targetH}:flags=lanczos,setsar=1,format=yuv420p`;
+      const crf = qualityTag === '4k' ? '18' : qualityTag === '2k' ? '19' : qualityTag === '1080p' ? '20' : '22';
+      const h264Level = qualityTag === '4k' ? '5.1' : '4.2';
+
+      if (voiceInputIdx >= 0 && musicExpr && musicInputIdx >= 0) {
+        const fadeOutStart = Math.max(0.5, clampedDur - 1.2).toFixed(2);
+        const filterComplex = [
+          `[${voiceInputIdx}:a]apad=whole_dur=${clampedDur.toFixed(2)},volume=${voiceVolume.toFixed(2)},aformat=sample_fmts=fltp:sample_rates=44100:channel_layouts=stereo[vo]`,
+          `[${musicInputIdx}:a]volume=${musicVolume.toFixed(2)},afade=t=in:st=0:d=0.6,afade=t=out:st=${fadeOutStart}:d=1.1,aformat=sample_fmts=fltp:sample_rates=44100:channel_layouts=stereo[bg]`,
+          `[vo][bg]amix=inputs=2:duration=first:dropout_transition=2,alimiter=limit=0.95[aout]`
+        ].join(';');
+        ffmpegArgs.push('-filter_complex', filterComplex, '-map', '0:v:0', '-map', '[aout]');
+      } else if (voiceInputIdx >= 0) {
+        const filterComplex = `[${voiceInputIdx}:a]apad=whole_dur=${clampedDur.toFixed(2)},volume=${voiceVolume.toFixed(2)},alimiter=limit=0.95,aformat=sample_fmts=fltp:sample_rates=44100:channel_layouts=stereo[aout]`;
+        ffmpegArgs.push('-filter_complex', filterComplex, '-map', '0:v:0', '-map', '[aout]');
+      } else if (musicExpr && musicInputIdx >= 0) {
+        const fadeOutStart = Math.max(0.5, clampedDur - 1.2).toFixed(2);
+        const filterComplex = `[${musicInputIdx}:a]volume=${Math.max(0.18, musicVolume * 1.8).toFixed(2)},afade=t=in:st=0:d=0.5,afade=t=out:st=${fadeOutStart}:d=1.1,aformat=sample_fmts=fltp:sample_rates=44100:channel_layouts=stereo[aout]`;
+        ffmpegArgs.push('-filter_complex', filterComplex, '-map', '0:v:0', '-map', '[aout]');
+      } else {
+        ffmpegArgs.push('-map', '0:v:0', '-map', `${musicInputIdx}:a:0`);
+      }
+
+      ffmpegArgs.push(
+        '-vf',
+        scaleFilter,
+        '-r',
+        String(targetFps),
+        '-c:v',
+        'libx264',
+        '-profile:v',
+        'high',
+        '-level:v',
+        h264Level,
+        '-preset',
+        'veryfast',
+        '-crf',
+        crf,
+        '-pix_fmt',
+        'yuv420p',
+        '-c:a',
+        'aac',
+        '-b:a',
+        '192k',
+        '-shortest',
+        '-movflags',
+        '+faststart',
+        outPath
+      );
+
+      await execFileAsync('ffmpeg', ffmpegArgs, {
+        timeout: 240000,
+        maxBuffer: 16 * 1024 * 1024
+      });
+
+      if (!fs.existsSync(outPath)) {
+        return res.status(500).json({ error: 'Video rendering failed to produce MP4 output.' });
+      }
+
+      const stat = await fs.promises.stat(outPath);
+      const finalDuration = (await probeMediaDurationSec(outPath)) || clampedDur;
+
+      const entry: AiVideoLibraryEntry = {
+        id: vidId,
+        productId,
+        productName,
+        title,
+        videoUrl: `/generated-media/${outFilename}`,
+        filename: outFilename,
+        voiceoverUrl: voiceoverPath ? `/generated-media/${path.basename(voiceoverPath)}` : undefined,
+        aspectRatio,
+        quality: qualityTag,
+        width: targetW,
+        height: targetH,
+        fps: targetFps,
+        durationSec: Math.round(finalDuration * 10) / 10,
+        fileSizeBytes: stat.size,
+        hasVoiceover: Boolean(voiceoverPath),
+        bgMusic,
+        socialCaption,
+        scriptText,
+        createdAt: new Date().toISOString()
+      };
+
+      const library = readAiVideoLibrary();
+      library.unshift(entry);
+      writeAiVideoLibrary(library);
+
+      return res.json({ video: entry });
+    } catch (err: any) {
+      console.error('[AI Video Render] Error:', err?.message || err);
+      fs.promises.unlink(outPath).catch(() => {});
+      return res.status(500).json({ error: err?.message || 'MP4 video rendering failed on server.' });
+    } finally {
+      fs.promises.unlink(tmpIn).catch(() => {});
+    }
+  }
+);
+
+// 5) AI Video Library (List & Delete)
+app.get('/api/admin/ai-video/library', requireAdminAuth, (_req, res) => {
+  const entries = readAiVideoLibrary().filter((item) => {
+    const p = path.resolve(GENERATED_MEDIA_DIR, path.basename(item.filename || ''));
+    return p.startsWith(path.resolve(GENERATED_MEDIA_DIR) + path.sep) && fs.existsSync(p);
+  });
+  return res.json({ videos: entries });
+});
+
+app.delete('/api/admin/ai-video/library/:id', requireAdminAuth, (req, res) => {
+  const id = String(req.params.id || '').trim();
+  if (!SAFE_VID_ID_RE.test(id)) {
+    return res.status(400).json({ error: 'Invalid video ID.' });
+  }
+  const library = readAiVideoLibrary();
+  const target = library.find((v) => v.id === id);
+  if (!target) {
+    return res.status(404).json({ error: 'Video not found.' });
+  }
+  const baseDir = path.resolve(GENERATED_MEDIA_DIR);
+  const fullPath = path.resolve(baseDir, path.basename(target.filename || ''));
+  if (fullPath.startsWith(baseDir + path.sep) && fs.existsSync(fullPath)) {
+    fs.promises.unlink(fullPath).catch(() => {});
+  }
+  writeAiVideoLibrary(library.filter((v) => v.id !== id));
+  return res.json({ ok: true, id });
+});
+
+// =====================================================================
+// DATABASE USAGE & STORAGE MAINTENANCE APIS (Admin Only)
+// =====================================================================
+function scanMediaFolderStats(dirPath: string) {
+  let fileCount = 0;
+  let totalBytes = 0;
+  const files: Array<{ name: string; bytes: number }> = [];
+  try {
+    if (!fs.existsSync(dirPath)) return { fileCount, totalBytes, files };
+    for (const entry of fs.readdirSync(dirPath)) {
+      const full = path.join(dirPath, entry);
+      try {
+        const st = fs.statSync(full);
+        if (st.isFile()) {
+          fileCount++;
+          totalBytes += st.size;
+          files.push({ name: entry, bytes: st.size });
+        }
+      } catch {}
+    }
+  } catch {}
+  return { fileCount, totalBytes, files };
+}
+
+function findCleanupCandidates(storeRaw: string) {
+  const dataMedia = scanMediaFolderStats(GENERATED_MEDIA_DIR);
+  const tmpFiles: Array<{ name: string; bytes: number }> = [];
+  const dupLibFiles: Array<{ name: string; bytes: number }> = [];
+  const uniqueUnlinked: Array<{ name: string; bytes: number }> = [];
+  const names = new Set(dataMedia.files.map((f) => f.name));
+
+  for (const f of dataMedia.files) {
+    if (storeRaw.includes(f.name)) continue;
+    if (f.name.startsWith('tmp-')) {
+      tmpFiles.push(f);
+      continue;
+    }
+    if (f.name.startsWith('lib-')) {
+      const hash = f.name.replace(/^lib-/, '').split('.')[0];
+      const hasProdCopy = [...names].some((o) => !o.startsWith('lib-') && o.includes(hash));
+      if (hasProdCopy) {
+        dupLibFiles.push(f);
+        continue;
+      }
+      uniqueUnlinked.push(f);
+    }
+  }
+
+  return { dataMedia, tmpFiles, dupLibFiles, uniqueUnlinked };
+}
+
+app.get('/api/admin/database/usage', requireAdminAuth, (_req, res) => {
+  try {
+    const storeBytes = fs.existsSync(STORE_FILE) ? fs.statSync(STORE_FILE).size : 0;
+    const backupBytes = fs.existsSync(STORE_BACKUP_FILE) ? fs.statSync(STORE_BACKUP_FILE).size : 0;
+    const data = loadStoreData() || {};
+    const compactRaw = JSON.stringify(data);
+    const compactBytes = Buffer.byteLength(compactRaw, 'utf-8');
+    const storeSavingsBytes = Math.max(0, storeBytes - compactBytes);
+
+    const collectionKeys = Object.keys(data);
+    const collections = collectionKeys
+      .map((key) => {
+        const val = data[key];
+        const bytes = Buffer.byteLength(JSON.stringify(val ?? null), 'utf-8');
+        const records = Array.isArray(val)
+          ? val.length
+          : val && typeof val === 'object'
+          ? Object.keys(val).length
+          : 1;
+        return {
+          name: key,
+          records,
+          bytes,
+          pct: compactBytes > 0 ? Math.round((bytes / compactBytes) * 1000) / 10 : 0
+        };
+      })
+      .sort((a, b) => b.bytes - a.bytes);
+
+    const totalRecords = collections.reduce((sum, c) => sum + (c.name === 'settings' ? 1 : c.records), 0);
+    const { dataMedia, tmpFiles, dupLibFiles, uniqueUnlinked } = findCleanupCandidates(compactRaw);
+    const publicMediaDir = path.join(__dirname, 'public', 'generated-media');
+    const publicMedia = scanMediaFolderStats(publicMediaDir);
+    const aiVideoEntries = readAiVideoLibrary();
+    const aiVideoBytes = aiVideoEntries.reduce((sum, v) => sum + (Number(v.fileSizeBytes) || 0), 0);
+
+    const reclaimableTempBytes = tmpFiles.reduce((s, f) => s + f.bytes, 0);
+    const reclaimableDupBytes = dupLibFiles.reduce((s, f) => s + f.bytes, 0);
+
+    const logCounts = {
+      visitorLogs: Array.isArray(data.visitorLogs) ? data.visitorLogs.length : 0,
+      securityLogs: Array.isArray(data.securityLogs) ? data.securityLogs.length : 0,
+      autoMarketingLogs: Array.isArray(data.autoMarketingLogs) ? data.autoMarketingLogs.length : 0,
+      pixelEvents: Array.isArray(data.pixelEvents) ? data.pixelEvents.length : 0
+    };
+
+    return res.json({
+      generatedAt: new Date().toISOString(),
+      store: {
+        fileBytes: storeBytes,
+        compactBytes,
+        backupBytes,
+        savingsBytes: storeSavingsBytes,
+        version: Number(data.storeDataVersion || 0),
+        lastUpdated: data.lastUpdated || null,
+        totalRecords,
+        totalCollections: collections.length
+      },
+      collections,
+      media: {
+        dataCount: dataMedia.fileCount,
+        dataBytes: dataMedia.totalBytes,
+        publicCount: publicMedia.fileCount,
+        publicBytes: publicMedia.totalBytes,
+        tmpCount: tmpFiles.length,
+        tmpBytes: reclaimableTempBytes,
+        dupCount: dupLibFiles.length,
+        dupBytes: reclaimableDupBytes,
+        uniqueUnlinkedCount: uniqueUnlinked.length,
+        uniqueUnlinkedFiles: uniqueUnlinked.map((f) => f.name)
+      },
+      aiVideos: {
+        count: aiVideoEntries.length,
+        bytes: aiVideoBytes
+      },
+      logs: logCounts,
+      reclaimableTotalBytes: storeSavingsBytes + reclaimableTempBytes + reclaimableDupBytes,
+      firestore: {
+        projectId: 'vital-compass-gmn89',
+        databaseId: 'ai-studio-buyonebdecommerc-a1b62e5b-8854-4b1d-8906-5fbaa39d4372',
+        tier: 'Spark Free Tier (Enterprise Edition)',
+        dailyReadUnitCap: 50000,
+        dailyWriteUnitCap: 40000,
+        dailyRealtimeUpdateCap: 50000,
+        consoleUrl:
+          'https://console.firebase.google.com/project/vital-compass-gmn89/firestore/databases/ai-studio-buyonebdecommerc-a1b62e5b-8854-4b1d-8906-5fbaa39d4372/data?openUpgradeDialog=true',
+        pricingUrl: 'https://firebase.google.com/pricing#cloud-firestore'
+      },
+      hostinger: {
+        configured: Boolean(data?.settings?.hostingerDbSettings?.host && data?.settings?.hostingerDbSettings?.database),
+        enabled: Boolean(data?.settings?.hostingerDbSettings?.enabled),
+        mode: data?.settings?.hostingerDbSettings?.mode || 'mysql'
+      },
+      runtime: {
+        nodeVersion: process.version,
+        uptimeSec: Math.round(process.uptime()),
+        rssBytes: process.memoryUsage().rss,
+        heapUsedBytes: process.memoryUsage().heapUsed
+      }
+    });
+  } catch (err: any) {
+    console.error('[Database Usage] Error:', err?.message || err);
+    return res.status(500).json({ error: err?.message || 'Failed to compute database usage.' });
+  }
+});
+
+app.post('/api/admin/database/optimize', requireAdminAuth, (req, res) => {
+  try {
+    const action = String(req.body?.action || '').trim();
+    const data = loadStoreData() || {};
+    const baseDir = path.resolve(GENERATED_MEDIA_DIR);
+    const publicBaseDir = path.resolve(__dirname, 'public', 'generated-media');
+
+    const safeDeleteFromMediaDirs = (filename: string) => {
+      const cleaned = path.basename(filename);
+      let freed = 0;
+      const targets = [path.resolve(baseDir, cleaned), path.resolve(publicBaseDir, cleaned)];
+      targets.forEach((full, idx) => {
+        const root = idx === 0 ? baseDir : publicBaseDir;
+        if (full.startsWith(root + path.sep) && fs.existsSync(full)) {
+          try {
+            if (idx === 0) freed += fs.statSync(full).size;
+            fs.unlinkSync(full);
+          } catch {}
+        }
+      });
+      return freed;
+    };
+
+    if (action === 'compact_store') {
+      const before = fs.existsSync(STORE_FILE) ? fs.statSync(STORE_FILE).size : 0;
+      const compactJson = JSON.stringify(data);
+      fs.writeFileSync(STORE_FILE, compactJson, 'utf-8');
+      fs.writeFileSync(STORE_BACKUP_FILE, compactJson, 'utf-8');
+      const after = fs.statSync(STORE_FILE).size;
+      return res.json({
+        ok: true,
+        action,
+        freedBytes: Math.max(0, before - after),
+        message: `Store JSON compacted (${Math.round(before / 1024)} KB → ${Math.round(after / 1024)} KB).`
+      });
+    }
+
+    if (action === 'prune_logs') {
+      let removed = 0;
+      const before = Buffer.byteLength(JSON.stringify(data), 'utf-8');
+      const cap = 60;
+      for (const k of ['visitorLogs', 'securityLogs', 'autoMarketingLogs', 'pixelEvents']) {
+        if (Array.isArray(data[k]) && data[k].length > cap) {
+          removed += data[k].length - cap;
+          data[k] = data[k].slice(-cap);
+        }
+      }
+      const compactJson = JSON.stringify(data);
+      fs.writeFileSync(STORE_FILE, compactJson, 'utf-8');
+      fs.writeFileSync(STORE_BACKUP_FILE, compactJson, 'utf-8');
+      const after = Buffer.byteLength(compactJson, 'utf-8');
+      return res.json({
+        ok: true,
+        action,
+        removedCount: removed,
+        freedBytes: Math.max(0, before - after),
+        message: removed > 0 ? `Pruned ${removed} old log entries safely.` : 'Logs are already compact.'
+      });
+    }
+
+    if (action === 'clean_temp_media' || action === 'clean_duplicate_media') {
+      const compactRaw = JSON.stringify(data);
+      const { tmpFiles, dupLibFiles } = findCleanupCandidates(compactRaw);
+      const list = action === 'clean_temp_media' ? tmpFiles : dupLibFiles;
+      let freedBytes = 0;
+      let removedCount = 0;
+      for (const f of list) {
+        freedBytes += safeDeleteFromMediaDirs(f.name);
+        removedCount++;
+      }
+      return res.json({
+        ok: true,
+        action,
+        removedCount,
+        freedBytes,
+        message:
+          removedCount > 0
+            ? `Removed ${removedCount} ${action === 'clean_temp_media' ? 'temporary' : 'duplicate'} media file(s), freed ${Math.round(freedBytes / 1024)} KB.`
+            : 'No unused files found to clean.'
+      });
+    }
+
+    return res.status(400).json({ error: 'Unknown optimization action.' });
+  } catch (err: any) {
+    console.error('[Database Optimize] Error:', err?.message || err);
+    return res.status(500).json({ error: err?.message || 'Optimization failed.' });
+  }
+});
 
 // Helper to build structured viral caption + hashtags via Gemini 4 Hydrogen
 async function generateSocialCaptionWithGemini(product: any, platform: string, lang: 'bn' | 'en', storeName: string, originUrl: string) {

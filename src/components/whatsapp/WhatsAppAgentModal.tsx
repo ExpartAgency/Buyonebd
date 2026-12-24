@@ -398,6 +398,26 @@ export const WhatsAppAgentModal: React.FC = () => {
     ? `${settings.aiCallSettings.humanTone.trim()} — ${SMART_BD_GIRL_STYLE}`
     : SMART_BD_GIRL_STYLE;
 
+  // Background idle pre-warm on mount so the very first call starts speaking with 0ms wait
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      const activeIsEn = lang === 'en';
+      void preloadStudioTts(activeIsEn ? SHOP_ASSISTANT_GREETING_EN : SHOP_ASSISTANT_GREETING_BN, {
+        voice: assistantFemaleVoice,
+        style: resolvedAssistantTone,
+        lang: activeIsEn ? 'en' : 'bn'
+      });
+      if (activeIsEn) {
+        void preloadStudioTts(SHOP_ASSISTANT_GREETING_BN, {
+          voice: assistantFemaleVoice,
+          style: resolvedAssistantTone,
+          lang: 'bn'
+        });
+      }
+    }, 1200);
+    return () => clearTimeout(timer);
+  }, []);
+
   useEffect(() => {
     if (!isWhatsAppOpen) {
       hasGreetedAssistantRef.current = false;
@@ -410,22 +430,12 @@ export const WhatsAppAgentModal: React.FC = () => {
       setIsAssistantSpeaking(false);
     }
     if (isWhatsAppOpen) {
-      // Pre-warm crystal-clear active & Bangla greeting studio WAVs immediately for instant call pickup
       const activeIsEn = lang === 'en';
       void preloadStudioTts(activeIsEn ? SHOP_ASSISTANT_GREETING_EN : SHOP_ASSISTANT_GREETING_BN, {
         voice: assistantFemaleVoice,
         style: resolvedAssistantTone,
         lang: activeIsEn ? 'en' : 'bn'
       });
-      if (activeIsEn) {
-        setTimeout(() => {
-          void preloadStudioTts(SHOP_ASSISTANT_GREETING_BN, {
-            voice: assistantFemaleVoice,
-            style: resolvedAssistantTone,
-            lang: 'bn'
-          });
-        }, 400);
-      }
     }
     return () => {
       clearAssistantCallTimers();
@@ -450,7 +460,7 @@ export const WhatsAppAgentModal: React.FC = () => {
         speed: 1.0,
         lang: isEn ? 'en' : 'bn',
         preferStudioTts: true,
-        fastStartMs: 6500,
+        fastStartMs: allowAutoListenAfter ? 3800 : 4500,
         preloadedAudioUrl,
         onStart: () => setIsAssistantSpeaking(true),
         onEnd: () => {
@@ -1259,6 +1269,8 @@ export const WhatsAppAgentModal: React.FC = () => {
 
   const openShopAssistantTab = (startRingingCall = true) => {
     silentRetryCountRef.current = 0;
+    isWhatsAppOpenRef.current = true;
+    activeTabRef.current = 'call';
     unlockVoiceAudio();
     stopAllVoicePlayback();
     setIsAssistantSpeaking(false);
@@ -1273,40 +1285,20 @@ export const WhatsAppAgentModal: React.FC = () => {
     }
 
     clearAssistantCallTimers();
-    assistantCallPhaseRef.current = 'ringing';
-    setAssistantCallPhase('ringing');
+    audioEngine.stopPhoneRingtone();
+    audioEngine.playCallConnectedTone();
+    assistantCallPhaseRef.current = 'connected';
+    setAssistantCallPhase('connected');
     setAssistantCallSeconds(0);
     hasGreetedAssistantRef.current = true;
-
-    const greetLine = lang === 'en' ? SHOP_ASSISTANT_GREETING_EN : SHOP_ASSISTANT_GREETING_BN;
-    let resolvedPreloadUrl: string | null = null;
-    const preloadPromise = preloadStudioTts(greetLine, {
-      voice: assistantFemaleVoice,
-      style: resolvedAssistantTone,
-      lang: lang === 'en' ? 'en' : 'bn'
-    }).then((url) => {
-      resolvedPreloadUrl = url;
-      return url;
-    });
-
-    // Instant call pickup (100ms) with immediate studio greeting playback
-    audioEngine.startOutgoingRingback();
 
     callElapsedTimerRef.current = setInterval(() => {
       setAssistantCallSeconds((prev) => prev + 1);
     }, 1000);
 
-    callAnswerTimerRef.current = setTimeout(async () => {
-      audioEngine.stopPhoneRingtone();
-      audioEngine.playCallConnectedTone();
-      assistantCallPhaseRef.current = 'connected';
-      setAssistantCallPhase('connected');
-      setAssistantCallSeconds(0);
-      const cachedOrLoadedUrl = resolvedPreloadUrl || (await Promise.race([preloadPromise, new Promise<null>((r) => setTimeout(() => r(null), 450))]));
-      if (isWhatsAppOpenRef.current && activeTabRef.current === 'call' && assistantCallPhaseRef.current === 'connected') {
-        void speakAssistantVoice(greetLine, true, cachedOrLoadedUrl);
-      }
-    }, 100);
+    const greetLine = lang === 'en' ? SHOP_ASSISTANT_GREETING_EN : SHOP_ASSISTANT_GREETING_BN;
+    // Speak immediately inside the user's tap gesture for instant 0ms call pickup
+    void speakAssistantVoice(greetLine, true, null);
   };
 
   const handleSend = async (textToSend?: string) => {
@@ -1415,7 +1407,25 @@ export const WhatsAppAgentModal: React.FC = () => {
         <div className="fixed bottom-[74px] md:bottom-6 right-3 sm:right-6 z-40">
           <button
             type="button"
+            onPointerEnter={() => {
+              const activeIsEn = lang === 'en';
+              void preloadStudioTts(activeIsEn ? SHOP_ASSISTANT_GREETING_EN : SHOP_ASSISTANT_GREETING_BN, {
+                voice: assistantFemaleVoice,
+                style: resolvedAssistantTone,
+                lang: activeIsEn ? 'en' : 'bn'
+              });
+            }}
+            onTouchStart={() => {
+              const activeIsEn = lang === 'en';
+              void preloadStudioTts(activeIsEn ? SHOP_ASSISTANT_GREETING_EN : SHOP_ASSISTANT_GREETING_BN, {
+                voice: assistantFemaleVoice,
+                style: resolvedAssistantTone,
+                lang: activeIsEn ? 'en' : 'bn'
+              });
+            }}
             onClick={() => {
+              isWhatsAppOpenRef.current = true;
+              activeTabRef.current = 'call';
               unlockVoiceAudio();
               setUnreadReplyCount(0);
               setIsWhatsAppOpen(true);

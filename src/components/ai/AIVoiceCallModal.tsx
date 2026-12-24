@@ -313,7 +313,7 @@ export const AIVoiceCallModal: React.FC = () => {
         speed: settings.aiCallSettings.voiceSpeed || 1.0,
         lang: overrideLang || callLang,
         preferStudioTts: true,
-        fastStartMs: 7000,
+        fastStartMs: 3500,
         onStart: () => {
           if (isSpeakerOnRef.current) setAiSpeaking(true);
         },

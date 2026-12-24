@@ -26,6 +26,11 @@ async function openConn(cfg: ReturnType<typeof resolveCfg>) {
   if (!cfg.host || !cfg.database || !cfg.user) {
     throw new Error('Hostinger MySQL Host, Database Name, and Username are required.');
   }
+  if (cfg.host === 'localhost' || cfg.host === '127.0.0.1') {
+    throw new Error(
+      'Cannot reach localhost:3306 from cloud server. Enter your Hostinger Remote MySQL hostname (e.g. srvXXXX.hstgr.io) or use Shared Hosting PHP Bridge mode.'
+    );
+  }
   return mysql.createConnection({
     host: cfg.host,
     port: cfg.port,
@@ -33,7 +38,7 @@ async function openConn(cfg: ReturnType<typeof resolveCfg>) {
     password: cfg.password,
     database: cfg.database,
     ssl: cfg.ssl ? { rejectUnauthorized: false } : undefined,
-    connectTimeout: 10000
+    connectTimeout: 5000
   });
 }
 
