@@ -2,13 +2,20 @@ import crypto from 'crypto';
 import fs from 'fs';
 import path from 'path';
 
+let ephemeralInstanceSecret = '';
+
 export function getSessionSecret(): string {
   const envSec = String(process.env.ADMIN_SESSION_SECRET || '').trim();
   if (envSec) return envSec;
-  // Deterministic fallback per deployment derived from stored passwordHash/config without exposing raw hashes
   const saved = loadStoreData();
-  const seed = String(saved?.adminCredentials?.passwordHash || process.env.ADMIN_PASSCODE || 'buyonebd-session');
-  return crypto.createHash('sha256').update(`buyone-session:${seed}`).digest('hex');
+  const seed = String(saved?.adminCredentials?.passwordHash || process.env.ADMIN_PASSCODE || '').trim();
+  if (seed) {
+    return crypto.createHash('sha256').update(`buyone-session:${seed}`).digest('hex');
+  }
+  if (!ephemeralInstanceSecret) {
+    ephemeralInstanceSecret = crypto.randomBytes(32).toString('hex');
+  }
+  return ephemeralInstanceSecret;
 }
 
 export function loadFirebaseAppletConfig(): Record<string, any> {
@@ -88,6 +95,51 @@ export function isVerifiedAdminRequest(req: any): boolean {
   const token = bearer || hdr;
   if (!token) return false;
   return Boolean(verifyAdminSessionToken(token));
+}
+
+export async function verifyFirebaseAdminIdToken(idToken: string): Promise<{ email: string; uid: string } | null> {
+  try {
+    const clean = String(idToken || '').trim();
+    if (!clean || clean.split('.').length !== 3) return null;
+    const fbCfg = loadFirebaseAppletConfig();
+    const apiKey = String(process.env.VITE_FIREBASE_API_KEY || fbCfg?.apiKey || '').trim();
+    if (!apiKey) return null;
+
+    const lookupRes = await fetch(`https://identitytoolkit.googleapis.com/v1/accounts:lookup?key=${encodeURIComponent(apiKey)}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ idToken: clean })
+    });
+    const lookupData: any = await lookupRes.json().catch(() => null);
+    const fbUser = Array.isArray(lookupData?.users) ? lookupData.users[0] : null;
+    if (!lookupRes.ok || !fbUser?.localId || !fbUser?.email || !fbUser?.emailVerified) return null;
+
+    const email = String(fbUser.email).trim().toLowerCase();
+    if (email === 'buyonebd@gmail.com') {
+      return { email, uid: String(fbUser.localId) };
+    }
+    if (fbCfg?.projectId && fbCfg?.firestoreDatabaseId) {
+      const fsUrl = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(fbCfg.projectId)}/databases/${encodeURIComponent(fbCfg.firestoreDatabaseId)}/documents/admins/${encodeURIComponent(fbUser.localId)}`;
+      const fsRes = await fetch(fsUrl, { headers: { Authorization: `Bearer ${clean}` } });
+      if (fsRes.ok) return { email, uid: String(fbUser.localId) };
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+export async function isVerifiedAdminRequestAsync(req: any): Promise<boolean> {
+  const auth = String(req?.headers?.authorization || '').trim();
+  const bearer = /^Bearer\s+/i.test(auth) ? auth.replace(/^Bearer\s+/i, '').trim() : '';
+  const hdr = typeof req?.headers?.['x-admin-token'] === 'string' ? req.headers['x-admin-token'].trim() : '';
+  const token = bearer || hdr;
+  if (!token) return false;
+  if (verifyAdminSessionToken(token)) return true;
+  if (token.split('.').length === 3) {
+    return Boolean(await verifyFirebaseAdminIdToken(token));
+  }
+  return false;
 }
 
 export function redactSensitiveSettingsForPublic(data: any) {

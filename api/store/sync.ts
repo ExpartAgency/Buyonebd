@@ -1,4 +1,4 @@
-import { isVerifiedAdminRequest, loadStoreData, redactSensitiveSettingsForPublic } from '../_lib/storeAuth.js';
+import { isVerifiedAdminRequestAsync, loadStoreData, redactSensitiveSettingsForPublic } from '../_lib/storeAuth.js';
 
 export default async function handler(req: any, res: any) {
   res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
@@ -6,14 +6,14 @@ export default async function handler(req: any, res: any) {
   if (req.method === 'OPTIONS') return res.status(200).end();
 
   if (req.method === 'POST') {
-    if (!isVerifiedAdminRequest(req)) {
+    if (!(await isVerifiedAdminRequestAsync(req))) {
       return res.status(401).json({ success: false, error: 'Admin authentication required.' });
     }
     return res.status(200).json({ success: true, storeDataVersion: Date.now() });
   }
 
   const data = loadStoreData() || {};
-  const isAdminSession = isVerifiedAdminRequest(req);
+  const isAdminSession = await isVerifiedAdminRequestAsync(req);
   if (isAdminSession) {
     const { adminCredentials: _adminCreds, ...adminSafe } = data;
     return res.status(200).json({

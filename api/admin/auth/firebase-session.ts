@@ -45,7 +45,12 @@ export default async function handler(req: any, res: any) {
 
     const saved = loadStoreData() || {};
     const idleMinutes = Math.max(5, Number(saved?.settings?.securitySettings?.idleLogoutMinutes) || 60);
-    const token = signAdminSessionToken(email, idleMinutes * 60 * 1000);
+    const hasPersistentSecret = Boolean(
+      String(process.env.ADMIN_SESSION_SECRET || '').trim() ||
+        String(process.env.ADMIN_PASSCODE || '').trim() ||
+        saved?.adminCredentials?.passwordHash
+    );
+    const token = hasPersistentSecret ? signAdminSessionToken(email, idleMinutes * 60 * 1000) : idToken;
     return res.status(200).json({ success: true, token, email, expiresInMinutes: idleMinutes });
   } catch (err: any) {
     return res.status(500).json({ success: false, error: err?.message || 'Firebase session verification failed' });

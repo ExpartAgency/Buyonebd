@@ -346,15 +346,40 @@ export const AdminLoginModal: React.FC<AdminLoginModalProps> = ({ onSuccessNavig
             </div>
           )}
 
-          {authStatus.loaded && authStatus.isServerless && !authStatus.isConfigured && !error && (
-            <div className="mb-4 p-3 rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-700 text-amber-800 dark:text-amber-200 text-xs flex items-start gap-2">
-              <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
-              <span>
-                {t(
-                  'সবচেয়ে সহজে লগইন করতে নিচের Google বাটনে ক্লিক করুন। ইমেইল/পাসওয়ার্ড চালু করতে Vercel Settings → Environment Variables-এ ADMIN_PASSCODE যোগ করে পুনরায় ডিপ্লয় করুন।',
-                  'For easiest login, use Sign In with Google below. To enable email/password login on Vercel, add ADMIN_PASSCODE in Vercel Environment Variables and redeploy.'
-                )}
-              </span>
+          {authStatus.loaded && authStatus.isServerless && !authStatus.isConfigured && (
+            <div className="mb-4 p-3.5 rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-700 text-amber-900 dark:text-amber-200 text-xs space-y-2">
+              <div className="flex items-start gap-2 font-bold">
+                <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-amber-600 dark:text-amber-400" />
+                <span>
+                  {t(
+                    'দ্রুত লগইনের জন্য নিচের Google বাটন ব্যবহার করুন (পাসওয়ার্ড বা পিন লাগবে না)।',
+                    'Use 1-Click Sign In with Google below for instant access (no password or PIN needed).'
+                  )}
+                </span>
+              </div>
+              <div className="pl-6 text-[11px] leading-relaxed text-amber-800 dark:text-amber-300/90 space-y-1">
+                <p>
+                  {t(
+                    'ইমেইল ও পাসওয়ার্ড লগইন চালু করতে Vercel → Project Settings → Environment Variables-এ যোগ করে Redeploy করুন:',
+                    'To also enable Email & Password login, add these in Vercel → Settings → Environment Variables and Redeploy:'
+                  )}
+                </p>
+                <div className="flex flex-wrap gap-1.5 pt-0.5 font-mono text-[10px]">
+                  <span className="px-2 py-0.5 rounded bg-white/80 dark:bg-slate-900/70 border border-amber-300/70">ADMIN_EMAIL=hossain@gmail.com</span>
+                  <span className="px-2 py-0.5 rounded bg-white/80 dark:bg-slate-900/70 border border-amber-300/70">ADMIN_PASSCODE=your-password</span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    try {
+                      navigator.clipboard?.writeText('ADMIN_EMAIL=hossain@gmail.com\nADMIN_PASSCODE=\nADMIN_SESSION_SECRET=');
+                    } catch {}
+                  }}
+                  className="mt-1 inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-amber-600 hover:bg-amber-700 text-white font-bold text-[10px] cursor-pointer transition-colors"
+                >
+                  {t('ভ্যারিয়েবল নাম কপি করুন', 'Copy Env Var Template')}
+                </button>
+              </div>
             </div>
           )}
 
@@ -376,8 +401,8 @@ export const AdminLoginModal: React.FC<AdminLoginModalProps> = ({ onSuccessNavig
               </button>
               <p className="text-[11px] text-center text-slate-500 dark:text-slate-400 leading-snug">
                 {t(
-                  'দ্রুত লগইন ও সব ফোন/ব্রাউজার থেকে লাইভ অর্ডার সিঙ্ক করতে এটি ব্যবহার করুন।',
-                  'Fastest option — also streams live orders across all phones and browsers.'
+                  'পাসওয়ার্ড বা পিন ছাড়াই সাথে সাথে লগইন করুন ও সব ডিভাইসে লাইভ অর্ডার সিঙ্ক চালু করুন।',
+                  'No password or PIN needed — also streams live orders across all phones and browsers.'
                 )}
               </p>
 

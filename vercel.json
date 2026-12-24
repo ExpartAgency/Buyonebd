@@ -20,10 +20,12 @@
     }
   ],
   "rewrites": [
+    { "source": "/sitemap.xml", "destination": "/api/sitemap" },
+    { "source": "/robots.txt", "destination": "/api/robots" },
     { "source": "/hossain", "destination": "/index.html" },
     { "source": "/hossain/:path*", "destination": "/index.html" },
     { "source": "/product/:path*", "destination": "/index.html" },
     { "source": "/category/:path*", "destination": "/index.html" },
-    { "source": "/((?!api/.*|assets/.*|generated-media/.*).*)", "destination": "/index.html" }
+    { "source": "/((?!api/.*|assets/.*|generated-media/.*|sitemap\\.xml|robots\\.txt).*)", "destination": "/index.html" }
   ]
 }
