@@ -20,8 +20,9 @@
     }
   ],
   "rewrites": [
-    { "source": "/sitemap.xml", "destination": "/api/sitemap" },
-    { "source": "/robots.txt", "destination": "/api/robots" },
+    { "source": "/api/admin/:path*", "destination": "/api/admin?__route=:path*" },
+    { "source": "/sitemap.xml", "destination": "/api/seo?__type=sitemap" },
+    { "source": "/robots.txt", "destination": "/api/seo?__type=robots" },
     { "source": "/hossain", "destination": "/index.html" },
     { "source": "/hossain/:path*", "destination": "/index.html" },
     { "source": "/product/:path*", "destination": "/index.html" },
