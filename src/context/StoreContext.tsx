@@ -150,7 +150,8 @@ import {
   saveAffiliateToFirestore,
   deleteAffiliateFromFirestore,
   saveAffiliateConversionToFirestore,
-  saveAffiliatePayoutToFirestore
+  saveAffiliatePayoutToFirestore,
+  isFirestoreInQuotaCooldown
 } from '../firebase';
 import { WebRTCAudioSession } from '../utils/webrtcAudio';
 
@@ -7237,12 +7238,15 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       }
     } catch {}
 
-    // 3. Also pull from Firestore directly using stateless getDoc/getDocs (avoids persistent Watch/onSnapshot internal assertion crashes)
+    // 3. Pull from Firestore directly only when quota is healthy and either Admin is connected, explicit force, or API sync hasn't hydrated products
     const isNavigatorOnline = typeof navigator === 'undefined' || navigator.onLine !== false;
-    const minFirestoreCooldownMs = isFirebaseAdminConnectedRef.current ? 120_000 : 600_000;
+    const minFirestoreCooldownMs = isFirebaseAdminConnectedRef.current ? 180_000 : 1_800_000;
+    const needsCatalogFallback = !hasHydratedFromServerRef.current || productsRef.current.length === 0;
     const shouldPullFirestore =
       isNavigatorOnline &&
+      !isFirestoreInQuotaCooldown() &&
       !isFirestorePullInFlightRef.current &&
+      (isFirebaseAdminConnectedRef.current || needsCatalogFallback || forceFirestore) &&
       (lastFirestorePullAtRef.current === 0 ||
         (forceFirestore && Date.now() - lastFirestorePullAtRef.current >= 60_000) ||
         Date.now() - lastFirestorePullAtRef.current >= minFirestoreCooldownMs);

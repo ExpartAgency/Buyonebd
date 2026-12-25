@@ -130,6 +130,9 @@ const AIProductVideoStudio = React.lazy(() =>
 const DatabaseUsagePanel = React.lazy(() =>
   import('./DatabaseUsagePanel').then((m) => ({ default: m.DatabaseUsagePanel }))
 );
+const AIWebsiteCommander = React.lazy(() =>
+  import('./AIWebsiteCommander').then((m) => ({ default: m.AIWebsiteCommander }))
+);
 import { PartialOrdersView } from './PartialOrdersView';
 import { AIWebsiteAgentView } from './AIWebsiteAgentView';
 import { LoyaltyRulesPanel } from './LoyaltyRulesPanel';
@@ -21939,6 +21942,14 @@ echo json_encode(['success' => false, 'error' => 'Unknown action']);
           }}
         />
       )}
+
+      {/* GLOBAL VOICE + TEXT AI WEBSITE COMMANDER (Admin-Only Floating Dock) */}
+      <React.Suspense fallback={null}>
+        <AIWebsiteCommander
+          mode="floating"
+          onNavigateTab={(tab) => setActiveTab(tab as AdminTab)}
+        />
+      </React.Suspense>
     </div>
   );
 };

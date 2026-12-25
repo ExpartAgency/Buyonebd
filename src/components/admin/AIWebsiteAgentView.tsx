@@ -28,6 +28,7 @@ import { useStore } from '../../context/StoreContext';
 import { AIAutopilotSettings, AIReviewTask, CourierProvider } from '../../types';
 import { speakClearText, stopAllVoicePlayback } from '../../utils/voiceAudio';
 import { INITIAL_SETTINGS } from '../../data/initialData';
+import { AIWebsiteCommander } from './AIWebsiteCommander';
 
 interface AIWebsiteAgentViewProps {
   onNavigateTab: (tab: string) => void;
@@ -378,6 +379,9 @@ export const AIWebsiteAgentView: React.FC<AIWebsiteAgentViewProps> = ({ onNaviga
           </button>
         </div>
       </div>
+
+      {/* 1B. Live Full-Control Voice + Text AI Website Commander */}
+      <AIWebsiteCommander onNavigateTab={onNavigateTab} mode="embedded" />
 
       {/* 2. Health Score, "Only I Review" Mode & Non-Destructive Backup Bar */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">

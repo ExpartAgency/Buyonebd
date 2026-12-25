@@ -15,6 +15,7 @@ import {
   collection,
   query,
   where,
+  limit,
   type Firestore
 } from 'firebase/firestore';
 import firebaseConfig from '../firebase-applet-config.json';
@@ -166,11 +167,52 @@ export function isTransientFirestoreOfflineError(error: unknown): boolean {
 }
 
 const FIRESTORE_OFFLINE_COOLDOWN_MS = 20000;
+const FIRESTORE_QUOTA_COOLDOWN_MS = 30 * 60 * 1000;
+const FIRESTORE_QUOTA_STORAGE_KEY = 'buyone_fs_quota_until';
 const ADMIN_ROLE_CACHE_TTL_MS = 60000;
 let firestoreConnectionPromise: Promise<boolean> | null = null;
 let firestoreLastOfflineAt = 0;
+let firestoreQuotaBlockedUntil = 0;
 let cachedInitialStorefrontData: { data: Record<string, any> | null; fetchedAt: number } | null = null;
 let cachedAdminCheck: { uid: string; isAdmin: boolean; checkedAt: number } | null = null;
+
+export function isFirestoreQuotaExceededError(error: unknown): boolean {
+  if (!error) return false;
+  const code = String((error as any)?.code || '').toLowerCase();
+  if (code === 'resource-exhausted') return true;
+  const msg = (error instanceof Error ? error.message : String(error)).toLowerCase();
+  return (
+    msg.includes('resource_exhausted') ||
+    msg.includes('resource-exhausted') ||
+    msg.includes('quota exceeded') ||
+    msg.includes('quota limit exceeded') ||
+    msg.includes('free daily read units') ||
+    msg.includes('free daily write units')
+  );
+}
+
+export function markFirestoreQuotaExceeded(): void {
+  firestoreQuotaBlockedUntil = Date.now() + FIRESTORE_QUOTA_COOLDOWN_MS;
+  try {
+    if (typeof sessionStorage !== 'undefined') {
+      sessionStorage.setItem(FIRESTORE_QUOTA_STORAGE_KEY, String(firestoreQuotaBlockedUntil));
+    }
+  } catch {}
+}
+
+export function isFirestoreInQuotaCooldown(): boolean {
+  if (firestoreQuotaBlockedUntil > Date.now()) return true;
+  try {
+    if (typeof sessionStorage !== 'undefined') {
+      const saved = Number(sessionStorage.getItem(FIRESTORE_QUOTA_STORAGE_KEY) || 0);
+      if (saved > Date.now()) {
+        firestoreQuotaBlockedUntil = saved;
+        return true;
+      }
+    }
+  } catch {}
+  return false;
+}
 
 async function canCurrentUserAdministerFirestore(): Promise<boolean> {
   const user = auth.currentUser;
@@ -251,11 +293,16 @@ function decodeFirestoreRestDoc(docJson: any): { id: string; data: Record<string
 }
 
 async function fetchFirestoreRestDoc(docPath: string): Promise<Record<string, any> | null> {
+  if (isFirestoreInQuotaCooldown()) return null;
   if (typeof navigator !== 'undefined' && navigator.onLine === false) return null;
   try {
     const base = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(FIREBASE_PROJECT_ID)}/databases/${encodeURIComponent(FIREBASE_DATABASE_ID)}/documents/${docPath}`;
     const url = firebaseConfig.apiKey ? `${base}?key=${encodeURIComponent(firebaseConfig.apiKey)}` : base;
     const res = await fetch(url, { method: 'GET' });
+    if (res.status === 429) {
+      markFirestoreQuotaExceeded();
+      return null;
+    }
     if (!res.ok) return null;
     const json = await res.json();
     const decoded = decodeFirestoreRestDoc(json);
@@ -266,19 +313,32 @@ async function fetchFirestoreRestDoc(docPath: string): Promise<Record<string, an
 }
 
 async function fetchFirestoreRestCollection(collectionPath: string): Promise<Array<{ id: string; data: Record<string, any> }>> {
+  if (isFirestoreInQuotaCooldown()) return [];
   if (typeof navigator !== 'undefined' && navigator.onLine === false) return [];
   try {
-    const base = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(FIREBASE_PROJECT_ID)}/databases/${encodeURIComponent(FIREBASE_DATABASE_ID)}/documents/${collectionPath}`;
-    const sep = '?';
-    const keyParam = firebaseConfig.apiKey ? `&key=${encodeURIComponent(firebaseConfig.apiKey)}` : '';
-    const url = `${base}${sep}pageSize=300${keyParam}`;
-    const res = await fetch(url, { method: 'GET' });
+    // Use :runQuery (POST) instead of GET /documents/<col> because Enterprise rules enforce query evaluation on runQuery
+    const base = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(FIREBASE_PROJECT_ID)}/databases/${encodeURIComponent(FIREBASE_DATABASE_ID)}/documents:runQuery`;
+    const url = firebaseConfig.apiKey ? `${base}?key=${encodeURIComponent(firebaseConfig.apiKey)}` : base;
+    const res = await fetch(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        structuredQuery: {
+          from: [{ collectionId: collectionPath }],
+          limit: 100
+        }
+      })
+    });
+    if (res.status === 429) {
+      markFirestoreQuotaExceeded();
+      return [];
+    }
     if (!res.ok) return [];
-    const json = await res.json();
-    const docs = Array.isArray(json?.documents) ? json.documents : [];
+    const rows = await res.json();
+    if (!Array.isArray(rows)) return [];
     const out: Array<{ id: string; data: Record<string, any> }> = [];
-    for (const raw of docs) {
-      const parsed = decodeFirestoreRestDoc(raw);
+    for (const row of rows) {
+      const parsed = decodeFirestoreRestDoc(row?.document);
       if (parsed) out.push(parsed);
     }
     return out;
@@ -289,6 +349,7 @@ async function fetchFirestoreRestCollection(collectionPath: string): Promise<Arr
 
 async function testFirestoreConnection(): Promise<boolean> {
   if (typeof window === 'undefined') return true;
+  if (isFirestoreInQuotaCooldown()) return false;
   if (typeof navigator !== 'undefined' && navigator.onLine === false) {
     firestoreLastOfflineAt = Date.now();
     return false;
@@ -305,19 +366,19 @@ async function testFirestoreConnection(): Promise<boolean> {
       };
       return true;
     } catch (error) {
+      if (isFirestoreQuotaExceededError(error)) {
+        markFirestoreQuotaExceeded();
+        return false;
+      }
       if (isTransientFirestoreOfflineError(error)) {
         firestoreLastOfflineAt = Date.now();
       }
-      // Graceful fallback: store sync continues via Firestore REST API + Express API
+      // Graceful fallback: store sync continues via Express / Vercel API
       return false;
     }
   })();
 
   return firestoreConnectionPromise;
-}
-
-if (typeof window !== 'undefined') {
-  void testFirestoreConnection();
 }
 
 export function stripUndefinedDeep<T>(value: T): T {
@@ -590,12 +651,17 @@ export async function deleteOrderFromFirestore(orderId: string): Promise<void> {
 }
 
 export async function fetchOrdersFromFirestore(): Promise<Order[]> {
+  if (isFirestoreInQuotaCooldown()) return [];
   if (!(await canCurrentUserAdministerFirestore())) return [];
   const path = 'orders';
   try {
-    const snap = await getDocs(collection(db, 'orders'));
+    const snap = await getDocs(query(collection(db, 'orders'), limit(200)));
     return snap.docs.map((d) => ({ ...d.data(), id: d.id } as Order));
   } catch (error) {
+    if (isFirestoreQuotaExceededError(error)) {
+      markFirestoreQuotaExceeded();
+      return [];
+    }
     handleFirestoreError(error, OperationType.LIST, path);
   }
 }
@@ -683,8 +749,10 @@ export async function saveStorefrontSettingsToFirestore(
 
 export async function fetchStorefrontSettingsFromFirestore(): Promise<Record<string, any> | null> {
   const path = 'storefront/public';
+  if (isFirestoreInQuotaCooldown()) return null;
   if (typeof window !== 'undefined') {
     await testFirestoreConnection();
+    if (isFirestoreInQuotaCooldown()) return null;
     if (
       cachedInitialStorefrontData &&
       Date.now() - cachedInitialStorefrontData.fetchedAt < 10000
@@ -702,6 +770,10 @@ export async function fetchStorefrontSettingsFromFirestore(): Promise<Record<str
     firestoreLastOfflineAt = 0;
     return snap.exists() ? (snap.data() as Record<string, any>) : null;
   } catch (error) {
+    if (isFirestoreQuotaExceededError(error)) {
+      markFirestoreQuotaExceeded();
+      return null;
+    }
     if (isTransientFirestoreOfflineError(error)) {
       firestoreLastOfflineAt = Date.now();
       return await fetchFirestoreRestDoc(path);
@@ -797,18 +869,24 @@ export async function deleteProductFromFirestore(productId: string): Promise<voi
 
 export async function fetchProductsFromFirestore(): Promise<Product[]> {
   const path = 'products';
+  if (isFirestoreInQuotaCooldown()) return [];
   if (typeof window !== 'undefined') {
     await testFirestoreConnection();
+    if (isFirestoreInQuotaCooldown()) return [];
     if (isFirestoreSdkInOfflineCooldown()) {
       const docs = await fetchFirestoreRestCollection(path);
       return docs.map((d) => ({ ...d.data, id: d.id } as Product));
     }
   }
   try {
-    const snap = await getDocs(collection(db, 'products'));
+    const snap = await getDocs(query(collection(db, 'products'), limit(100)));
     firestoreLastOfflineAt = 0;
     return snap.docs.map((d) => ({ ...d.data(), id: d.id } as Product));
   } catch (error) {
+    if (isFirestoreQuotaExceededError(error)) {
+      markFirestoreQuotaExceeded();
+      return [];
+    }
     if (isTransientFirestoreOfflineError(error)) {
       firestoreLastOfflineAt = Date.now();
       const docs = await fetchFirestoreRestCollection(path);
@@ -878,8 +956,10 @@ export async function deleteReviewFromFirestore(reviewId: string): Promise<void>
 
 export async function fetchApprovedReviewsFromFirestore(): Promise<ProductReview[]> {
   const path = 'reviews';
+  if (isFirestoreInQuotaCooldown()) return [];
   if (typeof window !== 'undefined') {
     await testFirestoreConnection();
+    if (isFirestoreInQuotaCooldown()) return [];
     if (isFirestoreSdkInOfflineCooldown()) {
       const docs = await fetchFirestoreRestCollection(path);
       return docs
@@ -888,11 +968,15 @@ export async function fetchApprovedReviewsFromFirestore(): Promise<ProductReview
     }
   }
   try {
-    const q = query(collection(db, 'reviews'), where('isApproved', '==', true));
+    const q = query(collection(db, 'reviews'), where('isApproved', '==', true), limit(100));
     const snap = await getDocs(q);
     firestoreLastOfflineAt = 0;
     return snap.docs.map((d) => mapFirestoreDocToReview(d.id, d.data()));
   } catch (error) {
+    if (isFirestoreQuotaExceededError(error)) {
+      markFirestoreQuotaExceeded();
+      return [];
+    }
     if (isTransientFirestoreOfflineError(error)) {
       firestoreLastOfflineAt = Date.now();
       const docs = await fetchFirestoreRestCollection(path);
@@ -1941,8 +2025,10 @@ export async function deleteBlogPostFromFirestore(blogId: string): Promise<void>
 }
 
 export async function fetchBlogPostsFromFirestore(publishedOnly = true): Promise<BlogPost[]> {
+  if (isFirestoreInQuotaCooldown()) return [];
   if (typeof window !== 'undefined') {
     await testFirestoreConnection();
+    if (isFirestoreInQuotaCooldown()) return [];
     if (isFirestoreSdkInOfflineCooldown()) {
       const docs = await fetchFirestoreRestCollection('blog_posts');
       const mapped = docs.map((d) => ({ ...d.data, id: d.id } as BlogPost));
@@ -1952,11 +2038,15 @@ export async function fetchBlogPostsFromFirestore(publishedOnly = true): Promise
   try {
     const col = collection(db, 'blog_posts');
     const isAdmin = !publishedOnly ? await canCurrentUserAdministerFirestore() : false;
-    const q = isAdmin ? col : query(col, where('isPublished', '==', true));
+    const q = isAdmin ? query(col, limit(100)) : query(col, where('isPublished', '==', true), limit(100));
     const snap = await getDocs(q);
     firestoreLastOfflineAt = 0;
     return snap.docs.map((d) => ({ ...d.data(), id: d.id } as BlogPost));
   } catch (error) {
+    if (isFirestoreQuotaExceededError(error)) {
+      markFirestoreQuotaExceeded();
+      return [];
+    }
     if (isTransientFirestoreOfflineError(error)) {
       firestoreLastOfflineAt = Date.now();
       const docs = await fetchFirestoreRestCollection('blog_posts');

@@ -17,6 +17,7 @@ import { GoogleGenAI, Type, ThinkingLevel } from '@google/genai';
 import nodemailer from 'nodemailer';
 import mysql from 'mysql2/promise';
 import JSZip from 'jszip';
+import { runAICommander, transcribeCommanderAudio } from './server/aiCommander.js';
 
 dotenv.config();
 
@@ -9953,6 +9954,155 @@ app.post('/api/admin/database/optimize', requireAdminAuth, (req, res) => {
   } catch (err: any) {
     console.error('[Database Optimize] Error:', err?.message || err);
     return res.status(500).json({ error: err?.message || 'Optimization failed.' });
+  }
+});
+
+// Full-Control Admin AI Website Commander (Voice + Text, Function Calling, Bangla + English)
+app.post('/api/admin/commander', requireAdminAuth, async (req, res) => {
+  try {
+    const command = String(req.body?.command || '').trim();
+    const lang = req.body?.lang === 'bn' ? 'bn' : 'en';
+    const confirmedAction = req.body?.confirmedAction;
+    const history = Array.isArray(req.body?.history) ? req.body.history : [];
+
+    if (!command && !confirmedAction) {
+      return res.status(400).json({ success: false, error: 'Command text is required.' });
+    }
+
+    const result = await runAICommander({
+      command: command || `Confirm ${confirmedAction?.action || ''}`,
+      lang,
+      confirmedAction,
+      history,
+      deps: {
+        loadStoreData,
+        saveStoreData,
+        canPersistDisk: true,
+        getDatabaseUsageSummary: () => {
+          const data = loadStoreData() || {};
+          const compactRaw = JSON.stringify(data);
+          const compactBytes = Buffer.byteLength(compactRaw, 'utf-8');
+          const { tmpFiles, dupLibFiles } = findCleanupCandidates(compactRaw);
+          return {
+            store: {
+              compactBytes,
+              totalRecords:
+                (Array.isArray(data.products) ? data.products.length : 0) +
+                (Array.isArray(data.orders) ? data.orders.length : 0) +
+                (Array.isArray(data.customerAccounts) ? data.customerAccounts.length : 0)
+            },
+            tmpCount: tmpFiles.length,
+            dupCount: dupLibFiles.length
+          };
+        },
+        runDatabaseOptimize: (action: string) => {
+          const data = loadStoreData() || {};
+          if (action === 'compact_store') {
+            const before = fs.existsSync(STORE_FILE) ? fs.statSync(STORE_FILE).size : 0;
+            const compactJson = JSON.stringify(data);
+            fs.writeFileSync(STORE_FILE, compactJson, 'utf-8');
+            fs.writeFileSync(STORE_BACKUP_FILE, compactJson, 'utf-8');
+            const after = fs.statSync(STORE_FILE).size;
+            return {
+              ok: true,
+              freedBytes: Math.max(0, before - after),
+              message: `Store compacted safely (${Math.round(before / 1024)} KB → ${Math.round(after / 1024)} KB).`
+            };
+          }
+          if (action === 'prune_logs') {
+            let removed = 0;
+            const cap = 60;
+            for (const key of ['visitorLogs', 'securityLogs', 'autoMarketingLogs', 'pixelEvents']) {
+              if (Array.isArray(data[key]) && data[key].length > cap) {
+                removed += data[key].length - cap;
+                data[key] = data[key].slice(0, cap);
+              }
+            }
+            saveStoreData(data);
+            return {
+              ok: true,
+              message: removed > 0 ? `Pruned ${removed} old log entries safely.` : 'Logs are already compact.'
+            };
+          }
+          if (action === 'clean_temp_media' || action === 'clean_duplicate_media') {
+            const baseDir = path.resolve(GENERATED_MEDIA_DIR);
+            const publicBaseDir = path.resolve(__dirname, 'public', 'generated-media');
+            const { tmpFiles, dupLibFiles } = findCleanupCandidates(JSON.stringify(data));
+            const list = action === 'clean_temp_media' ? tmpFiles : dupLibFiles;
+            let freedBytes = 0;
+            let removedCount = 0;
+            for (const f of list) {
+              const cleaned = path.basename(f.name);
+              [path.resolve(baseDir, cleaned), path.resolve(publicBaseDir, cleaned)].forEach((full, idx) => {
+                const root = idx === 0 ? baseDir : publicBaseDir;
+                if (full.startsWith(root + path.sep) && fs.existsSync(full)) {
+                  try {
+                    if (idx === 0) freedBytes += fs.statSync(full).size;
+                    fs.unlinkSync(full);
+                  } catch {}
+                }
+              });
+              removedCount++;
+            }
+            return {
+              ok: true,
+              freedBytes,
+              message:
+                removedCount > 0
+                  ? `Removed ${removedCount} unused file(s), freed ${Math.round(freedBytes / 1024)} KB.`
+                  : 'No unused temporary or duplicate media files found.'
+            };
+          }
+          return { ok: false, message: `Unknown optimization action: ${action}` };
+        },
+        sendTestEmail: async () => {
+          try {
+            const data = loadStoreData() || {};
+            const smtpCfg = data?.settings?.smtpSettings || {};
+            const recipient = String(smtpCfg.fromEmail || smtpCfg.user || '').trim();
+            if (!recipient || !recipient.includes('@')) {
+              return { ok: false, message: 'No SMTP recipient email is configured yet.' };
+            }
+            const { transporter, fromHeader, host, port } = createSmtpTransporter(smtpCfg);
+            await transporter.verify();
+            await transporter.sendMail({
+              from: fromHeader,
+              to: recipient,
+              subject: 'BuyOne BD AI Commander — SMTP Test Verified ✅',
+              text: 'Your BuyOne BD SMTP server is live and working.'
+            });
+            return { ok: true, message: `Test email sent to ${recipient} via ${host}:${port}.` };
+          } catch (err: any) {
+            return { ok: false, message: err?.message || 'SMTP test failed.' };
+          }
+        }
+      }
+    });
+
+    return res.json(result);
+  } catch (err: any) {
+    console.error('[AI Commander] Error:', err?.message || err);
+    return res.status(500).json({ success: false, error: err?.message || 'AI Commander failed.' });
+  }
+});
+
+app.post('/api/admin/commander/transcribe', requireAdminAuth, async (req, res) => {
+  try {
+    const audioBase64 = String(req.body?.audioBase64 || '').trim();
+    const mimeType = String(req.body?.mimeType || 'audio/webm').trim();
+    const lang = req.body?.lang === 'bn' ? 'bn' : 'en';
+
+    if (!audioBase64 || audioBase64.length < 120) {
+      return res.status(400).json({ success: false, error: 'Audio data required.' });
+    }
+    if (audioBase64.length > 7_000_000) {
+      return res.status(413).json({ success: false, error: 'Audio clip too large.' });
+    }
+
+    const result = await transcribeCommanderAudio({ audioBase64, mimeType, lang });
+    return res.json({ success: true, ...result });
+  } catch (err: any) {
+    return res.status(500).json({ success: false, error: err?.message || 'Transcription failed.' });
   }
 });
 

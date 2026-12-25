@@ -1,4 +1,5 @@
 import { GoogleGenAI, Type } from '@google/genai';
+import { isVerifiedAdminRequestAsync } from './_lib/storeAuth.js';
 
 function buildLocalAgentPlan(params: {
   instruction: string;
@@ -203,6 +204,12 @@ export default async function handler(req: any, res: any) {
   try {
     const body = typeof req.body === 'string' ? JSON.parse(req.body || '{}') : req.body || {};
     const { instruction, role = 'admin', lang = 'bn', context = {} } = body;
+    if (role !== 'customer') {
+      const authorized = await isVerifiedAdminRequestAsync(req);
+      if (!authorized) {
+        return res.status(401).json({ success: false, error: 'Admin authentication required.' });
+      }
+    }
     if (!instruction || !String(instruction).trim()) {
       return res.status(400).json({ success: false, error: 'instruction is required' });
     }
