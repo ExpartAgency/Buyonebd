@@ -16,7 +16,13 @@ import {
   Edit,
   Trash2,
   Plus,
-  X
+  X,
+  Bot,
+  Clock,
+  ShieldCheck,
+  Zap,
+  Loader2,
+  TrendingUp
 } from 'lucide-react';
 import { useStore } from '../../context/StoreContext';
 import { SEOSettings } from '../../types';
@@ -31,7 +37,7 @@ interface SEOManagerViewProps {
 }
 
 export const SEOManagerView: React.FC<SEOManagerViewProps> = ({ onImageUpload }) => {
-  const { settings, updateSettings, saveSettingsChanges, adminLang, addToast } =
+  const { settings, updateSettings, updateProduct, saveSettingsChanges, syncStoreFromServer, adminLang, addToast } =
     useStore();
 
   const at = (bn: string, en: string) => (adminLang === 'en' ? en : bn);
@@ -197,6 +203,15 @@ export const SEOManagerView: React.FC<SEOManagerViewProps> = ({ onImageUpload })
           </button>
         </div>
       </div>
+
+      {/* Autonomous 24/7 AI SEO Agent ("Works While You Sleep") */}
+      <AutonomousSeoAgentPanel
+        at={at}
+        addToast={addToast}
+        syncStoreFromServer={syncStoreFromServer}
+        updateSettings={updateSettings}
+        updateProduct={updateProduct}
+      />
 
       {/* Main Editor + Live Preview Grid */}
       <div className="grid grid-cols-1 xl:grid-cols-12 gap-5">
@@ -697,18 +712,30 @@ const SEOManagerExtras: React.FC<{
     setIsPingingIndex(true);
     try {
       const origin = typeof window !== 'undefined' ? window.location.origin : seo.canonicalUrl || 'https://m.buyonebd.com';
-      const res = await fetch('/api/seo/indexnow', {
+      const payload = JSON.stringify({ url: origin, urls: [`${origin}/`, `${origin}/products`, `${origin}/blogs`, `${origin}/about`, `${origin}/sitemap.xml`] });
+      let res = await fetch('/api/seo/indexnow', {
         method: 'POST',
         headers: getAdminAuthHeaders({ 'Content-Type': 'application/json' }),
-        body: JSON.stringify({ url: origin, urls: [`${origin}/`, `${origin}/about`, `${origin}/sitemap.xml`] })
+        body: payload
       });
-      const data = await res.json();
+      if (res.status === 404) {
+        res = await fetch('/api/admin/seo/indexnow', {
+          method: 'POST',
+          headers: getAdminAuthHeaders({ 'Content-Type': 'application/json' }),
+          body: payload
+        });
+      }
+      const data = await res.json().catch(() => ({}));
       setLastIndexResult(
         data?.ok
-          ? `Indexed (${data.submittedUrls?.length || 3} URLs · ${data.timestamp || 'Just now'})`
-          : 'Ping failed'
+          ? `Indexed (${data.indexedCount || data.submittedUrls?.length || 5} URLs · ${data.status || 'submitted'} · ${data.timestamp || 'Just now'})`
+          : data?.error || 'Ping failed'
       );
-      addToast('success', at('ইনস্ট্যান্ট ইনডেক্সিং সম্পন্ন!', 'Instant Indexing Sent!'), at('Google ও IndexNow পিং পাঠানো হয়েছে।', 'Sitemap & URLs pinged for fast indexing.'));
+      if (data?.ok) {
+        addToast('success', at('ইনস্ট্যান্ট ইনডেক্সিং সম্পন্ন!', 'Instant Indexing Sent!'), at('Google ও IndexNow পিং পাঠানো হয়েছে।', 'Sitemap & URLs pinged for fast indexing.'));
+      } else {
+        addToast('warning', at('ইনডেক্সিং অসম্পূর্ণ', 'Indexing Incomplete'), data?.error || at('আবার চেষ্টা করুন।', 'Please try again.'));
+      }
     } catch {
       addToast('error', at('ইনডেক্সিং ত্রুটি', 'Indexing Failed'), at('সার্ভারের সাথে সংযোগ ব্যর্থ হয়েছে।', 'Could not connect to server.'));
     } finally {
@@ -790,6 +817,409 @@ const SEOManagerExtras: React.FC<{
       {lastIndexResult && (
         <div className="px-3 py-2 rounded-xl bg-emerald-950/50 border border-emerald-700/50 text-[11px] font-mono text-emerald-300">
           ✓ {lastIndexResult}
+        </div>
+      )}
+    </div>
+  );
+};
+
+interface SeoAgentConfigView {
+  enabled: boolean;
+  scheduleMode: '6h' | '12h' | 'daily_night' | 'weekly';
+  nightHourBST: number;
+  autoFixStoreMeta: boolean;
+  autoFixProducts: boolean;
+  autoGenerateBlogs: boolean;
+  autoPublishBlogs: boolean;
+  autoIndexPing: boolean;
+  preserveCustomMeta: boolean;
+}
+
+interface SeoAgentRunView {
+  id: string;
+  trigger: string;
+  finishedAt: string;
+  mode: string;
+  scoreBefore: number;
+  scoreAfter: number;
+  productsOptimized: number;
+  blogCreatedTitle?: string;
+  indexNowStatus: string;
+  indexedUrls: number;
+  summary: string;
+}
+
+interface SeoScoreView {
+  score: number;
+  titleScore: number;
+  descScore: number;
+  keywordsScore: number;
+  technicalScore: number;
+  productsScore: number;
+  blogsScore: number;
+  totalProducts: number;
+  optimizedProducts: number;
+  publishedBlogs: number;
+  issues: string[];
+  wins: string[];
+}
+
+const DEFAULT_AGENT_CFG: SeoAgentConfigView = {
+  enabled: true,
+  scheduleMode: 'daily_night',
+  nightHourBST: 2,
+  autoFixStoreMeta: true,
+  autoFixProducts: true,
+  autoGenerateBlogs: true,
+  autoPublishBlogs: true,
+  autoIndexPing: true,
+  preserveCustomMeta: true
+};
+
+const AutonomousSeoAgentPanel: React.FC<{
+  at: (bn: string, en: string) => string;
+  addToast: (type: 'success' | 'error' | 'info' | 'warning', title: string, message: string) => void;
+  syncStoreFromServer: () => Promise<void>;
+  updateSettings: (partial: any) => void;
+  updateProduct: (id: string, partial: any) => void;
+}> = ({ at, addToast, syncStoreFromServer, updateSettings, updateProduct }) => {
+  const [config, setConfig] = useState<SeoAgentConfigView>(DEFAULT_AGENT_CFG);
+  const [breakdown, setBreakdown] = useState<SeoScoreView | null>(null);
+  const [history, setHistory] = useState<SeoAgentRunView[]>([]);
+  const [lastRunAt, setLastRunAt] = useState<string | null>(null);
+  const [nextRunAt, setNextRunAt] = useState<string | null>(null);
+  const [serverlessMode, setServerlessMode] = useState(false);
+  const [isLoading, setIsLoading] = useState(false);
+  const [isSavingCfg, setIsSavingCfg] = useState(false);
+  const [isRunning, setIsRunning] = useState(false);
+  const [statusNote, setStatusNote] = useState<string>('');
+
+  const loadStatus = async () => {
+    setIsLoading(true);
+    try {
+      const res = await fetch('/api/admin/seo-agent/status', {
+        headers: getAdminAuthHeaders()
+      });
+      if (!res.ok) return;
+      const data = await res.json();
+      if (data?.state?.config) setConfig({ ...DEFAULT_AGENT_CFG, ...data.state.config });
+      if (Array.isArray(data?.state?.runsHistory)) setHistory(data.state.runsHistory);
+      setLastRunAt(data?.state?.lastRunAt || null);
+      setNextRunAt(data?.state?.nextRunAt || null);
+      if (data?.breakdown) setBreakdown(data.breakdown);
+      setServerlessMode(Boolean(data?.serverlessMode));
+    } catch {
+      // Non-blocking
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    void loadStatus();
+  }, []);
+
+  const saveConfig = async (nextCfg: SeoAgentConfigView) => {
+    setConfig(nextCfg);
+    setIsSavingCfg(true);
+    try {
+      const res = await fetch('/api/admin/seo-agent/config', {
+        method: 'POST',
+        headers: getAdminAuthHeaders({ 'Content-Type': 'application/json' }),
+        body: JSON.stringify(nextCfg)
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok && data?.state) {
+        setNextRunAt(data.state.nextRunAt || null);
+        if (data.breakdown) setBreakdown(data.breakdown);
+        addToast(
+          'success',
+          at('SEO এজেন্ট সেটিংস সংরক্ষিত', 'AI SEO Agent Updated'),
+          nextCfg.enabled
+            ? at('আপনার ঘুমের সময়েও স্বয়ংক্রিয়ভাবে র‍্যাংকিং অপ্টিমাইজ হবে।', 'Overnight auto-ranking scheduler is active.')
+            : at('স্বয়ংক্রিয় শিডিউল বন্ধ করা হয়েছে।', 'Auto-ranking schedule paused.')
+        );
+      }
+    } catch {
+      addToast('error', at('সংরক্ষণ ব্যর্থ', 'Save Failed'), at('আবার চেষ্টা করুন।', 'Could not update schedule.'));
+    } finally {
+      setIsSavingCfg(false);
+    }
+  };
+
+  const handleRunNow = async (forceAll = false) => {
+    setIsRunning(true);
+    setStatusNote('');
+    try {
+      const res = await fetch('/api/admin/seo-agent/run', {
+        method: 'POST',
+        headers: getAdminAuthHeaders({ 'Content-Type': 'application/json' }),
+        body: JSON.stringify({ forceAll, useAi: true })
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data?.success) {
+        addToast('warning', at('AI SEO এজেন্ট সতর্কতা', 'AI SEO Agent Notice'), data?.error || at('চালানো যায়নি।', 'Run failed.'));
+        return;
+      }
+
+      if (data.state?.runsHistory) setHistory(data.state.runsHistory);
+      if (data.after) setBreakdown(data.after);
+      setLastRunAt(data.state?.lastRunAt || new Date().toISOString());
+      setNextRunAt(data.state?.nextRunAt || null);
+      setStatusNote(data.run?.summary || 'Optimization completed.');
+
+      // On read-only Vercel serverless, propagate updated SEO tags into live StoreContext state
+      if (data.serverlessMode) {
+        if (data.updatedSeoSettings) {
+          updateSettings({ seoSettings: data.updatedSeoSettings });
+        }
+        if (Array.isArray(data.updatedProductsSeo)) {
+          data.updatedProductsSeo.forEach((item: { id: string; seo: any }) => {
+            if (item?.id && item?.seo) updateProduct(item.id, { seo: item.seo });
+          });
+        }
+      } else {
+        await syncStoreFromServer();
+      }
+
+      addToast(
+        'success',
+        at('AI SEO এজেন্ট সম্পন্ন!', 'AI SEO Agent Finished!'),
+        data.run?.summary || at('ওয়েবসাইটের SEO স্কোর আপডেট হয়েছে।', 'SEO score and tags updated.')
+      );
+    } catch {
+      addToast('error', at('নেটওয়ার্ক ত্রুটি', 'Network Error'), at('সার্ভারের সাথে সংযোগ ব্যর্থ।', 'Could not reach SEO Agent.'));
+    } finally {
+      setIsRunning(false);
+    }
+  };
+
+  const formatTime = (iso: string | null) => {
+    if (!iso) return at('নির্ধারিত নয়', 'Not scheduled');
+    try {
+      return new Date(iso).toLocaleString(undefined, {
+        month: 'short',
+        day: 'numeric',
+        hour: '2-digit',
+        minute: '2-digit'
+      });
+    } catch {
+      return iso;
+    }
+  };
+
+  const score = breakdown?.score ?? 0;
+  const scoreRingColor = score >= 85 ? 'text-emerald-400 border-emerald-500/60' : score >= 65 ? 'text-amber-400 border-amber-500/60' : 'text-rose-400 border-rose-500/60';
+
+  return (
+    <div className="p-5 md:p-6 rounded-3xl bg-gradient-to-br from-slate-900 via-slate-900 to-emerald-950/40 border border-emerald-500/40 space-y-5 shadow-xl">
+      {/* Header Row */}
+      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+        <div className="flex items-start gap-3.5">
+          <div className="w-11 h-11 rounded-2xl bg-gradient-to-br from-emerald-500 to-teal-600 flex items-center justify-center shrink-0 shadow-lg shadow-emerald-600/20">
+            <Bot className="w-5 h-5 text-white" />
+          </div>
+          <div>
+            <h4 className="text-base md:text-lg font-black text-white flex flex-wrap items-center gap-2">
+              <span>{at('২৪/৭ অটোনোমাস AI SEO এজেন্ট (ঘুমিয়ে থাকলেও কাজ করবে)', '24/7 Autonomous AI SEO Agent')}</span>
+              <span
+                className={`px-2 py-0.5 rounded-lg text-[10px] font-black uppercase ${
+                  config.enabled ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/40' : 'bg-slate-800 text-slate-400 border border-slate-700'
+                }`}
+              >
+                {config.enabled ? at('চালু · অটো র‍্যাংকিং', 'Active · Auto-Ranking') : at('বিরতি', 'Paused')}
+              </span>
+            </h4>
+            <p className="text-xs text-slate-400 mt-0.5 max-w-2xl">
+              {at(
+                'প্রতিদিন রাতে স্বয়ংক্রিয়ভাবে স্টোর ও প্রোডাক্টের SEO টাইটেল/ডিসক্রিপশন ঠিক করে, নতুন বাংলা-ইংরেজি ব্লগ লেখে এবং Google/IndexNow পিং করে।',
+                'Automatically optimizes store & product SEO meta tags, publishes buying-guide blog posts linking to your products, and pings IndexNow overnight.'
+              )}
+            </p>
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+          <button
+            type="button"
+            onClick={() => void saveConfig({ ...config, enabled: !config.enabled })}
+            disabled={isSavingCfg}
+            className={`px-3.5 py-2 rounded-xl text-xs font-black border cursor-pointer transition-colors ${
+              config.enabled
+                ? 'bg-emerald-500/15 border-emerald-500/50 text-emerald-300 hover:bg-emerald-500/25'
+                : 'bg-slate-800 border-slate-700 text-slate-300 hover:bg-slate-700'
+            }`}
+          >
+            {config.enabled ? at('অটো-রান: ON', 'Auto-Run: ON') : at('অটো-রান: OFF', 'Auto-Run: OFF')}
+          </button>
+
+          <button
+            type="button"
+            onClick={() => void handleRunNow(false)}
+            disabled={isRunning}
+            className="px-4 py-2 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 hover:brightness-110 text-white text-xs font-black flex items-center gap-1.5 shadow-lg shadow-emerald-600/25 cursor-pointer disabled:opacity-60"
+          >
+            {isRunning ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Zap className="w-3.5 h-3.5" />}
+            <span>{isRunning ? at('SEO অপ্টিমাইজ হচ্ছে...', 'Optimizing SEO...') : at('এখনই AI SEO চালান', 'Run AI SEO Agent Now')}</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => void loadStatus()}
+            disabled={isLoading}
+            className="p-2 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-300 cursor-pointer"
+            title="Refresh SEO Agent status"
+          >
+            <RefreshCw className={`w-3.5 h-3.5 ${isLoading ? 'animate-spin' : ''}`} />
+          </button>
+        </div>
+      </div>
+
+      {/* Live SEO Score & Coverage Row */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
+        <div className={`p-3.5 rounded-2xl bg-slate-950/90 border-2 ${scoreRingColor} flex items-center gap-3`}>
+          <div className="text-3xl font-black leading-none">{score}</div>
+          <div>
+            <p className="text-[11px] font-black text-white flex items-center gap-1">
+              <TrendingUp className="w-3.5 h-3.5" />
+              <span>SEO Score</span>
+            </p>
+            <p className="text-[10px] text-slate-400">out of 100</p>
+          </div>
+        </div>
+
+        <div className="p-3.5 rounded-2xl bg-slate-950/80 border border-slate-800">
+          <p className="text-[10px] font-bold uppercase text-slate-400">{at('প্রোডাক্ট SEO কভারেজ', 'Products Optimized')}</p>
+          <p className="text-lg font-black text-white mt-0.5">
+            {breakdown?.optimizedProducts ?? 0} / {breakdown?.totalProducts ?? 0}
+          </p>
+          <div className="h-1.5 rounded-full bg-slate-800 mt-1.5 overflow-hidden">
+            <div
+              className="h-full bg-emerald-500 transition-all"
+              style={{
+                width: `${breakdown && breakdown.totalProducts > 0 ? Math.round((breakdown.optimizedProducts / breakdown.totalProducts) * 100) : 0}%`
+              }}
+            />
+          </div>
+        </div>
+
+        <div className="p-3.5 rounded-2xl bg-slate-950/80 border border-slate-800">
+          <p className="text-[10px] font-bold uppercase text-slate-400">{at('পাবলিশড SEO ব্লগ', 'Published SEO Blogs')}</p>
+          <p className="text-lg font-black text-sky-300 mt-0.5">{breakdown?.publishedBlogs ?? 0}</p>
+          <p className="text-[10px] text-slate-500 mt-0.5">{at('স্বয়ংক্রিয় বাইয়িং গাইড', 'Organic buying guides')}</p>
+        </div>
+
+        <div className="p-3.5 rounded-2xl bg-slate-950/80 border border-slate-800">
+          <p className="text-[10px] font-bold uppercase text-slate-400 flex items-center gap-1">
+            <Clock className="w-3 h-3 text-amber-400" />
+            <span>{at('সর্বশেষ রান', 'Last Run')}</span>
+          </p>
+          <p className="text-xs font-bold text-white mt-1.5">{lastRunAt ? formatTime(lastRunAt) : at('এখনো হয়নি', 'Not run yet')}</p>
+        </div>
+
+        <div className="p-3.5 rounded-2xl bg-slate-950/80 border border-slate-800">
+          <p className="text-[10px] font-bold uppercase text-slate-400 flex items-center gap-1">
+            <ShieldCheck className="w-3 h-3 text-emerald-400" />
+            <span>{at('পরবর্তী অটো রান', 'Next Auto Run')}</span>
+          </p>
+          <p className="text-xs font-bold text-emerald-300 mt-1.5">{config.enabled ? formatTime(nextRunAt) : at('বন্ধ আছে', 'Paused')}</p>
+        </div>
+      </div>
+
+      {/* Controls Grid */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 pt-1 border-t border-slate-800">
+        <div className="lg:col-span-4 space-y-2">
+          <label className="block text-[11px] font-bold text-slate-300">
+            {at('অটোমেটিক কাজের সময়সূচি', 'Overnight Schedule')}
+          </label>
+          <select
+            value={config.scheduleMode}
+            onChange={(e) => void saveConfig({ ...config, scheduleMode: e.target.value as SeoAgentConfigView['scheduleMode'] })}
+            className="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-700 text-xs font-bold text-white outline-none focus:border-emerald-500"
+          >
+            <option value="daily_night">Daily Overnight (2:00 AM BST)</option>
+            <option value="6h">Every 6 Hours (Aggressive Growth)</option>
+            <option value="12h">Every 12 Hours (Balanced)</option>
+            <option value="weekly">Weekly Full Audit</option>
+          </select>
+          {serverlessMode && (
+            <p className="text-[10px] text-amber-300/90 leading-relaxed">
+              {at(
+                'নোট: Vercel serverless মোডে ম্যানুয়াল ১-ক্লিক রান কাজ করে। রাতভর ব্যাকগ্রাউন্ড অটো-রান চালু রাখতে Node.js সার্ভারে হোস্ট করুন।',
+                'Note: On Vercel serverless, use 1-Click Run Now. Continuous overnight cron runs on the persistent Node.js server.'
+              )}
+            </p>
+          )}
+        </div>
+
+        <div className="lg:col-span-8 grid grid-cols-2 sm:grid-cols-3 gap-2.5 text-xs">
+          {[
+            { key: 'autoFixStoreMeta' as const, bn: 'স্টোর Meta অটো-ফিক্স', en: 'Auto-fix Store Meta' },
+            { key: 'autoFixProducts' as const, bn: 'সব প্রোডাক্ট SEO', en: 'Optimize All Products' },
+            { key: 'autoGenerateBlogs' as const, bn: 'অটো SEO ব্লগ তৈরি', en: 'Auto-Write SEO Blogs' },
+            { key: 'autoPublishBlogs' as const, bn: 'ব্লগ অটো-পাবলিশ', en: 'Auto-Publish Blogs' },
+            { key: 'autoIndexPing' as const, bn: 'IndexNow অটো পিং', en: 'Auto IndexNow Ping' },
+            { key: 'preserveCustomMeta' as const, bn: 'ম্যানুয়াল এডিট রক্ষা', en: 'Keep Manual Edits' }
+          ].map((opt) => (
+            <label
+              key={opt.key}
+              className="flex items-center gap-2 px-3 py-2 rounded-xl bg-slate-950/80 border border-slate-800 hover:border-emerald-600/40 cursor-pointer text-[11px] font-semibold text-slate-200"
+            >
+              <input
+                type="checkbox"
+                checked={config[opt.key]}
+                onChange={(e) => void saveConfig({ ...config, [opt.key]: e.target.checked })}
+                className="accent-emerald-500 rounded"
+              />
+              <span>{at(opt.bn, opt.en)}</span>
+            </label>
+          ))}
+        </div>
+      </div>
+
+      {/* Live Status Banner + Force Re-optimize */}
+      {(statusNote || (breakdown && breakdown.issues.length > 0)) && (
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 px-3.5 py-2.5 rounded-xl bg-slate-950/90 border border-slate-800 text-[11px]">
+          <span className="text-emerald-300 font-semibold">
+            {statusNote
+              ? `✓ ${statusNote}`
+              : `${at('পরবর্তী উন্নতির সুযোগ:', 'Next gains:')} ${breakdown?.issues.slice(0, 2).join(' · ')}`}
+          </span>
+          <button
+            type="button"
+            onClick={() => void handleRunNow(true)}
+            disabled={isRunning}
+            className="text-[11px] font-bold text-amber-300 hover:text-amber-200 whitespace-nowrap cursor-pointer disabled:opacity-50"
+          >
+            {at('সব ট্যাগ নতুন করে সাজান', 'Force Re-optimize All →')}
+          </button>
+        </div>
+      )}
+
+      {/* Recent Autonomous Run History */}
+      {history.length > 0 && (
+        <div className="space-y-2">
+          <p className="text-[11px] font-black text-slate-300 uppercase tracking-wide">
+            {at('সাম্প্রতিক অটোনোমাস SEO লগ', 'Recent Overnight Run History')}
+          </p>
+          <div className="space-y-1.5 max-h-44 overflow-y-auto pr-1">
+            {history.slice(0, 6).map((item) => (
+              <div
+                key={item.id}
+                className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-xl bg-slate-950/80 border border-slate-800 text-[11px]"
+              >
+                <div className="flex items-center gap-2 min-w-0">
+                  <span className="px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-300 font-mono text-[10px] font-bold">
+                    {item.scoreBefore}→{item.scoreAfter}
+                  </span>
+                  <span className="text-slate-200 font-semibold truncate">{item.summary}</span>
+                </div>
+                <span className="text-[10px] font-mono text-slate-500 shrink-0">
+                  {item.trigger === 'overnight_scheduler' ? 'Overnight' : item.trigger === 'voice_command' ? 'Voice' : 'Manual'} · {formatTime(item.finishedAt)}
+                </span>
+              </div>
+            ))}
+          </div>
         </div>
       )}
     </div>

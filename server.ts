@@ -17,7 +17,14 @@ import { GoogleGenAI, Type, ThinkingLevel } from '@google/genai';
 import nodemailer from 'nodemailer';
 import mysql from 'mysql2/promise';
 import JSZip from 'jszip';
-import { runAICommander, transcribeCommanderAudio } from './server/aiCommander.js';
+import { runAICommander, transcribeCommanderAudio } from './api/_lib/aiCommander.js';
+import {
+  calculateSeoScore,
+  computeNextRunIso,
+  ensureSeoAgentState,
+  runAutonomousSeoAgent,
+  sanitizeSeoAgentConfig
+} from './api/_lib/aiSeoAgent.js';
 
 dotenv.config();
 
@@ -495,46 +502,45 @@ function getVisibleCatalogProducts(saved: any): any[] {
 }
 
 // Wrap raw headerless PCM (audio/L16) from Gemini TTS in a valid 44-byte RIFF WAV header
-function ensureWavDataUri(base64Data: string, mimeType = ''): string {
-  try {
-    const cleanMime = String(mimeType || '').toLowerCase();
-    const rawBuf = Buffer.from(base64Data, 'base64');
-    if (rawBuf.length >= 12 && rawBuf.subarray(0, 4).toString('ascii') === 'RIFF') {
-      return `data:audio/wav;base64,${base64Data}`;
-    }
-    if (cleanMime.includes('mp3') || cleanMime.includes('mpeg')) {
-      return `data:audio/mpeg;base64,${base64Data}`;
-    }
-    if (cleanMime.includes('ogg')) {
-      return `data:audio/ogg;base64,${base64Data}`;
-    }
-    // Extract sample rate if specified e.g. audio/L16;codec=pcm;rate=24000
-    const rateMatch = cleanMime.match(/rate=(\d+)/);
-    const sampleRate = rateMatch ? Math.max(8000, Math.min(48000, parseInt(rateMatch[1], 10))) : 24000;
-    const numChannels = 1;
-    const bitsPerSample = 16;
-    const byteRate = sampleRate * numChannels * (bitsPerSample / 8);
-    const blockAlign = numChannels * (bitsPerSample / 8);
-    const dataSize = rawBuf.length;
-    const header = Buffer.alloc(44);
-    header.write('RIFF', 0);
-    header.writeUInt32LE(36 + dataSize, 4);
-    header.write('WAVE', 8);
-    header.write('fmt ', 12);
-    header.writeUInt32LE(16, 16); // PCM subchunk size
-    header.writeUInt16LE(1, 20); // AudioFormat = 1 (PCM)
-    header.writeUInt16LE(numChannels, 22);
-    header.writeUInt32LE(sampleRate, 24);
-    header.writeUInt32LE(byteRate, 28);
-    header.writeUInt16LE(blockAlign, 32);
-    header.writeUInt16LE(bitsPerSample, 34);
-    header.write('data', 36);
-    header.writeUInt32LE(dataSize, 40);
-    const wavBuf = Buffer.concat([header, rawBuf]);
-    return `data:audio/wav;base64,${wavBuf.toString('base64')}`;
-  } catch {
-    return `data:audio/wav;base64,${base64Data}`;
+function pcmL16ToWavBuffer(rawBuf: Buffer, sampleRate = 24000): Buffer {
+  const safeRate = Math.max(8000, Math.min(48000, Math.round(sampleRate || 24000)));
+  const numChannels = 1;
+  const bitsPerSample = 16;
+  const byteRate = safeRate * numChannels * (bitsPerSample / 8);
+  const blockAlign = numChannels * (bitsPerSample / 8);
+  const dataSize = rawBuf.length;
+  const header = Buffer.alloc(44);
+  header.write('RIFF', 0);
+  header.writeUInt32LE(36 + dataSize, 4);
+  header.write('WAVE', 8);
+  header.write('fmt ', 12);
+  header.writeUInt32LE(16, 16); // PCM subchunk size
+  header.writeUInt16LE(1, 20); // AudioFormat = 1 (PCM)
+  header.writeUInt16LE(numChannels, 22);
+  header.writeUInt32LE(safeRate, 24);
+  header.writeUInt32LE(byteRate, 28);
+  header.writeUInt16LE(blockAlign, 32);
+  header.writeUInt16LE(bitsPerSample, 34);
+  header.write('data', 36);
+  header.writeUInt32LE(dataSize, 40);
+  return Buffer.concat([header, rawBuf]);
+}
+
+function ensureWavBuffer(base64Data: string, mimeType = ''): { buffer: Buffer; mime: string } {
+  const cleanMime = String(mimeType || '').toLowerCase();
+  const rawBuf = Buffer.from(base64Data, 'base64');
+  if (rawBuf.length >= 12 && rawBuf.subarray(0, 4).toString('ascii') === 'RIFF') {
+    return { buffer: rawBuf, mime: 'audio/wav' };
   }
+  if (cleanMime.includes('mp3') || cleanMime.includes('mpeg')) {
+    return { buffer: rawBuf, mime: 'audio/mpeg' };
+  }
+  if (cleanMime.includes('ogg')) {
+    return { buffer: rawBuf, mime: 'audio/ogg' };
+  }
+  const rateMatch = cleanMime.match(/rate=(\d+)/);
+  const sampleRate = rateMatch ? parseInt(rateMatch[1], 10) : 24000;
+  return { buffer: pcmL16ToWavBuffer(rawBuf, sampleRate), mime: 'audio/wav' };
 }
 
 // Bounded LRU in-memory audio cache for instant voice playback
@@ -603,6 +609,7 @@ function cleanBanglaForTTS(rawText: string): string {
 
 const VALID_GEMINI_VOICES = new Set(['Kore', 'Puck', 'Charon', 'Fenrir', 'Zephyr', 'Aoede']);
 const ttsModelCooldownUntil = new Map<string, number>();
+const ttsModelTimeoutUntil = new Map<string, number>();
 const ttsModelLastFailAt = new Map<string, number>();
 let lastTtsQuotaWarnAt = 0;
 
@@ -611,6 +618,12 @@ function isTtsQuotaOrRateLimitError(err: any): boolean {
   if (status === 429) return true;
   const msg = String(err?.message || err || '');
   return /429|RESOURCE_EXHAUSTED|quota|rate[- ]?limit/i.test(msg);
+}
+
+function isTtsTimeoutError(err: any): boolean {
+  const name = String(err?.name || '');
+  const msg = String(err?.message || err || '');
+  return name === 'AbortError' || /TTS timeout|timed? ?out|ETIMEDOUT|ECONNRESET|deadline/i.test(msg);
 }
 
 function extractRetryDelaySeconds(err: any): number {
@@ -626,18 +639,116 @@ function extractRetryDelaySeconds(err: any): number {
   return isDailyExhausted ? 900 : 65;
 }
 
+async function runGeminiTtsAttempt(opts: {
+  model: string;
+  text: string;
+  style: string;
+  language: 'bn-BD' | 'en-US';
+  voice: string;
+  stream: boolean;
+  timeoutMs: number;
+}): Promise<{ buffer: Buffer; mime: string } | null> {
+  const requestPayload: any = {
+    model: opts.model,
+    input: [
+      {
+        type: 'text',
+        text: opts.text,
+        annotations: [
+          {
+            type: 'speech_metadata',
+            style: opts.style,
+          },
+        ],
+      },
+    ],
+    response_format: { type: 'audio' },
+    generation_config: {
+      speech_config: [
+        {
+          language: opts.language,
+          voice: opts.voice,
+        },
+      ],
+    },
+    store: false,
+  };
+
+  let timer: ReturnType<typeof setTimeout> | null = null;
+  try {
+    if (!opts.stream) {
+      const response: any = await Promise.race([
+        ttsAi.interactions.create(requestPayload),
+        new Promise((_, reject) => {
+          timer = setTimeout(
+            () => reject(new Error(`TTS timeout (${opts.model})`)),
+            opts.timeoutMs
+          );
+        }),
+      ]);
+      const outputAudio = response?.output_audio;
+      if (outputAudio?.data) {
+        return ensureWavBuffer(outputAudio.data, outputAudio?.mime_type || 'audio/wav');
+      }
+      return null;
+    }
+
+    // Streaming fallback: collects headerless raw L16 PCM (24kHz mono 16-bit LE) deltas with faster TTFB
+    const pcmChunks: Buffer[] = [];
+    let detectedMime = 'audio/l16;rate=24000';
+    const streamTask = (async () => {
+      const eventStream: any = await ttsAi.interactions.create({
+        ...requestPayload,
+        stream: true,
+      });
+      for await (const event of eventStream) {
+        if (event?.event_type === 'step.delta' && event?.delta?.type === 'audio' && event?.delta?.data) {
+          if (event?.delta?.mime_type) detectedMime = String(event.delta.mime_type);
+          pcmChunks.push(Buffer.from(event.delta.data, 'base64'));
+        } else if (event?.event_type === 'error' && event?.error) {
+          throw new Error(String(event.error?.message || event.error));
+        }
+      }
+    })();
+
+    await Promise.race([
+      streamTask,
+      new Promise((_, reject) => {
+        timer = setTimeout(
+          () => reject(new Error(`TTS timeout (${opts.model} stream)`)),
+          opts.timeoutMs
+        );
+      }),
+    ]);
+
+    if (pcmChunks.length === 0) return null;
+    const rawCombined = Buffer.concat(pcmChunks);
+    if (rawCombined.length >= 12 && rawCombined.subarray(0, 4).toString('ascii') === 'RIFF') {
+      return { buffer: rawCombined, mime: 'audio/wav' };
+    }
+    const rateMatch = detectedMime.toLowerCase().match(/rate=(\d+)/);
+    const sampleRate = rateMatch ? parseInt(rateMatch[1], 10) : 24000;
+    return { buffer: pcmL16ToWavBuffer(rawCombined, sampleRate), mime: 'audio/wav' };
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
+
 async function synthesizeHumanVoiceAudio(params: {
   text: string;
   voice?: string;
   style?: string;
   lang?: 'bn' | 'en';
   forceRetry?: boolean;
+  isWarmup?: boolean;
+  timeoutMs?: number;
 }): Promise<{
   audioUrl: string | null;
   model: string;
   cached: boolean;
   fallbackBrowserTts?: boolean;
   quotaExceeded?: boolean;
+  timedOut?: boolean;
   retryAfterSeconds?: number;
   error?: string;
 }> {
@@ -669,84 +780,87 @@ async function synthesizeHumanVoiceAudio(params: {
     };
   }
 
-  // Use Interactions API with explicit bn-BD / en-US language tag for crisp native Bangladeshi pronunciation
-  const candidateModels = ['gemini-3.8-flash-lite-tts', 'gemini-3.8-flash-tts'];
+  const language: 'bn-BD' | 'en-US' = isBangla ? 'bn-BD' : 'en-US';
+  const perAttemptTimeout = Math.max(4500, Math.min(20000, params.timeoutMs ?? (params.isWarmup ? 10000 : 6500)));
+  const overallDeadline = Date.now() + (params.isWarmup ? 15000 : Math.max(10500, perAttemptTimeout + 4500));
+  // Prefer ultra-fast Lite unary, then Lite stream (faster TTFB), then Flash unary only if time remains
+  const attemptPlan: Array<{ model: string; stream: boolean; timeoutMs: number }> = [
+    { model: 'gemini-3.8-flash-lite-tts', stream: false, timeoutMs: perAttemptTimeout },
+    { model: 'gemini-3.8-flash-lite-tts', stream: true, timeoutMs: Math.min(perAttemptTimeout, 5500) },
+    { model: 'gemini-3.8-flash-tts', stream: false, timeoutMs: 6500 },
+  ];
+
   let lastError: any = null;
   let sawQuota = false;
+  let sawTimeout = false;
   let retryAfterSeconds = 0;
+  const skippedQuotaModels = new Set<string>();
 
-  for (const modelName of candidateModels) {
-    const cooldownUntil = ttsModelCooldownUntil.get(modelName) || 0;
-    const lastFailAt = ttsModelLastFailAt.get(modelName) || 0;
+  for (const step of attemptPlan) {
+    if (skippedQuotaModels.has(step.model)) continue;
+    const remainingMs = overallDeadline - Date.now();
+    if (remainingMs < 1500) break;
     const now = Date.now();
-    const canBypassForManualTest = Boolean(params.forceRetry && now - lastFailAt > 45_000);
-    if (now < cooldownUntil && !canBypassForManualTest) {
+    const quotaUntil = ttsModelCooldownUntil.get(step.model) || 0;
+    const timeoutUntil = ttsModelTimeoutUntil.get(step.model) || 0;
+    const lastFailAt = ttsModelLastFailAt.get(step.model) || 0;
+    const canBypassQuota = Boolean(params.forceRetry && now - lastFailAt > 45_000);
+
+    if (now < quotaUntil && !canBypassQuota) {
       sawQuota = true;
-      retryAfterSeconds = Math.max(retryAfterSeconds, Math.ceil((cooldownUntil - now) / 1000));
+      skippedQuotaModels.add(step.model);
+      retryAfterSeconds = Math.max(retryAfterSeconds, Math.ceil((quotaUntil - now) / 1000));
+      continue;
+    }
+    if (now < timeoutUntil && !params.forceRetry && !step.stream) {
+      sawTimeout = true;
       continue;
     }
 
     try {
-      const ttsCall = ttsAi.interactions.create({
-        model: modelName,
-        input: [
-          {
-            type: 'text',
-            text: cleanedText,
-            annotations: [
-              {
-                type: 'speech_metadata',
-                style: humanStylePrompt,
-              },
-            ],
-          },
-        ],
-        response_format: { type: 'audio' },
-        generation_config: {
-          speech_config: [
-            {
-              language: isBangla ? 'bn-BD' : 'en-US',
-              voice: safeVoice,
-            },
-          ],
-        },
-        store: false,
+      const audio = await runGeminiTtsAttempt({
+        model: step.model,
+        text: cleanedText,
+        style: humanStylePrompt,
+        language,
+        voice: safeVoice,
+        stream: step.stream,
+        timeoutMs: Math.min(step.timeoutMs, remainingMs),
       });
 
-      const response: any = await Promise.race([
-        ttsCall,
-        new Promise((_, reject) => setTimeout(() => reject(new Error(`TTS timeout (${modelName})`)), 3500))
-      ]);
-
-      const outputAudio = response?.output_audio;
-      const base64Audio = outputAudio?.data;
-      if (base64Audio) {
-        ttsModelCooldownUntil.delete(modelName);
-        const audioUrl = ensureWavDataUri(base64Audio, outputAudio?.mime_type || 'audio/wav');
+      if (audio?.buffer?.length) {
+        ttsModelCooldownUntil.delete(step.model);
+        ttsModelTimeoutUntil.delete(step.model);
+        const audioUrl = `data:${audio.mime};base64,${audio.buffer.toString('base64')}`;
         setBoundedAudioCache(cacheKey, audioUrl);
-        return { audioUrl, model: modelName, cached: false };
+        return { audioUrl, model: step.stream ? `${step.model}:stream` : step.model, cached: false };
       }
     } catch (err: any) {
       lastError = err;
       const errMsg = String(err?.message || '');
       if (isTtsQuotaOrRateLimitError(err)) {
         sawQuota = true;
+        skippedQuotaModels.add(step.model);
         const delaySecs = extractRetryDelaySeconds(err);
         retryAfterSeconds = Math.max(retryAfterSeconds, delaySecs);
-        ttsModelLastFailAt.set(modelName, Date.now());
-        ttsModelCooldownUntil.set(modelName, Date.now() + delaySecs * 1000);
+        ttsModelLastFailAt.set(step.model, Date.now());
+        ttsModelCooldownUntil.set(step.model, Date.now() + delaySecs * 1000);
         continue;
       }
-      if (/TTS timeout/i.test(errMsg)) {
-        ttsModelLastFailAt.set(modelName, Date.now());
-        ttsModelCooldownUntil.set(modelName, Date.now() + 90 * 1000);
-        retryAfterSeconds = Math.max(retryAfterSeconds, 90);
+      if (isTtsTimeoutError(err)) {
+        sawTimeout = true;
+        if (!params.isWarmup) {
+          // Short 12s timeout guard (never poisons quota status)
+          ttsModelTimeoutUntil.set(step.model, Date.now() + 12 * 1000);
+        }
+        console.warn(`[TTS] ${step.model}${step.stream ? ' (stream)' : ''} timed out after ${step.timeoutMs}ms`);
+        continue;
       }
-      console.warn(`[TTS] ${modelName} unavailable:`, errMsg || 'Unknown error');
+      console.warn(`[TTS] ${step.model} unavailable:`, errMsg || 'Unknown error');
     }
   }
 
-  if (sawQuota) {
+  if (sawQuota && !sawTimeout) {
     if (Date.now() - lastTtsQuotaWarnAt > 15 * 60 * 1000) {
       lastTtsQuotaWarnAt = Date.now();
       console.warn('[TTS] Gemini TTS quota limit reached; using instant browser voice synthesis fallback.');
@@ -757,6 +871,7 @@ async function synthesizeHumanVoiceAudio(params: {
       cached: false,
       fallbackBrowserTts: true,
       quotaExceeded: true,
+      timedOut: false,
       retryAfterSeconds: retryAfterSeconds || 65,
       error: 'Gemini TTS rate limit reached; using browser voice fallback.'
     };
@@ -767,8 +882,11 @@ async function synthesizeHumanVoiceAudio(params: {
     model: 'browser-fallback',
     cached: false,
     fallbackBrowserTts: true,
-    quotaExceeded: false,
-    error: lastError?.message || 'No audio returned from Gemini TTS'
+    quotaExceeded: sawQuota,
+    timedOut: sawTimeout,
+    error: sawTimeout
+      ? 'Gemini TTS timed out — falling back to browser voice.'
+      : lastError?.message || 'No audio returned from Gemini TTS'
   };
 }
 
@@ -818,7 +936,7 @@ app.post('/api/tts', async (req, res) => {
 });
 
 // Sample preview for instant voice test in Admin Dashboard & Call preview
-app.get('/api/tts/sample', async (req, res) => {
+async function handleTtsSample(req: any, res: any) {
   try {
     const reqVoice = String(req.query?.voice || 'Aoede');
     const reqGender = String(req.query?.gender || '').toLowerCase();
@@ -858,6 +976,26 @@ app.get('/api/tts/sample', async (req, res) => {
       error: err?.message || 'TTS unavailable'
     });
   }
+}
+
+app.get('/api/tts/sample', handleTtsSample);
+app.get('/api/tts', handleTtsSample);
+
+// Serve favicon cleanly to prevent browser /favicon.ico 404 console errors
+app.get('/favicon.ico', (_req, res) => {
+  const favCandidates = [
+    path.join(__dirname, 'public', 'generated-media', 'brand-favicon-81ee0c410325f397.png'),
+    path.join(GENERATED_MEDIA_DIR, 'brand-favicon-81ee0c410325f397.png'),
+    path.join(__dirname, 'public', 'favicon.ico')
+  ];
+  for (const cand of favCandidates) {
+    if (fs.existsSync(cand)) {
+      res.setHeader('Content-Type', cand.endsWith('.png') ? 'image/png' : 'image/x-icon');
+      res.setHeader('Cache-Control', 'public, max-age=86400');
+      return res.sendFile(cand);
+    }
+  }
+  return res.status(204).end();
 });
 
 // Ensure customer-facing chat/AI replies remain polite, brand-aligned, and never mention internal/prohibited terms
@@ -6339,6 +6477,71 @@ app.post('/api/seo/indexnow', requireAdminAuth, async (req, res) => {
   }
 });
 
+// =====================================================================
+// AUTONOMOUS 24/7 AI SEO AGENT ("Works While You Sleep")
+// =====================================================================
+let seoAgentRunInFlight = false;
+
+app.get('/api/admin/seo-agent/status', requireAdminAuth, (_req, res) => {
+  const saved = loadStoreData() || {};
+  const state = ensureSeoAgentState(saved);
+  const breakdown = calculateSeoScore(saved);
+  return res.json({
+    success: true,
+    state,
+    breakdown,
+    serverlessMode: false
+  });
+});
+
+app.post('/api/admin/seo-agent/config', requireAdminAuth, (req, res) => {
+  const saved = loadStoreData() || {};
+  const state = ensureSeoAgentState(saved);
+  state.config = sanitizeSeoAgentConfig(req.body, state.config);
+  state.nextRunAt = computeNextRunIso(state.config);
+  saved.seoAgentState = state;
+  saved.storeDataVersion = Number(saved.storeDataVersion || 0) + 1;
+  saved.lastUpdated = new Date().toISOString();
+  saveStoreData(saved);
+  return res.json({
+    success: true,
+    state,
+    breakdown: calculateSeoScore(saved),
+    serverlessMode: false
+  });
+});
+
+app.post('/api/admin/seo-agent/run', requireAdminAuth, async (req, res) => {
+  if (seoAgentRunInFlight) {
+    return res.status(409).json({ success: false, error: 'AI SEO Agent is already running. Please wait a few seconds.' });
+  }
+  seoAgentRunInFlight = true;
+  try {
+    const saved = loadStoreData() || {};
+    const result = await runAutonomousSeoAgent({
+      storeData: saved,
+      trigger: 'manual',
+      forceAll: Boolean(req.body?.forceAll),
+      useAi: req.body?.useAi !== false
+    });
+    saveStoreData(saved);
+    return res.json({
+      success: true,
+      run: result.run,
+      state: result.state,
+      before: result.before,
+      after: result.after,
+      changed: result.changed,
+      serverlessMode: false
+    });
+  } catch (err: any) {
+    console.error('[AI SEO Agent] Run error:', err?.message || err);
+    return res.status(500).json({ success: false, error: err?.message || 'AI SEO Agent run failed.' });
+  } finally {
+    seoAgentRunInFlight = false;
+  }
+});
+
 // Live Google Merchant Center XML Feed & Meta / TikTok Catalog CSV Feed
 app.get('/api/feeds/google-merchant.xml', (req, res) => {
   const saved = loadStoreData() || {};
@@ -9151,6 +9354,24 @@ function buildAmbientMusicExpr(preset: string): string | null {
     case 'warm':
       // Soft inviting acoustic-style chord swell
       return '0.20*sin(2*PI*196.00*t)+0.15*sin(2*PI*246.94*t)*(0.75+0.25*sin(2*PI*0.5*t))+0.12*sin(2*PI*293.66*t)+0.07*sin(2*PI*392.00*t)';
+    case 'corporate':
+      // Clean modern tech/business pulse (D major airy triad)
+      return '0.18*sin(2*PI*146.83*t)*(0.7+0.3*sin(2*PI*1.5*t))+0.13*sin(2*PI*220.00*t)+0.10*sin(2*PI*293.66*t)*(0.6+0.4*cos(2*PI*3*t))+0.06*sin(2*PI*369.99*t)';
+    case 'islamic':
+      // Serene calm warm harmonic drone & gentle fifths (great for books, Ramadan, modest gifts)
+      return '0.22*sin(2*PI*130.81*t)*(0.82+0.18*sin(2*PI*0.25*t))+0.16*sin(2*PI*196.00*t)*(0.78+0.22*cos(2*PI*0.2*t))+0.09*sin(2*PI*261.63*t)*(0.5+0.5*sin(2*PI*0.4*t))';
+    case 'festive':
+      // Bright celebratory Eid/festival pentatonic chime bounce
+      return '0.18*sin(2*PI*261.63*t)*(0.55+0.45*sin(2*PI*2.5*t))+0.14*sin(2*PI*329.63*t)*(0.55+0.45*sin(2*PI*3.5*t))+0.11*sin(2*PI*392.00*t)+0.08*sin(2*PI*440.00*t)*(0.5+0.5*cos(2*PI*2*t))+0.06*sin(2*PI*523.25*t)';
+    case 'lofi':
+      // Chill relaxed mellow Rhodes-style chord bed (F major 7)
+      return '0.19*sin(2*PI*174.61*t)*(0.8+0.2*sin(2*PI*0.6*t))+0.14*sin(2*PI*220.00*t)+0.11*sin(2*PI*261.63*t)*(0.7+0.3*sin(2*PI*1.1*t))+0.07*sin(2*PI*329.63*t)';
+    case 'cinematic':
+      // Dramatic deep rising swell (C minor hero feel)
+      return '0.24*sin(2*PI*98.00*t)*(0.7+0.3*sin(2*PI*0.3*t))+0.15*sin(2*PI*146.83*t)*(0.6+0.4*sin(2*PI*0.45*t))+0.10*sin(2*PI*196.00*t)+0.07*sin(2*PI*233.08*t)*(0.5+0.5*cos(2*PI*0.6*t))';
+    case 'minimal':
+      // Ultra-soft airy studio background pad
+      return '0.14*sin(2*PI*220.00*t)*(0.85+0.15*sin(2*PI*0.3*t))+0.10*sin(2*PI*329.63*t)*(0.85+0.15*cos(2*PI*0.25*t))+0.06*sin(2*PI*440.00*t)';
     default:
       return null;
   }
@@ -9176,18 +9397,130 @@ app.post('/api/admin/ai-video/script', requireAdminAuth, async (req, res) => {
     const tone = String(req.body?.tone || 'energetic').trim().slice(0, 40);
     const aspectRatio = String(req.body?.aspectRatio || '9:16').trim();
 
-    if (!process.env.GEMINI_API_KEY) {
-      return res.status(503).json({
-        error: 'GEMINI_API_KEY is not configured on the server. Write or edit your script manually below.'
-      });
-    }
-
     const effectivePrice = offerPrice > 0 && offerPrice < price ? offerPrice : price;
     const discountPct =
       price > 0 && offerPrice > 0 && offerPrice < price
         ? Math.round(((price - offerPrice) / price) * 100)
         : 0;
     const approxWords = Math.max(14, Math.min(110, Math.round(durationSec * 2.2)));
+
+    const buildLocalFallbackScript = () => {
+      const priceTextBn = effectivePrice > 0 ? `মাত্র ${effectivePrice} টাকা` : 'সেরা অফার প্রাইস';
+      const priceTextEn = effectivePrice > 0 ? `only ৳${effectivePrice.toLocaleString()}` : 'our best offer price';
+      const discTextBn = discountPct > 0 ? ` ${discountPct}% ছাড়ে` : '';
+      const discTextEn = discountPct > 0 ? ` (${discountPct}% OFF)` : '';
+      const badge = discountPct > 0 ? `${discountPct}% OFF` : tone === 'urgent' ? 'FLASH DEAL' : 'HOT DEAL';
+
+      const sceneTemplatesBn = [
+        {
+          headline: productName.slice(0, 42),
+          subline: effectivePrice > 0 ? `৳${effectivePrice.toLocaleString()}${discountPct > 0 ? ` · ${discountPct}% ছাড়` : ''}` : 'সেরা মানের পণ্য',
+          caption: `${productName} — এখন BuyOne BD-তে!`
+        },
+        {
+          headline: tone === 'luxury' ? 'প্রিমিয়াম ডিজাইন ও ফিনিশ' : '১০০% অরিজিনাল কোয়ালিটি',
+          subline: 'যাচাইকৃত স্টক · নিশ্চিন্ত কেনাকাটা',
+          caption: 'হাতে পেয়ে দেখে তারপর পেমেন্ট করুন'
+        },
+        {
+          headline: 'সারাদেশে দ্রুত ডেলিভারি',
+          subline: '৬৪ জেলায় ক্যাশ অন ডেলিভারি',
+          caption: 'ঢাকায় ২৪ ঘন্টায়, বাইরে ৪৮-৭২ ঘন্টায়'
+        },
+        {
+          headline: 'স্টক সীমিত — আজই অর্ডার করুন',
+          subline: priceTextBn,
+          caption: 'ইনবক্স করুন অথবা ওয়েবসাইটে অর্ডার করুন'
+        }
+      ];
+
+      const sceneTemplatesMix = [
+        {
+          headline: `${productName.slice(0, 38)}`,
+          subline: effectivePrice > 0 ? `Only ৳${effectivePrice.toLocaleString()}${discTextEn}` : 'Best Deal Alert!',
+          caption: `BuyOne BD থেকে Best Deal!`
+        },
+        {
+          headline: '100% Original Quality',
+          subline: 'Premium Finish & Checked Stock',
+          caption: 'প্রিমিয়াম কোয়ালিটি গ্যারান্টি'
+        },
+        {
+          headline: 'Cash on Delivery Nationwide',
+          subline: '64 Districts Fast Shipping',
+          caption: 'হাতে পেয়ে টাকা দিন!'
+        },
+        {
+          headline: 'Limited Stock — Order Now',
+          subline: 'Fast Checkout at m.buyonebd.com',
+          caption: 'এখনই অর্ডার করুন BuyOne BD-তে!'
+        }
+      ];
+
+      const sceneTemplatesEn = [
+        {
+          headline: productName.slice(0, 42),
+          subline: effectivePrice > 0 ? `Now ৳${effectivePrice.toLocaleString()}${discTextEn}` : 'Featured Best Seller',
+          caption: `Discover ${productName} at BuyOne BD`
+        },
+        {
+          headline: '100% Authentic Quality',
+          subline: 'Quality-Checked Before Dispatch',
+          caption: 'Premium craftsmanship you can trust'
+        },
+        {
+          headline: 'Cash on Delivery Across BD',
+          subline: 'Fast 64-District Delivery',
+          caption: 'Pay only when it arrives at your door'
+        },
+        {
+          headline: 'Order Before Stock Ends',
+          subline: `Shop at m.buyonebd.com`,
+          caption: 'Limited offer available today!'
+        }
+      ];
+
+      const baseScenes =
+        lang === 'en' ? sceneTemplatesEn : lang === 'mix' ? sceneTemplatesMix : sceneTemplatesBn;
+      const scenes = Array.from({ length: sceneCount }, (_, idx) => baseScenes[idx % baseScenes.length]);
+
+      if (lang === 'en') {
+        return {
+          hookLine: discountPct > 0 ? `Stop scrolling — ${discountPct}% OFF today!` : `Upgrade your day with ${productName.slice(0, 34)}!`,
+          voiceoverScript: `Meet ${productName} from BuyOne BD. Get authentic ${category} quality for ${priceTextEn}${discTextEn}, with fast Cash on Delivery across all 64 districts in Bangladesh. Order now at BuyOne BD before stock runs out!`,
+          badgeText: badge,
+          ctaText: 'Order Now — Cash on Delivery',
+          scenes,
+          socialCaption: `🔥 ${productName} — ${priceTextEn}${discTextEn}!\n✅ 100% Original Quality\n🚚 Cash on Delivery (64 Districts)\n🛒 Order now: https://m.buyonebd.com\n#BuyOneBD #OnlineShoppingBD #CashOnDelivery #Bangladesh`
+        };
+      }
+      if (lang === 'mix') {
+        return {
+          hookLine: discountPct > 0 ? `Best Deal! আজকে ${discountPct}% OFF!` : `${productName.slice(0, 36)} — Best Deal!`,
+          voiceoverScript: `BuyOne BD-তে চলে এলো ${productName}! অরিজিনাল কোয়ালিটি এখন পাচ্ছেন ${priceTextBn}${discTextBn}। সারাদেশে ৬৪ জেলায় fast Cash on Delivery। স্টক শেষ হওয়ার আগেই এখনই Order Now করুন!`,
+          badgeText: badge,
+          ctaText: 'Order Now — ক্যাশ অন ডেলিভারি',
+          scenes,
+          socialCaption: `🔥 ${productName} — ${priceTextBn}${discTextBn}!\n✅ 100% Original Guarantee\n🚚 64 Districts Cash on Delivery\n🛒 Order: https://m.buyonebd.com\n#BuyOneBD #OnlineShopBD #SmartDealsBD`
+        };
+      }
+      return {
+        hookLine: discountPct > 0 ? `দারুণ অফার! আজকে ${discountPct}% ছাড়!` : `${productName.slice(0, 38)} — সেরা অফার!`,
+        voiceoverScript: `বাইওয়ান বিডি থেকে নিয়ে এলাম ${productName}। প্রিমিয়াম কোয়ালিটির এই পণ্যটি এখন পাচ্ছেন ${priceTextBn}${discTextBn}। ঢাকার ভেতরে ২৪ ঘন্টা এবং সারাদেশে দ্রুত ক্যাশ অন ডেলিভারি সুবিধা। স্টক শেষ হওয়ার আগেই এখনই অর্ডার করুন!`,
+        badgeText: badge,
+        ctaText: 'এখনই অর্ডার করুন — ক্যাশ অন ডেলিভারি',
+        scenes,
+        socialCaption: `🔥 ${productName} — ${priceTextBn}${discTextBn}!\n✅ ১০০% অরিজিনাল কোয়ালিটি\n🚚 সারাদেশে ক্যাশ অন ডেলিভারি\n🛒 অর্ডার করুন: https://m.buyonebd.com\n#BuyOneBD #OnlineShoppingBD #Bangladesh`
+      };
+    };
+
+    if (!process.env.GEMINI_API_KEY) {
+      return res.json({
+        model: 'smart-local-script',
+        fallback: true,
+        script: buildLocalFallbackScript()
+      });
+    }
 
     const langDirective =
       lang === 'bn'
@@ -9236,22 +9569,24 @@ app.post('/api/admin/ai-video/script', requireAdminAuth, async (req, res) => {
     };
 
     const candidateModels = ['gemini-3.5-flash-lite', 'gemini-helium'];
-    let lastErr: any = null;
     for (const modelName of candidateModels) {
       try {
-        const interaction = await ai.interactions.create({
-          model: modelName,
-          system_instruction:
-            'You are a top Bangladeshi e-commerce video ad scriptwriter. Return clean JSON matching the requested schema.',
-          input: prompt,
-          response_format: {
-            type: 'text',
-            mime_type: 'application/json',
-            schema
-          },
-          store: false
-        });
-        const rawText = interaction.output_text?.trim() || '';
+        const interaction: any = await Promise.race([
+          ai.interactions.create({
+            model: modelName,
+            system_instruction:
+              'You are a top Bangladeshi e-commerce video ad scriptwriter. Return clean JSON matching the requested schema.',
+            input: prompt,
+            response_format: {
+              type: 'text',
+              mime_type: 'application/json',
+              schema
+            },
+            store: false
+          }),
+          new Promise<never>((_, reject) => setTimeout(() => reject(new Error('script_timeout')), 14000))
+        ]);
+        const rawText = interaction?.output_text?.trim() || '';
         if (rawText) {
           const parsed = JSON.parse(rawText);
           return res.json({
@@ -9273,18 +9608,15 @@ app.post('/api/admin/ai-video/script', requireAdminAuth, async (req, res) => {
           });
         }
       } catch (err: any) {
-        lastErr = err;
         console.warn(`[AI Video Script] ${modelName} error:`, err?.message || err);
       }
     }
 
-    const msg = String(lastErr?.message || 'Unable to generate script right now.');
-    const isQuota = /429|RESOURCE_EXHAUSTED|quota|rate limit/i.test(msg);
-    return res.status(isQuota ? 429 : 502).json({
-      error: isQuota
-        ? 'Gemini script rate limit reached. Please retry shortly or type your script manually.'
-        : msg,
-      quotaExceeded: isQuota
+    // Never fail the user workflow — gracefully deliver a polished local BD ad script
+    return res.json({
+      model: 'smart-local-script',
+      fallback: true,
+      script: buildLocalFallbackScript()
     });
   } catch (err: any) {
     console.error('[AI Video Script] Fatal:', err?.message || err);
@@ -9292,7 +9624,7 @@ app.post('/api/admin/ai-video/script', requireAdminAuth, async (req, res) => {
   }
 });
 
-// 2) AI Neural Voiceover Generator (saves WAV cleanly inside data/generated-media/)
+// 2) AI Neural Voiceover Generator (saves valid RIFF WAV cleanly inside data/generated-media/)
 app.post('/api/admin/ai-video/voiceover', requireAdminAuth, async (req, res) => {
   try {
     const rawText = String(req.body?.text || '').trim().slice(0, 1200);
@@ -9304,6 +9636,7 @@ app.post('/api/admin/ai-video/voiceover', requireAdminAuth, async (req, res) => 
     const rawLang = String(req.body?.lang || 'bn').toLowerCase();
     const isBangla = rawLang !== 'en' && (rawLang === 'bn' || /[\u0980-\u09FF]/.test(rawText));
     const stylePreset = String(req.body?.style || 'energetic').trim().toLowerCase();
+    const modelPref = String(req.body?.modelPreference || 'auto').trim().toLowerCase();
     const forceRetry = Boolean(req.body?.forceRetry);
 
     const styleMap: Record<string, string> = {
@@ -9318,74 +9651,86 @@ app.post('/api/admin/ai-video/voiceover', requireAdminAuth, async (req, res) => 
         : 'Calm, refined luxury brand voiceover speaking smooth, poised English with cinematic studio warmth.',
       urgent: isBangla
         ? 'Exciting flash-sale Bangladeshi announcer with crisp high energy, clear numbers and pricing, building immediate excitement without shouting.'
-        : 'Exciting flash-sale commercial announcer with crisp energy, clear pricing emphasis, and engaging momentum.'
+        : 'Exciting flash-sale commercial announcer with crisp energy, clear pricing emphasis, and engaging momentum.',
+      storytelling: isBangla
+        ? 'Gentle, captivating Bangladeshi storyteller speaking natural expressive Bengali with smooth rhythm and emotional warmth.'
+        : 'Gentle, captivating storyteller narrator speaking warm expressive English with natural pacing.'
     };
     const styleInstruction = styleMap[stylePreset] || styleMap.energetic;
 
     if (!process.env.GEMINI_API_KEY) {
       return res.status(503).json({
         error: 'GEMINI_API_KEY is not configured. Upload or record your own voiceover audio below.',
-        quotaExceeded: false
+        quotaExceeded: false,
+        timedOut: false
       });
     }
 
     const cleanedText = cleanBanglaForTTS(rawText);
-    const candidateModels = ['gemini-3.8-flash-lite-tts', 'gemini-3.8-flash-tts'];
+    const language: 'bn-BD' | 'en-US' = isBangla ? 'bn-BD' : 'en-US';
+
+    // Smart attempt plan with streaming L16 PCM fallback so long Bangla scripts never stall out
+    const attemptPlan: Array<{ model: string; stream: boolean; timeoutMs: number }> =
+      modelPref === 'lite'
+        ? [
+            { model: 'gemini-3.8-flash-lite-tts', stream: false, timeoutMs: 24000 },
+            { model: 'gemini-3.8-flash-lite-tts', stream: true, timeoutMs: 28000 }
+          ]
+        : modelPref === 'flash'
+        ? [
+            { model: 'gemini-3.8-flash-tts', stream: false, timeoutMs: 28000 },
+            { model: 'gemini-3.8-flash-tts', stream: true, timeoutMs: 32000 },
+            { model: 'gemini-3.8-flash-lite-tts', stream: true, timeoutMs: 24000 }
+          ]
+        : [
+            { model: 'gemini-3.8-flash-lite-tts', stream: false, timeoutMs: 22000 },
+            { model: 'gemini-3.8-flash-lite-tts', stream: true, timeoutMs: 26000 },
+            { model: 'gemini-3.8-flash-tts', stream: false, timeoutMs: 28000 },
+            { model: 'gemini-3.8-flash-tts', stream: true, timeoutMs: 30000 }
+          ];
+
     let lastError: any = null;
     let sawQuota = false;
+    let sawTimeout = false;
     let retryAfterSeconds = 0;
+    const skippedQuotaModels = new Set<string>();
 
-    for (const modelName of candidateModels) {
-      const cooldownUntil = ttsModelCooldownUntil.get(modelName) || 0;
-      const lastFailAt = ttsModelLastFailAt.get(modelName) || 0;
+    for (const step of attemptPlan) {
+      if (skippedQuotaModels.has(step.model)) continue;
       const now = Date.now();
-      const canBypass = forceRetry && now - lastFailAt > 45_000;
-      if (now < cooldownUntil && !canBypass) {
+      const quotaUntil = ttsModelCooldownUntil.get(step.model) || 0;
+      const lastFailAt = ttsModelLastFailAt.get(step.model) || 0;
+      const canBypassQuota = forceRetry && now - lastFailAt > 25_000;
+      if (now < quotaUntil && !canBypassQuota) {
         sawQuota = true;
-        retryAfterSeconds = Math.max(retryAfterSeconds, Math.ceil((cooldownUntil - now) / 1000));
+        skippedQuotaModels.add(step.model);
+        retryAfterSeconds = Math.max(retryAfterSeconds, Math.ceil((quotaUntil - now) / 1000));
         continue;
       }
 
       try {
-        const ttsCall = ttsAi.interactions.create({
-          model: modelName,
-          input: [
-            {
-              type: 'text',
-              text: cleanedText,
-              annotations: [{ type: 'speech_metadata', style: styleInstruction }]
-            }
-          ],
-          response_format: { type: 'audio' },
-          generation_config: {
-            speech_config: [
-              {
-                language: isBangla ? 'bn-BD' : 'en-US',
-                voice: safeVoice
-              }
-            ]
-          },
-          store: false
+        const audio = await runGeminiTtsAttempt({
+          model: step.model,
+          text: cleanedText,
+          style: styleInstruction,
+          language,
+          voice: safeVoice,
+          stream: step.stream,
+          timeoutMs: step.timeoutMs
         });
 
-        const response: any = await Promise.race([
-          ttsCall,
-          new Promise((_, reject) => setTimeout(() => reject(new Error(`TTS timeout (${modelName})`)), 18000))
-        ]);
-
-        const outputAudio = response?.output_audio;
-        if (outputAudio?.data) {
-          ttsModelCooldownUntil.delete(modelName);
-          const wavBuf = Buffer.from(outputAudio.data, 'base64');
-          const hash = crypto.createHash('sha1').update(wavBuf).digest('hex').slice(0, 14);
+        if (audio?.buffer?.length) {
+          ttsModelCooldownUntil.delete(step.model);
+          ttsModelTimeoutUntil.delete(step.model);
+          const hash = crypto.createHash('sha1').update(audio.buffer).digest('hex').slice(0, 14);
           const filename = `ai-vo-${hash}.wav`;
           const outPath = path.join(GENERATED_MEDIA_DIR, filename);
-          await fs.promises.writeFile(outPath, wavBuf);
+          await fs.promises.writeFile(outPath, audio.buffer);
           const durationSec = await probeMediaDurationSec(outPath);
           return res.json({
             audioUrl: `/generated-media/${filename}`,
             filename,
-            model: modelName,
+            model: step.stream ? `${step.model} (stream)` : step.model,
             voice: safeVoice,
             durationSec: durationSec || Math.max(3, Math.round(cleanedText.split(/\s+/).length / 2.2))
           });
@@ -9395,33 +9740,45 @@ app.post('/api/admin/ai-video/voiceover', requireAdminAuth, async (req, res) => 
         const errMsg = String(err?.message || '');
         if (isTtsQuotaOrRateLimitError(err)) {
           sawQuota = true;
+          skippedQuotaModels.add(step.model);
           const delaySecs = extractRetryDelaySeconds(err);
           retryAfterSeconds = Math.max(retryAfterSeconds, delaySecs);
-          ttsModelLastFailAt.set(modelName, Date.now());
-          ttsModelCooldownUntil.set(modelName, Date.now() + delaySecs * 1000);
+          ttsModelLastFailAt.set(step.model, Date.now());
+          ttsModelCooldownUntil.set(step.model, Date.now() + delaySecs * 1000);
           continue;
         }
-        if (/TTS timeout/i.test(errMsg)) {
-          ttsModelLastFailAt.set(modelName, Date.now());
-          ttsModelCooldownUntil.set(modelName, Date.now() + 90_000);
-          retryAfterSeconds = Math.max(retryAfterSeconds, 90);
+        if (isTtsTimeoutError(err)) {
+          sawTimeout = true;
+          console.warn(`[AI Video Voiceover] ${step.model}${step.stream ? ' (stream)' : ''} timed out after ${step.timeoutMs}ms`);
+          continue;
         }
-        console.warn(`[AI Video Voiceover] ${modelName} error:`, errMsg);
+        console.warn(`[AI Video Voiceover] ${step.model} error:`, errMsg);
       }
     }
 
-    if (sawQuota) {
+    if (sawQuota && !sawTimeout) {
       return res.status(429).json({
         error:
-          'Gemini TTS Free Tier daily limit reached. You can record your own voice or upload an MP3/WAV voiceover file right below.',
+          'Gemini TTS Free Tier limit reached. You can retry shortly, record your own voice, or upload an MP3/WAV file below.',
         quotaExceeded: true,
-        retryAfterSeconds: retryAfterSeconds || 90
+        timedOut: false,
+        retryAfterSeconds: retryAfterSeconds || 65
+      });
+    }
+
+    if (sawTimeout) {
+      return res.status(504).json({
+        error:
+          'AI voice service took too long to respond (timeout). Click Retry, switch to "Lite (Fastest)", shorten the script, or use Record Mic / Upload Audio.',
+        quotaExceeded: false,
+        timedOut: true
       });
     }
 
     return res.status(502).json({
       error: lastError?.message || 'Voiceover generation failed. You can upload or record your own voice below.',
-      quotaExceeded: false
+      quotaExceeded: false,
+      timedOut: false
     });
   } catch (err: any) {
     console.error('[AI Video Voiceover] Fatal:', err?.message || err);
@@ -9559,7 +9916,13 @@ app.post(
     try {
       await fs.promises.writeFile(tmpIn, rawBuf);
       const videoDuration = (await probeMediaDurationSec(tmpIn)) || approxDur;
-      const clampedDur = Math.max(3, Math.min(90, Math.round(videoDuration * 100) / 100));
+      const voiceDuration = voiceoverPath ? await probeMediaDurationSec(voiceoverPath) : 0;
+      const rawTargetDur = Math.max(videoDuration, voiceDuration || 0);
+      const clampedDur = Math.max(3, Math.min(90, Math.round(rawTargetDur * 100) / 100));
+      const padVideoSec =
+        voiceDuration > videoDuration + 0.15
+          ? Math.min(30, Math.round((clampedDur - videoDuration) * 100) / 100)
+          : 0;
 
       const musicExpr = buildAmbientMusicExpr(bgMusic);
       const ffmpegArgs: string[] = ['-y', '-i', tmpIn];
@@ -9585,7 +9948,10 @@ app.post(
         musicInputIdx = nextInputIdx++;
       }
 
-      const scaleFilter = `scale=${targetW}:${targetH}:flags=lanczos,setsar=1,format=yuv420p`;
+      const scaleFilter =
+        padVideoSec > 0
+          ? `tpad=stop_mode=clone:stop_duration=${padVideoSec.toFixed(2)},scale=${targetW}:${targetH}:flags=lanczos,setsar=1,format=yuv420p`
+          : `scale=${targetW}:${targetH}:flags=lanczos,setsar=1,format=yuv420p`;
       const crf = qualityTag === '4k' ? '18' : qualityTag === '2k' ? '19' : qualityTag === '1080p' ? '20' : '22';
       const h264Level = qualityTag === '4k' ? '5.1' : '4.2';
 
@@ -9629,7 +9995,8 @@ app.post(
         'aac',
         '-b:a',
         '192k',
-        '-shortest',
+        '-t',
+        clampedDur.toFixed(2),
         '-movflags',
         '+faststart',
         outPath
@@ -14991,8 +15358,8 @@ Existing BN draft: ${String(existingDescriptionBn || '').slice(0, 300)}`;
       if (process.env.GEMINI_API_KEY) {
         const warmBn = 'আসসালামু আলাইকুম! বাইওয়ান বিডি থেকে আমি সুমনা বলছি, আপনাকে কীভাবে সাহায্য করতে পারি?';
         const warmEn = 'Hello! This is Sumana from BuyOne BD. How can I help you today?';
-        void synthesizeHumanVoiceAudio({ text: warmBn, voice: 'Aoede', lang: 'bn' }).catch(() => {});
-        void synthesizeHumanVoiceAudio({ text: warmEn, voice: 'Aoede', lang: 'en' }).catch(() => {});
+        void synthesizeHumanVoiceAudio({ text: warmBn, voice: 'Aoede', lang: 'bn', isWarmup: true, timeoutMs: 18000 }).catch(() => {});
+        void synthesizeHumanVoiceAudio({ text: warmEn, voice: 'Aoede', lang: 'en', isWarmup: true, timeoutMs: 18000 }).catch(() => {});
       }
     }, 1500);
     setTimeout(() => {
@@ -15001,6 +15368,34 @@ Existing BN draft: ${String(existingDescriptionBn || '').slice(0, 300)}`;
         runAutonomousMarketingSweep(saved, { trigger: 'background_daemon', forceAll: false }).catch(() => {});
       }
     }, 8000);
+
+    // 24/7 Autonomous Overnight AI SEO Agent Scheduler (checks every 15 minutes)
+    const runScheduledSeoCheck = async () => {
+      if (seoAgentRunInFlight) return;
+      try {
+        const saved = loadStoreData();
+        if (!saved) return;
+        const state = ensureSeoAgentState(saved);
+        if (!state.config.enabled || !state.nextRunAt) return;
+        if (Date.now() < new Date(state.nextRunAt).getTime()) return;
+        seoAgentRunInFlight = true;
+        const result = await runAutonomousSeoAgent({
+          storeData: saved,
+          trigger: 'overnight_scheduler',
+          forceAll: false,
+          useAi: true
+        });
+        saveStoreData(saved);
+        console.log(`[AI SEO Agent] Overnight run complete: ${result.run.summary}`);
+      } catch (err: any) {
+        console.warn('[AI SEO Agent] Scheduled check error:', err?.message || err);
+      } finally {
+        seoAgentRunInFlight = false;
+      }
+    };
+    setInterval(() => {
+      void runScheduledSeoCheck();
+    }, 15 * 60 * 1000);
   });
 }
 

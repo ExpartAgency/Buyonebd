@@ -1,4 +1,5 @@
 import mysql from 'mysql2/promise';
+import { isVerifiedAdminRequestAsync, safeParseReqBody } from '../../_lib/storeAuth.js';
 
 function sanitizeSqlPrefix(raw?: string): string {
   const clean = String(raw || 'buyone_').replace(/[^a-zA-Z0-9_]/g, '').slice(0, 20);
@@ -56,8 +57,13 @@ export default async function handler(req: any, res: any) {
   if (req.method === 'OPTIONS') return res.status(200).end();
   if (req.method !== 'POST') return res.status(405).json({ success: false, error: 'Method Not Allowed' });
 
+  const authorized = await isVerifiedAdminRequestAsync(req);
+  if (!authorized) {
+    return res.status(401).json({ success: false, error: 'Admin authentication required.' });
+  }
+
   const action = String(req.query?.action || '').trim();
-  const body = typeof req.body === 'string' ? JSON.parse(req.body || '{}') : req.body || {};
+  const body = safeParseReqBody(req);
   const cfg = resolveCfg(body.config);
 
   if (cfg.mode === 'php_bridge') {

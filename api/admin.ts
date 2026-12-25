@@ -1,5 +1,6 @@
 import fs from 'fs';
 import path from 'path';
+import { GoogleGenAI } from '@google/genai';
 import {
   isVerifiedAdminRequestAsync,
   loadFirebaseAppletConfig,
@@ -8,7 +9,15 @@ import {
   signAdminSessionToken,
   verifyPasswordScrypt
 } from './_lib/storeAuth.js';
-import { runAICommander, transcribeCommanderAudio } from '../server/aiCommander.js';
+import { runAICommander, transcribeCommanderAudio } from './_lib/aiCommander.js';
+import {
+  calculateSeoScore,
+  computeNextRunIso,
+  ensureSeoAgentState,
+  pingIndexNowUrls,
+  runAutonomousSeoAgent,
+  sanitizeSeoAgentConfig
+} from './_lib/aiSeoAgent.js';
 
 function parseBody(req: any): { ok: boolean; body: any } {
   if (typeof req.body === 'string') {
@@ -205,44 +214,61 @@ async function handleDatabaseUsage(req: any, res: any) {
   const saved = loadStoreData() || {};
   const compactBytes = Buffer.byteLength(JSON.stringify(saved), 'utf8');
 
-  const tables: Array<{ name: string; count: number; bytes: number; sharePct: number }> = [];
-  for (const [k, v] of Object.entries(saved)) {
-    const bytes = Buffer.byteLength(JSON.stringify(v ?? null), 'utf8');
-    const count = Array.isArray(v) ? v.length : v && typeof v === 'object' ? Object.keys(v).length : 1;
-    tables.push({
-      name: k,
-      count,
-      bytes,
-      sharePct: compactBytes > 0 ? Number(((bytes / compactBytes) * 100).toFixed(1)) : 0
-    });
-  }
-  tables.sort((a, b) => b.bytes - a.bytes);
+  const collectionKeys = Object.keys(saved);
+  const collections = collectionKeys
+    .map((key) => {
+      const val = saved[key];
+      const bytes = Buffer.byteLength(JSON.stringify(val ?? null), 'utf-8');
+      const records = Array.isArray(val)
+        ? val.length
+        : val && typeof val === 'object'
+        ? Object.keys(val).length
+        : 1;
+      return {
+        name: key,
+        records,
+        bytes,
+        pct: compactBytes > 0 ? Math.round((bytes / compactBytes) * 1000) / 10 : 0
+      };
+    })
+    .sort((a, b) => b.bytes - a.bytes);
 
+  const totalRecords = collections.reduce((sum, c) => sum + (c.name === 'settings' ? 1 : c.records), 0);
   const mediaStats = getDirStats(mediaDir);
   const fbCfg = loadFirebaseAppletConfig();
   const mem = process.memoryUsage();
   const hostinger = saved?.settings?.hostingerDbSettings || {};
+  const projectId = String(fbCfg.projectId || 'vital-compass-gmn89');
+  const databaseId = String(fbCfg.firestoreDatabaseId || 'ai-studio-buyonebdecommerc-a1b62e5b-8854-4b1d-8906-5fbaa39d4372');
 
   return res.status(200).json({
-    success: true,
-    storage: {
-      storeFileBytes: storeBytes,
-      storeCompactBytes: compactBytes,
-      storeSavingsBytes: Math.max(0, storeBytes - compactBytes),
-      backupFileBytes: backupBytes,
-      lastUpdated: saved?.lastUpdated || null
+    generatedAt: new Date().toISOString(),
+    store: {
+      fileBytes: storeBytes,
+      compactBytes,
+      backupBytes,
+      savingsBytes: Math.max(0, storeBytes - compactBytes),
+      version: Number(saved?.storeDataVersion || 0),
+      lastUpdated: saved?.lastUpdated || null,
+      totalRecords,
+      totalCollections: collections.length
     },
+    collections,
     media: {
-      dataDirFiles: mediaStats.fileCount,
-      dataDirBytes: mediaStats.totalBytes,
-      publicDirFiles: 0,
-      publicDirBytes: 0,
+      dataCount: mediaStats.fileCount,
+      dataBytes: mediaStats.totalBytes,
+      publicCount: 0,
+      publicBytes: 0,
       tmpCount: 0,
       tmpBytes: 0,
       dupCount: 0,
       dupBytes: 0,
-      aiVideoCount: 0,
-      aiVideoBytes: 0
+      uniqueUnlinkedCount: 0,
+      uniqueUnlinkedFiles: []
+    },
+    aiVideos: {
+      count: 0,
+      bytes: 0
     },
     logs: {
       visitorLogs: Array.isArray(saved.visitorLogs) ? saved.visitorLogs.length : 0,
@@ -251,29 +277,20 @@ async function handleDatabaseUsage(req: any, res: any) {
       pixelEvents: Array.isArray(saved.pixelEvents) ? saved.pixelEvents.length : 0
     },
     reclaimableTotalBytes: Math.max(0, storeBytes - compactBytes),
-    tables,
     firestore: {
-      configured: Boolean(fbCfg.projectId && fbCfg.firestoreDatabaseId),
-      projectId: fbCfg.projectId || '',
-      databaseId: fbCfg.firestoreDatabaseId || '',
-      edition: 'Enterprise (Spark Free Tier)',
-      dailyLimits: {
-        reads: 50000,
-        writes: 40000,
-        realtimeUpdates: 50000,
-        storageGiB: 1
-      },
-      consoleUrl:
-        fbCfg.projectId && fbCfg.firestoreDatabaseId
-          ? `https://console.firebase.google.com/project/${fbCfg.projectId}/firestore/databases/${fbCfg.firestoreDatabaseId}/data`
-          : '',
+      projectId,
+      databaseId,
+      tier: 'Spark Free Tier (Enterprise Edition)',
+      dailyReadUnitCap: 50000,
+      dailyWriteUnitCap: 40000,
+      dailyRealtimeUpdateCap: 50000,
+      consoleUrl: `https://console.firebase.google.com/project/${projectId}/firestore/databases/${databaseId}/data?openUpgradeDialog=true`,
       pricingUrl: 'https://firebase.google.com/pricing#cloud-firestore'
     },
     hostinger: {
+      configured: Boolean(hostinger.host && hostinger.database),
       enabled: Boolean(hostinger.enabled),
-      mode: hostinger.mode || 'mysql',
-      host: hostinger.host || '',
-      database: hostinger.database || ''
+      mode: hostinger.mode || 'mysql'
     },
     runtime: {
       nodeVersion: process.version,
@@ -349,6 +366,387 @@ async function handleCommanderTranscribe(req: any, res: any) {
   return res.status(200).json({ success: true, ...result });
 }
 
+async function handleSeoAgentStatus(req: any, res: any) {
+  if (req.method !== 'GET') return res.status(405).json({ success: false, error: 'Method not allowed' });
+  const authorized = await isVerifiedAdminRequestAsync(req);
+  if (!authorized) return res.status(401).json({ success: false, error: 'Admin authentication required.' });
+
+  const saved = loadStoreData() || {};
+  const state = ensureSeoAgentState(saved);
+  const breakdown = calculateSeoScore(saved);
+  return res.status(200).json({
+    success: true,
+    state,
+    breakdown,
+    serverlessMode: Boolean(process.env.VERCEL)
+  });
+}
+
+async function handleSeoAgentConfig(req: any, res: any) {
+  if (req.method !== 'POST') return res.status(405).json({ success: false, error: 'Method not allowed' });
+  const authorized = await isVerifiedAdminRequestAsync(req);
+  if (!authorized) return res.status(401).json({ success: false, error: 'Admin authentication required.' });
+
+  const parsed = parseBody(req);
+  if (!parsed.ok) return res.status(400).json({ success: false, error: 'Invalid JSON request body.' });
+
+  const saved = loadStoreData() || {};
+  const state = ensureSeoAgentState(saved);
+  state.config = sanitizeSeoAgentConfig(parsed.body, state.config);
+  state.nextRunAt = computeNextRunIso(state.config);
+  return res.status(200).json({
+    success: true,
+    state,
+    serverlessMode: Boolean(process.env.VERCEL),
+    note: process.env.VERCEL
+      ? 'Overnight background cron runs continuously on the Node.js server. Use 1-Click Run Now on Vercel.'
+      : undefined
+  });
+}
+
+async function handleSeoAgentRun(req: any, res: any) {
+  if (req.method !== 'POST') return res.status(405).json({ success: false, error: 'Method not allowed' });
+  const authorized = await isVerifiedAdminRequestAsync(req);
+  if (!authorized) return res.status(401).json({ success: false, error: 'Admin authentication required.' });
+
+  const { body } = parseBody(req);
+  const saved = loadStoreData() || {};
+  const result = await runAutonomousSeoAgent({
+    storeData: saved,
+    trigger: 'manual',
+    forceAll: Boolean(body?.forceAll),
+    useAi: body?.useAi !== false
+  });
+
+  return res.status(200).json({
+    success: true,
+    run: result.run,
+    state: result.state,
+    before: result.before,
+    after: result.after,
+    changed: result.changed,
+    updatedSeoSettings: saved?.settings?.seoSettings || null,
+    updatedProductsSeo: Array.isArray(saved?.products)
+      ? saved.products.map((p: any) => ({ id: p.id, seo: p.seo }))
+      : [],
+    createdBlog:
+      result.run.blogCreatedTitle && Array.isArray(saved?.blogs) ? saved.blogs[0] || null : null,
+    serverlessMode: Boolean(process.env.VERCEL)
+  });
+}
+
+async function handleSeoIndexNow(req: any, res: any) {
+  if (req.method !== 'POST') return res.status(405).json({ success: false, error: 'Method not allowed' });
+  const authorized = await isVerifiedAdminRequestAsync(req);
+  if (!authorized) return res.status(401).json({ success: false, error: 'Admin authentication required.' });
+
+  const { body } = parseBody(req);
+  const saved = loadStoreData() || {};
+  const ping = await pingIndexNowUrls(saved, Array.isArray(body?.urls) ? body.urls : undefined);
+  return res.status(200).json({
+    ok: true,
+    success: true,
+    status: ping.status,
+    httpStatus: ping.httpStatus,
+    indexedCount: ping.indexedUrls,
+    sitemapUrl: ping.sitemapUrl,
+    timestamp: new Date().toLocaleTimeString()
+  });
+}
+
+const VALID_VOICES = new Set(['Kore', 'Puck', 'Charon', 'Fenrir', 'Zephyr', 'Aoede']);
+
+function cleanBanglaForTts(rawText: string): string {
+  return String(rawText || '')
+    .replace(/https?:\/\/\S+/g, ' ')
+    .replace(/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]/gu, ' ')
+    .replace(/[#*_`~•]/g, ' ')
+    .replace(/৳\s*([\d,]+)/g, (_m, amt) => `${String(amt).replace(/,/g, '')} টাকা`)
+    .replace(/\bBDT\s*([\d,]+)/gi, (_m, amt) => `${String(amt).replace(/,/g, '')} টাকা`)
+    .replace(/buyonebd\.com|buyonebd\.vercel\.app/gi, 'বাইওয়ান বিডি')
+    .replace(/BuyOne\s*BD/gi, 'বাইওয়ান বিডি')
+    .replace(/\bCOD\b|Cash on Delivery/gi, 'ক্যাশ অন ডেলিভারি')
+    .replace(/(\d+)\s*%/g, '$1 শতাংশ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, 1200);
+}
+
+function pcmToWavBase64(rawBuf: Buffer, mimeType = ''): string {
+  if (rawBuf.length >= 12 && rawBuf.subarray(0, 4).toString('ascii') === 'RIFF') {
+    return `data:audio/wav;base64,${rawBuf.toString('base64')}`;
+  }
+  const rateMatch = String(mimeType || '').toLowerCase().match(/rate=(\d+)/);
+  const sampleRate = rateMatch ? Math.max(8000, Math.min(48000, parseInt(rateMatch[1], 10))) : 24000;
+  const header = Buffer.alloc(44);
+  header.write('RIFF', 0);
+  header.writeUInt32LE(36 + rawBuf.length, 4);
+  header.write('WAVE', 8);
+  header.write('fmt ', 12);
+  header.writeUInt32LE(16, 16);
+  header.writeUInt16LE(1, 20);
+  header.writeUInt16LE(1, 22);
+  header.writeUInt32LE(sampleRate, 24);
+  header.writeUInt32LE(sampleRate * 2, 28);
+  header.writeUInt16LE(2, 32);
+  header.writeUInt16LE(16, 34);
+  header.write('data', 36);
+  header.writeUInt32LE(rawBuf.length, 40);
+  return `data:audio/wav;base64,${Buffer.concat([header, rawBuf]).toString('base64')}`;
+}
+
+async function handleAiVideoLibrary(req: any, res: any) {
+  if (req.method !== 'GET') return res.status(405).json({ success: false, error: 'Method not allowed' });
+  const authorized = await isVerifiedAdminRequestAsync(req);
+  if (!authorized) return res.status(401).json({ success: false, error: 'Admin authentication required.' });
+  return res.status(200).json({
+    success: true,
+    videos: [],
+    serverlessMode: true
+  });
+}
+
+async function handleAiVideoScript(req: any, res: any) {
+  if (req.method !== 'POST') return res.status(405).json({ success: false, error: 'Method not allowed' });
+  const authorized = await isVerifiedAdminRequestAsync(req);
+  if (!authorized) return res.status(401).json({ success: false, error: 'Admin authentication required.' });
+
+  const { body } = parseBody(req);
+  const productName = String(body?.productName || '').trim().slice(0, 160);
+  if (!productName) return res.status(400).json({ error: 'Product name is required.' });
+
+  const price = Number(body?.price || 0);
+  const offerPrice = Number(body?.offerPrice || 0);
+  const rawLang = String(body?.lang || 'bn').toLowerCase();
+  const lang: 'bn' | 'en' | 'mix' = rawLang === 'en' ? 'en' : rawLang === 'mix' ? 'mix' : 'bn';
+  const durationSec = Math.max(6, Math.min(60, Math.round(Number(body?.durationSec || 15))));
+  const sceneCount = Math.max(1, Math.min(6, Math.round(Number(body?.sceneCount || 3))));
+  const effectivePrice = offerPrice > 0 && offerPrice < price ? offerPrice : price;
+  const discountPct =
+    price > 0 && offerPrice > 0 && offerPrice < price ? Math.round(((price - offerPrice) / price) * 100) : 0;
+
+  const buildFallback = () => {
+    const pBn = effectivePrice > 0 ? `মাত্র ${effectivePrice} টাকা` : 'সেরা অফার প্রাইস';
+    const pEn = effectivePrice > 0 ? `only ৳${effectivePrice.toLocaleString()}` : 'our best offer price';
+    const hookLine =
+      lang === 'en'
+        ? discountPct > 0
+          ? `Save ${discountPct}% today on ${productName.slice(0, 28)}!`
+          : `Upgrade your day with ${productName.slice(0, 32)}!`
+        : discountPct > 0
+        ? `দারুণ অফার! আজকে ${discountPct}% ছাড়!`
+        : `${productName.slice(0, 38)} — সেরা অফার!`;
+    const voiceoverScript =
+      lang === 'en'
+        ? `Meet ${productName} from BuyOne BD. Now ${pEn} with fast Cash on Delivery across Bangladesh. Order today before stock runs out!`
+        : lang === 'mix'
+        ? `BuyOne BD-তে চলে এলো ${productName}! এখন ${pBn}য়। সারাদেশে fast Cash on Delivery সুবিধা। স্টক শেষ হওয়ার আগেই Order Now করুন!`
+        : `বাইওয়ান বিডি থেকে নিয়ে এলাম ${productName}। এখন পাচ্ছেন ${pBn}য়! সারাদেশে দ্রুত ক্যাশ অন ডেলিভারি সুবিধা। স্টক শেষ হওয়ার আগেই এখনই অর্ডার করুন!`;
+    const scenes = Array.from({ length: sceneCount }, (_, idx) => ({
+      headline:
+        idx === 0
+          ? productName.slice(0, 42)
+          : idx === 1
+          ? lang === 'en'
+            ? 'Premium Quality Finish'
+            : 'প্রিমিয়াম কোয়ালিটি'
+          : lang === 'en'
+          ? 'Fast 64-District Delivery'
+          : 'সারাদেশে দ্রুত ডেলিভারি',
+      subline: idx === 0 && effectivePrice > 0 ? `৳${effectivePrice.toLocaleString()}` : 'BuyOne BD',
+      caption: lang === 'en' ? 'Cash on Delivery across Bangladesh' : 'হাতে পেয়ে টাকা পরিশোধ করুন'
+    }));
+    return {
+      hookLine,
+      badgeText: discountPct > 0 ? `${discountPct}% OFF` : 'HOT DEAL',
+      voiceoverScript,
+      ctaText: lang === 'en' ? 'Order Now — Cash on Delivery' : 'এখনই অর্ডার করুন — ক্যাশ অন ডেলিভারি',
+      socialCaption: `${hookLine}\n${productName} — ${effectivePrice > 0 ? `৳${effectivePrice.toLocaleString()}` : 'Best Price'}\n#BuyOneBD #CashOnDelivery`,
+      scenes
+    };
+  };
+
+  if (!process.env.GEMINI_API_KEY) {
+    return res.status(200).json({ script: buildFallback(), fallback: true, model: 'template' });
+  }
+
+  try {
+    const ai = new GoogleGenAI({
+      apiKey: process.env.GEMINI_API_KEY,
+      apiVersion: 'v1beta',
+      httpOptions: { headers: { 'User-Agent': 'aistudio-build' } }
+    });
+    const prompt = `Write a short ${durationSec}-second e-commerce product video ad script in ${lang === 'en' ? 'English' : lang === 'mix' ? 'Banglish' : 'natural Bangladeshi Bangla'} for "${productName}" priced at ৳${effectivePrice}. Return STRICT JSON with keys: hookLine, badgeText, voiceoverScript, ctaText, socialCaption, scenes (array of ${sceneCount} objects with headline, subline, caption).`;
+    const resp: any = await Promise.race([
+      ai.interactions.create({ model: 'gemini-3.5-flash-lite', input: prompt }),
+      new Promise((_, reject) => setTimeout(() => reject(new Error('script_timeout')), 12000))
+    ]);
+    const text = String(resp?.outputs?.find((o: any) => o?.type === 'text')?.text || resp?.text || '');
+    const m = text.match(/\{[\s\S]*\}/);
+    if (m) {
+      const parsed = JSON.parse(m[0]);
+      if (parsed?.voiceoverScript) {
+        return res.status(200).json({ script: parsed, fallback: false, model: 'gemini-3.5-flash-lite' });
+      }
+    }
+  } catch {
+    // Graceful fallback below
+  }
+  return res.status(200).json({ script: buildFallback(), fallback: true, model: 'template' });
+}
+
+async function handleAiVideoVoiceover(req: any, res: any) {
+  if (req.method !== 'POST') return res.status(405).json({ success: false, error: 'Method not allowed' });
+  const authorized = await isVerifiedAdminRequestAsync(req);
+  if (!authorized) return res.status(401).json({ success: false, error: 'Admin authentication required.' });
+
+  const { body } = parseBody(req);
+  const rawText = String(body?.text || '').trim().slice(0, 1200);
+  if (!rawText) return res.status(400).json({ error: 'Voiceover script text is required.' });
+
+  if (!process.env.GEMINI_API_KEY) {
+    return res.status(503).json({
+      error: 'GEMINI_API_KEY is not configured. Record your own voice or upload audio below.',
+      quotaExceeded: false,
+      timedOut: false
+    });
+  }
+
+  const reqVoice = String(body?.voice || 'Kore').trim();
+  const safeVoice = VALID_VOICES.has(reqVoice) ? reqVoice : 'Kore';
+  const rawLang = String(body?.lang || 'bn').toLowerCase();
+  const isBangla = rawLang !== 'en' && (rawLang === 'bn' || /[\u0980-\u09FF]/.test(rawText));
+  const modelPref = String(body?.modelPreference || 'auto').toLowerCase();
+  const cleanedText = cleanBanglaForTts(rawText);
+  const styleInstruction = isBangla
+    ? 'Energetic, warm, smiling Bangladeshi commercial voice actor speaking crisp fluent Bengali with studio clarity.'
+    : 'Energetic, warm commercial narrator speaking crisp English with studio broadcast clarity.';
+
+  const ttsAi = new GoogleGenAI({
+    apiKey: process.env.GEMINI_API_KEY,
+    apiVersion: 'v1beta',
+    httpOptions: { headers: { 'User-Agent': 'aistudio-build' } }
+  });
+
+  const plan: Array<{ model: string; stream: boolean; timeoutMs: number }> =
+    modelPref === 'lite'
+      ? [
+          { model: 'gemini-3.8-flash-lite-tts', stream: false, timeoutMs: 14000 },
+          { model: 'gemini-3.8-flash-lite-tts', stream: true, timeoutMs: 16000 }
+        ]
+      : modelPref === 'flash'
+      ? [
+          { model: 'gemini-3.8-flash-tts', stream: false, timeoutMs: 16000 },
+          { model: 'gemini-3.8-flash-tts', stream: true, timeoutMs: 18000 }
+        ]
+      : [
+          { model: 'gemini-3.8-flash-lite-tts', stream: false, timeoutMs: 14000 },
+          { model: 'gemini-3.8-flash-lite-tts', stream: true, timeoutMs: 16000 },
+          { model: 'gemini-3.8-flash-tts', stream: false, timeoutMs: 16000 }
+        ];
+
+  let sawQuota = false;
+  let sawTimeout = false;
+
+  for (const step of plan) {
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    try {
+      const payload: any = {
+        model: step.model,
+        input: [
+          {
+            type: 'text',
+            text: cleanedText,
+            annotations: [{ type: 'speech_metadata', style: styleInstruction }]
+          }
+        ],
+        response_format: { type: 'audio' },
+        generation_config: {
+          speech_config: [{ language: isBangla ? 'bn-BD' : 'en-US', voice: safeVoice }]
+        },
+        store: false
+      };
+
+      if (!step.stream) {
+        const resp: any = await Promise.race([
+          ttsAi.interactions.create(payload),
+          new Promise((_, reject) => {
+            timer = setTimeout(() => reject(new Error('tts_timeout')), step.timeoutMs);
+          })
+        ]);
+        const out = resp?.output_audio;
+        if (out?.data) {
+          const audioUrl = pcmToWavBase64(Buffer.from(out.data, 'base64'), out.mime_type || 'audio/wav');
+          return res.status(200).json({
+            audioUrl,
+            filename: '',
+            model: step.model,
+            voice: safeVoice,
+            durationSec: Math.max(3, Math.round(cleanedText.split(/\s+/).length / 2.2))
+          });
+        }
+      } else {
+        const chunks: Buffer[] = [];
+        let mime = 'audio/l16;rate=24000';
+        const job = (async () => {
+          const stream: any = await ttsAi.interactions.create({ ...payload, stream: true });
+          for await (const ev of stream) {
+            if (ev?.event_type === 'step.delta' && ev?.delta?.type === 'audio' && ev?.delta?.data) {
+              if (ev?.delta?.mime_type) mime = String(ev.delta.mime_type);
+              chunks.push(Buffer.from(ev.delta.data, 'base64'));
+            }
+          }
+        })();
+        await Promise.race([
+          job,
+          new Promise((_, reject) => {
+            timer = setTimeout(() => reject(new Error('tts_timeout')), step.timeoutMs);
+          })
+        ]);
+        if (chunks.length > 0) {
+          const audioUrl = pcmToWavBase64(Buffer.concat(chunks), mime);
+          return res.status(200).json({
+            audioUrl,
+            filename: '',
+            model: `${step.model} (stream)`,
+            voice: safeVoice,
+            durationSec: Math.max(3, Math.round(cleanedText.split(/\s+/).length / 2.2))
+          });
+        }
+      }
+    } catch (err: any) {
+      const msg = String(err?.message || '');
+      if (Number(err?.status) === 429 || /429|RESOURCE_EXHAUSTED|quota/i.test(msg)) {
+        sawQuota = true;
+      } else if (/tts_timeout|timed? ?out|AbortError/i.test(msg)) {
+        sawTimeout = true;
+      }
+    } finally {
+      if (timer) clearTimeout(timer);
+    }
+  }
+
+  if (sawQuota && !sawTimeout) {
+    return res.status(429).json({
+      error: 'Gemini TTS limit reached. Retry shortly, record your mic, or upload audio below.',
+      quotaExceeded: true,
+      timedOut: false
+    });
+  }
+  if (sawTimeout) {
+    return res.status(504).json({
+      error: 'AI voice timed out. Click Retry Fast Lite, shorten the script, or use Record Mic.',
+      quotaExceeded: false,
+      timedOut: true
+    });
+  }
+  return res.status(502).json({
+    error: 'Voiceover generation failed. Use Record Mic or Upload Audio below.',
+    quotaExceeded: false,
+    timedOut: false
+  });
+}
+
 export default async function handler(req: any, res: any) {
   res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
   res.setHeader('Content-Type', 'application/json; charset=utf-8');
@@ -371,6 +769,20 @@ export default async function handler(req: any, res: any) {
         return await handleCommander(req, res);
       case 'commander/transcribe':
         return await handleCommanderTranscribe(req, res);
+      case 'seo-agent/status':
+        return await handleSeoAgentStatus(req, res);
+      case 'seo-agent/config':
+        return await handleSeoAgentConfig(req, res);
+      case 'seo-agent/run':
+        return await handleSeoAgentRun(req, res);
+      case 'seo/indexnow':
+        return await handleSeoIndexNow(req, res);
+      case 'ai-video/library':
+        return await handleAiVideoLibrary(req, res);
+      case 'ai-video/script':
+        return await handleAiVideoScript(req, res);
+      case 'ai-video/voiceover':
+        return await handleAiVideoVoiceover(req, res);
       default:
         return res.status(404).json({ success: false, error: `Unknown admin route: ${route || '/'}` });
     }

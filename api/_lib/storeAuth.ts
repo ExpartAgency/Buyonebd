@@ -4,6 +4,18 @@ import path from 'path';
 
 let ephemeralInstanceSecret = '';
 
+export function safeParseReqBody(req: any): any {
+  if (typeof req?.body === 'string') {
+    try {
+      const parsed = JSON.parse(req.body || '{}');
+      return parsed && typeof parsed === 'object' ? parsed : {};
+    } catch {
+      return {};
+    }
+  }
+  return req?.body && typeof req.body === 'object' ? req.body : {};
+}
+
 export function getSessionSecret(): string {
   const envSec = String(process.env.ADMIN_SESSION_SECRET || '').trim();
   if (envSec) return envSec;

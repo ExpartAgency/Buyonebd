@@ -1,4 +1,5 @@
 import { GoogleGenAI } from '@google/genai';
+import { safeParseReqBody } from './_lib/storeAuth.js';
 
 function buildLocalReply(params: {
   message: string;
@@ -83,7 +84,7 @@ export default async function handler(req: any, res: any) {
   if (req.method !== 'POST') return res.status(405).json({ error: 'Method Not Allowed' });
 
   try {
-    const body = typeof req.body === 'string' ? JSON.parse(req.body || '{}') : req.body || {};
+    const body = safeParseReqBody(req);
     const {
       message,
       history = [],

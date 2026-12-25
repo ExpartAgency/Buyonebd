@@ -1,3 +1,5 @@
+import { safeParseReqBody } from '../_lib/storeAuth.js';
+
 export default async function handler(req: any, res: any) {
   res.setHeader('Content-Type', 'application/json; charset=utf-8');
   if (req.method === 'OPTIONS') {
@@ -11,9 +13,9 @@ export default async function handler(req: any, res: any) {
   }
 
   try {
-    const body = typeof req.body === 'string' ? JSON.parse(req.body || '{}') : req.body || {};
+    const body = safeParseReqBody(req);
     const {
-      eventName = 'PageView',
+      eventName: rawEventName = 'PageView',
       urlPath = '/',
       sourceUrl = '',
       value,
@@ -23,6 +25,7 @@ export default async function handler(req: any, res: any) {
       accessToken = '',
       testEventCode
     } = body;
+    const eventName = String(rawEventName || 'PageView').replace(/[^a-zA-Z0-9_]/g, '').slice(0, 64) || 'PageView';
 
     let status: 'sent_capi' | 'logged_server' = 'logged_server';
     let capiResponse: any = null;

@@ -1,3 +1,5 @@
+import { isVerifiedAdminRequestAsync, safeParseReqBody } from '../_lib/storeAuth.js';
+
 export default async function handler(req: any, res: any) {
   res.setHeader('Content-Type', 'application/json; charset=utf-8');
   if (req.method === 'OPTIONS') {
@@ -8,7 +10,11 @@ export default async function handler(req: any, res: any) {
   }
 
   try {
-    const body = typeof req.body === 'string' ? JSON.parse(req.body || '{}') : req.body || {};
+    const authorized = await isVerifiedAdminRequestAsync(req);
+    if (!authorized) {
+      return res.status(401).json({ ok: false, success: false, error: 'Admin authentication required.' });
+    }
+    const body = safeParseReqBody(req);
     const action = String(req.query?.action || '').trim();
     const apiKey = String(body.apiKey || process.env.STEADFAST_API_KEY || '').trim();
     const secretKey = String(body.secretKey || process.env.STEADFAST_SECRET_KEY || '').trim();

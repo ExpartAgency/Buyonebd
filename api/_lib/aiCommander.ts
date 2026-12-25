@@ -1,4 +1,5 @@
 import { GoogleGenAI } from '@google/genai';
+import { computeNextRunIso, ensureSeoAgentState, runAutonomousSeoAgent } from './aiSeoAgent.js';
 
 export type CommanderClientAction =
   | { type: 'navigate_admin_tab'; tab: string }
@@ -337,6 +338,18 @@ const COMMANDER_TOOLS = [
     name: 'send_test_email',
     description: 'Send a live test email via the configured Titan SMTP server to confirm email delivery.',
     parameters: { type: 'object', properties: {} }
+  },
+  {
+    type: 'function' as const,
+    name: 'run_seo_agent',
+    description: 'Run the autonomous 24/7 AI SEO Agent immediately or toggle overnight auto-ranking on/off.',
+    parameters: {
+      type: 'object',
+      properties: {
+        action: { type: 'string', description: 'run, enable, or disable.' },
+        forceAll: { type: 'boolean', description: 'If true, re-optimizes even previously customized meta tags.' }
+      }
+    }
   }
 ];
 
@@ -1032,6 +1045,40 @@ export async function runAICommander(params: {
         return result;
       }
 
+      case 'run_seo_agent': {
+        const act = sanitizeText(args.action || 'run', 20).toLowerCase();
+        const seoState = ensureSeoAgentState(data);
+        if (act === 'enable' || act === 'disable') {
+          seoState.config.enabled = act === 'enable';
+          seoState.nextRunAt = computeNextRunIso(seoState.config);
+          commitStore();
+          clientActions.push({ type: 'refresh_store' });
+          clientActions.push({ type: 'navigate_admin_tab', tab: 'seo_metadata' });
+          actionsExecuted.push({
+            tool: 'run_seo_agent',
+            label: `Overnight AI SEO Agent turned ${seoState.config.enabled ? 'ON' : 'OFF'}`,
+            status: 'ok'
+          });
+          return { ok: true, enabled: seoState.config.enabled, nextRunAt: seoState.nextRunAt };
+        }
+        const result = await runAutonomousSeoAgent({
+          storeData: data,
+          trigger: 'voice_command',
+          forceAll: Boolean(args.forceAll),
+          useAi: true
+        });
+        if (result.changed) commitStore();
+        clientActions.push({ type: 'refresh_store' });
+        clientActions.push({ type: 'navigate_admin_tab', tab: 'seo_metadata' });
+        actionsExecuted.push({
+          tool: 'run_seo_agent',
+          label: `AI SEO Agent completed (${result.before.score} → ${result.after.score}/100)`,
+          status: 'ok',
+          detail: result.run.summary
+        });
+        return { ok: true, summary: result.run.summary, scoreAfter: result.after.score };
+      }
+
       default:
         return { error: `Unknown tool: ${name}` };
     }
@@ -1332,10 +1379,21 @@ Live snapshot: ${JSON.stringify(compactState)}${recentHistory ? `\nRecent conver
     await executeTool('navigate_website', { adminTab: 'ai_video_studio' });
     replyEn = 'Opened AI Product Video Studio.';
     replyBn = 'এআই প্রোডাক্ট ভিডিও স্টুডিও খোলা হয়েছে।';
-  } else if (/seo|sitemap|robots|এসইও/i.test(q)) {
-    await executeTool('navigate_website', { adminTab: 'seo_metadata' });
-    replyEn = 'Opened SEO Metadata Studio.';
-    replyBn = 'এসইও মেটাডাটা স্টুডিও খোলা হয়েছে।';
+  } else if (/seo|sitemap|robots|এসইও|র‍্যাংক|rank/i.test(q)) {
+    if (/run|start|boost|optimi[sz]e|rank|now|চালা|শুরু|অপ্টিমাইজ/i.test(q)) {
+      const r = await executeTool('run_seo_agent', { action: 'run' });
+      replyEn = `AI SEO Agent finished! ${r.summary || ''}`.trim();
+      replyBn = `এআই এসইও এজেন্ট কাজ শেষ করেছে! নতুন স্কোর ${r.scoreAfter}/100।`;
+    } else if (/on|enable|auto|sleep|চালু/i.test(q) && /overnight|sleep|auto|night|agent|ঘুম|অটো/i.test(q)) {
+      const disable = /off|disable|stop|বন্ধ/i.test(q);
+      await executeTool('run_seo_agent', { action: disable ? 'disable' : 'enable' });
+      replyEn = `Overnight AI SEO Agent turned ${disable ? 'OFF' : 'ON'}.`;
+      replyBn = `অটোমেটিক এআই এসইও এজেন্ট ${disable ? 'বন্ধ' : 'চালু'} করা হয়েছে।`;
+    } else {
+      await executeTool('navigate_website', { adminTab: 'seo_metadata' });
+      replyEn = 'Opened SEO Metadata & AI SEO Agent Studio.';
+      replyBn = 'এসইও মেটাডাটা ও এআই এসইও এজেন্ট স্টুডিও খোলা হয়েছে।';
+    }
   } else if (/smtp|email\s?settings|setting|সেটিংস/i.test(q)) {
     await executeTool('navigate_website', { adminTab: 'settings' });
     replyEn = 'Opened Store & SMTP Settings.';

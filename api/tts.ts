@@ -1,4 +1,5 @@
 import { GoogleGenAI } from '@google/genai';
+import { safeParseReqBody } from './_lib/storeAuth.js';
 
 const VALID_VOICES = new Set(['Kore', 'Puck', 'Charon', 'Fenrir', 'Zephyr', 'Aoede']);
 const wavCache = new Map<string, string>();
@@ -70,7 +71,7 @@ export default async function handler(req: any, res: any) {
   if (req.method === 'OPTIONS') return res.status(200).end();
 
   try {
-    const body = typeof req.body === 'string' ? JSON.parse(req.body || '{}') : req.body || {};
+    const body = safeParseReqBody(req);
     const isSample = req.method === 'GET';
     const text = isSample
       ? 'আসসালামু আলাইকুম! বাইওয়ান বিডি থেকে আমি সুমনা বলছি। আপনার অর্ডারটি নিশ্চিত করতে এক চাপুন।'
@@ -113,34 +114,75 @@ export default async function handler(req: any, res: any) {
       httpOptions: { headers: { 'User-Agent': 'aistudio-build' } }
     });
 
-    for (const model of ['gemini-3.8-flash-lite-tts', 'gemini-3.8-flash-tts']) {
+    const attempts: Array<{ model: string; stream: boolean; timeoutMs: number }> = [
+      { model: 'gemini-3.8-flash-lite-tts', stream: false, timeoutMs: 10500 },
+      { model: 'gemini-3.8-flash-lite-tts', stream: true, timeoutMs: 12000 },
+      { model: 'gemini-3.8-flash-tts', stream: false, timeoutMs: 12000 }
+    ];
+
+    let timedOut = false;
+
+    for (const attempt of attempts) {
+      let timer: ReturnType<typeof setTimeout> | null = null;
       try {
-        const interaction: any = await Promise.race([
-          ttsAi.interactions.create({
-            model,
-            input: [
+        const reqPayload: any = {
+          model: attempt.model,
+          input: [
+            {
+              type: 'text',
+              text: cleanedText,
+              annotations: [{ type: 'speech_metadata', style }]
+            }
+          ],
+          response_format: { type: 'audio' },
+          generation_config: {
+            speech_config: [
               {
-                type: 'text',
-                text: cleanedText,
-                annotations: [{ type: 'speech_metadata', style }]
+                language: isBangla ? 'bn-BD' : 'en-US',
+                voice
               }
-            ],
-            response_format: { type: 'audio' },
-            generation_config: {
-              speech_config: [
-                {
-                  language: isBangla ? 'bn-BD' : 'en-US',
-                  voice
-                }
-              ]
-            },
-            store: false
-          }),
-          new Promise((_, reject) => setTimeout(() => reject(new Error('tts_timeout')), 8500))
-        ]);
-        const base64Audio = interaction?.output_audio?.data;
-        if (base64Audio) {
-          const audioUrl = ensureWavDataUri(base64Audio, interaction?.output_audio?.mime_type || 'audio/wav');
+            ]
+          },
+          store: false
+        };
+
+        let audioUrl: string | null = null;
+
+        if (!attempt.stream) {
+          const interaction: any = await Promise.race([
+            ttsAi.interactions.create(reqPayload),
+            new Promise((_, reject) => {
+              timer = setTimeout(() => reject(new Error('tts_timeout')), attempt.timeoutMs);
+            })
+          ]);
+          const base64Audio = interaction?.output_audio?.data;
+          if (base64Audio) {
+            audioUrl = ensureWavDataUri(base64Audio, interaction?.output_audio?.mime_type || 'audio/wav');
+          }
+        } else {
+          const chunks: Buffer[] = [];
+          let mimeType = 'audio/l16;rate=24000';
+          const streamJob = (async () => {
+            const eventStream: any = await ttsAi.interactions.create({ ...reqPayload, stream: true });
+            for await (const ev of eventStream) {
+              if (ev?.event_type === 'step.delta' && ev?.delta?.type === 'audio' && ev?.delta?.data) {
+                if (ev?.delta?.mime_type) mimeType = String(ev.delta.mime_type);
+                chunks.push(Buffer.from(ev.delta.data, 'base64'));
+              }
+            }
+          })();
+          await Promise.race([
+            streamJob,
+            new Promise((_, reject) => {
+              timer = setTimeout(() => reject(new Error('tts_timeout')), attempt.timeoutMs);
+            })
+          ]);
+          if (chunks.length > 0) {
+            audioUrl = ensureWavDataUri(Buffer.concat(chunks).toString('base64'), mimeType);
+          }
+        }
+
+        if (audioUrl) {
           if (wavCache.size >= 80) {
             const oldest = wavCache.keys().next().value;
             if (oldest) wavCache.delete(oldest);
@@ -151,16 +193,25 @@ export default async function handler(req: any, res: any) {
             audioUrl,
             format: 'wav',
             sampleRate: 24000,
-            model,
+            model: attempt.stream ? `${attempt.model}:stream` : attempt.model,
             cached: false
           });
         }
-      } catch {
-        // try fallback model
+      } catch (err: any) {
+        if (String(err?.message || '') === 'tts_timeout') {
+          timedOut = true;
+        }
+        // try next fallback attempt
+      } finally {
+        if (timer) clearTimeout(timer);
       }
     }
 
-    return res.status(200).json({ fallbackBrowserTts: true, audioUrl: null });
+    return res.status(200).json({
+      fallbackBrowserTts: true,
+      audioUrl: null,
+      timedOut
+    });
   } catch {
     return res.status(200).json({ fallbackBrowserTts: true, audioUrl: null });
   }
