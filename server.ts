@@ -1112,8 +1112,8 @@ function buildSmartLocalChatReply(params: {
   if (/delivery|charge|shipping|ডেলিভারি|চার্জ|কুরিয়ার|courier/i.test(q)) {
     return {
       reply: isEn
-        ? `Delivery Charges: Dhaka City ৳70 (24h), Sub-Dhaka ৳100, Outside Dhaka ৳130 (48-72h) via Steadfast & Pathao Cash on Delivery. Free shipping items require ৳0 delivery fee!`
-        : `ডেলিভারি চার্জ: ঢাকা সিটি ৳৭০ (২৪ ঘণ্টা), সাব-ঢাকা ৳১০০, সারা বাংলাদেশ ৳১৩০ (৪৮-৭২ ঘণ্টা)। সম্পূর্ণ ক্যাশ অন ডেলিভারি ও আনবক্সিং চেক সুবিধা রয়েছে!`,
+        ? `Delivery Charges: Dhaka City ৳80 (24h), Sub-Dhaka ৳100, Outside Dhaka ৳130 (48-72h) via Steadfast & Pathao Cash on Delivery. Free shipping items require ৳0 delivery fee!`
+        : `ডেলিভারি চার্জ: ঢাকা সিটি ৳৮০ (২৪ ঘণ্টা), সাব-ঢাকা ৳১০০, সারা বাংলাদেশ ৳১৩০ (৪৮-৭২ ঘণ্টা)। সম্পূর্ণ ক্যাশ অন ডেলিভারি ও আনবক্সিং চেক সুবিধা রয়েছে!`,
       quickActions: [{ label: isEn ? '🛍️ Browse Products' : '🛍️ সব পণ্য দেখুন', action: 'browse_all' }]
     };
   }
@@ -1687,8 +1687,8 @@ app.post('/api/shop-assistant/ask', async (req, res) => {
     const liveSettings = saved?.settings || {};
     const storeName = liveSettings.storeName || storeConfig?.storeName || 'BuyOne BD';
     const hotline = liveSettings.hotline || storeConfig?.hotline || '+8801917942662';
-    const deliveryFees = liveSettings.deliveryFees || storeConfig?.deliveryFees || { dhakaInside: 70, dhakaSub: 100, dhakaOutside: 130 };
-    const dhakaInside = Number(deliveryFees.dhakaInside ?? 70);
+    const deliveryFees = liveSettings.deliveryFees || storeConfig?.deliveryFees || { dhakaInside: 80, dhakaSub: 100, dhakaOutside: 130 };
+    const dhakaInside = Number(deliveryFees.dhakaInside ?? 80);
     const dhakaSub = Number(deliveryFees.dhakaSub ?? 100);
     const dhakaOutside = Number(deliveryFees.dhakaOutside ?? 130);
     const freeShipCfg = liveSettings.organicMarketing?.freeShippingBar || storeConfig?.freeShippingBar;
@@ -6129,17 +6129,24 @@ app.get('/sitemap.xml', (req, res) => {
   const baseUrl = (saved?.settings?.seoSettings?.canonicalUrl || `${req.protocol}://${req.get('host')}`).replace(/\/+$/, '');
   const now = new Date().toISOString().split('T')[0];
 
-  const staticPaths = ['/', '/products', '/about', '/tracking'];
+  const staticPaths = ['/', '/products', '/blog', '/about', '/tracking'];
   const cats: any[] = saved?.categories || saved?.settings?.categories || [];
   const catPaths = cats.filter((c) => c?.isActive !== false && c?.slug).map((c) => `/category/${c.slug}`);
   const prods: any[] = saved?.products || [];
   const prodPaths = prods.map((p) => `/product/${p?.seo?.slug || p?.id}`);
+  const blogs: any[] = saved?.blogs || [];
+  const blogPaths = blogs
+    .filter((b) => (typeof b?.isPublished === 'boolean' ? b.isPublished : b?.published !== false) && (b?.slug || b?.id))
+    .map((b) => `/blog/${b.slug || b.id}`);
 
-  const allPaths = Array.from(new Set([...staticPaths, ...catPaths, ...prodPaths]));
+  const escXml = (s: string) =>
+    String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&apos;');
+
+  const allPaths = Array.from(new Set([...staticPaths, ...catPaths, ...prodPaths, ...blogPaths]));
   const xml = `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${allPaths
     .map(
       (p) =>
-        `  <url>\n    <loc>${baseUrl}${p}</loc>\n    <lastmod>${now}</lastmod>\n    <changefreq>${p === '/' ? 'daily' : 'weekly'}</changefreq>\n    <priority>${p === '/' ? '1.0' : p.startsWith('/product/') ? '0.9' : '0.8'}</priority>\n  </url>`
+        `  <url>\n    <loc>${escXml(baseUrl + p)}</loc>\n    <lastmod>${now}</lastmod>\n    <changefreq>${p === '/' || p === '/blog' ? 'daily' : 'weekly'}</changefreq>\n    <priority>${p === '/' ? '1.0' : p.startsWith('/product/') ? '0.9' : p.startsWith('/blog/') ? '0.85' : '0.8'}</priority>\n  </url>`
     )
     .join('\n')}\n</urlset>`;
 
@@ -6148,6 +6155,10 @@ app.get('/sitemap.xml', (req, res) => {
 });
 
 // Server-Side Meta Pixel / Conversions API (CAPI) Endpoint
+app.get('/api/tracking/pixel', (_req, res) => {
+  return res.json({ success: true, active: true, endpoint: '/api/tracking/pixel' });
+});
+
 app.post('/api/tracking/pixel', async (req, res) => {
   try {
     const {
@@ -6416,7 +6427,7 @@ app.post('/api/analytics/product-view/set', requireAdminAuth, (req, res) => {
 });
 
 // Fast Google & Search Engine Indexing via IndexNow Protocol
-app.post('/api/seo/indexnow', requireAdminAuth, async (req, res) => {
+app.post(['/api/seo/indexnow', '/api/admin/seo/indexnow'], requireAdminAuth, async (req, res) => {
   try {
     const saved = loadStoreData() || {};
     const canonicalBase = (
@@ -6518,9 +6529,14 @@ app.post('/api/admin/seo-agent/run', requireAdminAuth, async (req, res) => {
   seoAgentRunInFlight = true;
   try {
     const saved = loadStoreData() || {};
+    const rawAction = String(req.body?.action || 'full');
+    const action = (['full', 'keywords', 'blog', 'products', 'issues', 'index'].includes(rawAction)
+      ? rawAction
+      : 'full') as 'full' | 'keywords' | 'blog' | 'products' | 'issues' | 'index';
     const result = await runAutonomousSeoAgent({
       storeData: saved,
       trigger: 'manual',
+      action,
       forceAll: Boolean(req.body?.forceAll),
       useAi: req.body?.useAi !== false
     });
@@ -6532,6 +6548,7 @@ app.post('/api/admin/seo-agent/run', requireAdminAuth, async (req, res) => {
       before: result.before,
       after: result.after,
       changed: result.changed,
+      createdBlog: result.run.blogCreatedTitle && Array.isArray(saved?.blogs) ? saved.blogs[0] || null : null,
       serverlessMode: false
     });
   } catch (err: any) {
@@ -8184,6 +8201,44 @@ function upsertHtmlMetaTag(html: string, attrKey: 'name' | 'property', attrVal: 
   return html.replace('</head>', `  ${tag}\n</head>`);
 }
 
+function readLocalSeoImageMeta(rawImage: string): { width?: number; height?: number; mime?: string } {
+  const match = String(rawImage || '').match(/\/generated-media\/([a-zA-Z0-9._-]+)(?:\?.*)?$/);
+  if (!match) return {};
+  const fname = path.basename(match[1]);
+  const diskPath = path.join(GENERATED_MEDIA_DIR, fname);
+  if (!diskPath.startsWith(GENERATED_MEDIA_DIR + path.sep) || !fs.existsSync(diskPath)) return {};
+  const ext = path.extname(fname).toLowerCase();
+  const mime = ext === '.png' ? 'image/png' : ext === '.webp' ? 'image/webp' : ext === '.gif' ? 'image/gif' : 'image/jpeg';
+  try {
+    const buf = fs.readFileSync(diskPath);
+    if (ext === '.png' && buf.length >= 24) {
+      return { width: buf.readUInt32BE(16), height: buf.readUInt32BE(20), mime };
+    }
+    if (ext === '.jpg' || ext === '.jpeg') {
+      let i = 2;
+      while (i + 9 < buf.length) {
+        if (buf[i] !== 0xff) {
+          i += 1;
+          continue;
+        }
+        const marker = buf.readUInt16BE(i);
+        if (marker === 0xffc0 || marker === 0xffc2) {
+          return { width: buf.readUInt16BE(i + 7), height: buf.readUInt16BE(i + 5), mime };
+        }
+        const len = buf.readUInt16BE(i + 2);
+        if (len < 2) break;
+        i += 2 + len;
+      }
+    }
+  } catch {}
+  return { mime };
+}
+
+function removeHtmlMetaTag(html: string, attrKey: 'name' | 'property', attrVal: string): string {
+  const regex = new RegExp(`\\s*<meta\\s+${attrKey}=["']${attrVal.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}["'][^>]*\\/?>`, 'gi');
+  return html.replace(regex, '');
+}
+
 function injectDynamicSeoIntoHtml(html: string, reqUrl?: string, req?: express.Request): string {
   const saved = loadStoreData();
   const seo = saved?.settings?.seoSettings;
@@ -8250,14 +8305,33 @@ function injectDynamicSeoIntoHtml(html: string, reqUrl?: string, req?: express.R
     out = upsertHtmlMetaTag(out, 'name', 'keywords', keywords);
   }
 
+  const ogImgMeta = readLocalSeoImageMeta(
+    matchedProduct
+      ? String(
+          matchedProduct.seo?.ogImage ||
+            (Array.isArray(matchedProduct.images) ? matchedProduct.images[0] : '') ||
+            matchedProduct.image ||
+            ''
+        ).trim()
+      : String(seo?.ogImage || '').trim()
+  );
+
   out = upsertHtmlMetaTag(out, 'property', 'og:type', ogType);
   out = upsertHtmlMetaTag(out, 'property', 'og:site_name', storeName);
   out = upsertHtmlMetaTag(out, 'property', 'og:url', canonicalUrl);
   out = upsertHtmlMetaTag(out, 'property', 'og:image', resolvedOgImage);
   out = upsertHtmlMetaTag(out, 'property', 'og:image:secure_url', resolvedOgImage);
   out = upsertHtmlMetaTag(out, 'property', 'og:image:alt', ogImageAlt);
-  out = upsertHtmlMetaTag(out, 'property', 'og:image:width', '1200');
-  out = upsertHtmlMetaTag(out, 'property', 'og:image:height', '630');
+  if (ogImgMeta.mime) {
+    out = upsertHtmlMetaTag(out, 'property', 'og:image:type', ogImgMeta.mime);
+  }
+  if (ogImgMeta.width && ogImgMeta.height) {
+    out = upsertHtmlMetaTag(out, 'property', 'og:image:width', String(ogImgMeta.width));
+    out = upsertHtmlMetaTag(out, 'property', 'og:image:height', String(ogImgMeta.height));
+  } else {
+    out = removeHtmlMetaTag(out, 'property', 'og:image:width');
+    out = removeHtmlMetaTag(out, 'property', 'og:image:height');
+  }
   out = upsertHtmlMetaTag(out, 'name', 'twitter:card', 'summary_large_image');
   out = upsertHtmlMetaTag(out, 'name', 'twitter:image', resolvedOgImage);
   out = upsertHtmlMetaTag(out, 'name', 'twitter:image:alt', ogImageAlt);
@@ -8326,7 +8400,7 @@ function injectDynamicSeoIntoHtml(html: string, reqUrl?: string, req?: express.R
         }
       };
 
-  const jsonLdTag = `<script id="dynamic-jsonld" type="application/ld+json">${JSON.stringify(structuredData)}</script>`;
+  const jsonLdTag = `<script id="dynamic-jsonld" type="application/ld+json">${JSON.stringify(structuredData).replace(/</g, '\\u003c')}</script>`;
   if (/<script[^>]*id=["']dynamic-jsonld["'][^>]*>[\s\S]*?<\/script>/i.test(out)) {
     out = out.replace(/<script[^>]*id=["']dynamic-jsonld["'][^>]*>[\s\S]*?<\/script>/i, jsonLdTag);
   } else if (!out.includes('application/ld+json')) {

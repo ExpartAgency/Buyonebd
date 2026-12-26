@@ -611,7 +611,7 @@ export const PartnerPortalModal: React.FC = () => {
           }))
         })
       });
-      const data = await res.json();
+      const data = await res.json().catch(() => ({}));
       const aiText =
         data?.reply ||
         t(

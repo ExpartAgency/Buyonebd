@@ -37,7 +37,7 @@ interface SEOManagerViewProps {
 }
 
 export const SEOManagerView: React.FC<SEOManagerViewProps> = ({ onImageUpload }) => {
-  const { settings, updateSettings, updateProduct, saveSettingsChanges, syncStoreFromServer, adminLang, addToast } =
+  const { settings, updateSettings, updateProduct, addBlogPost, saveSettingsChanges, syncStoreFromServer, adminLang, addToast } =
     useStore();
 
   const at = (bn: string, en: string) => (adminLang === 'en' ? en : bn);
@@ -211,6 +211,7 @@ export const SEOManagerView: React.FC<SEOManagerViewProps> = ({ onImageUpload })
         syncStoreFromServer={syncStoreFromServer}
         updateSettings={updateSettings}
         updateProduct={updateProduct}
+        addBlogPost={addBlogPost}
       />
 
       {/* Main Editor + Live Preview Grid */}
@@ -713,18 +714,11 @@ const SEOManagerExtras: React.FC<{
     try {
       const origin = typeof window !== 'undefined' ? window.location.origin : seo.canonicalUrl || 'https://m.buyonebd.com';
       const payload = JSON.stringify({ url: origin, urls: [`${origin}/`, `${origin}/products`, `${origin}/blogs`, `${origin}/about`, `${origin}/sitemap.xml`] });
-      let res = await fetch('/api/seo/indexnow', {
+      const res = await fetch('/api/admin/seo/indexnow', {
         method: 'POST',
         headers: getAdminAuthHeaders({ 'Content-Type': 'application/json' }),
         body: payload
       });
-      if (res.status === 404) {
-        res = await fetch('/api/admin/seo/indexnow', {
-          method: 'POST',
-          headers: getAdminAuthHeaders({ 'Content-Type': 'application/json' }),
-          body: payload
-        });
-      }
       const data = await res.json().catch(() => ({}));
       setLastIndexResult(
         data?.ok
@@ -823,26 +817,55 @@ const SEOManagerExtras: React.FC<{
   );
 };
 
+type SeoAgentActionType = 'full' | 'keywords' | 'blog' | 'products' | 'issues' | 'index';
+
 interface SeoAgentConfigView {
   enabled: boolean;
   scheduleMode: '6h' | '12h' | 'daily_night' | 'weekly';
   nightHourBST: number;
+  autoResearchKeywords: boolean;
   autoFixStoreMeta: boolean;
   autoFixProducts: boolean;
+  autoOptimizeDescriptions: boolean;
   autoGenerateBlogs: boolean;
   autoPublishBlogs: boolean;
+  autoSolveIssues: boolean;
   autoIndexPing: boolean;
   preserveCustomMeta: boolean;
+}
+
+interface KeywordOpportunityView {
+  keyword: string;
+  keywordBn?: string;
+  intent: 'transactional' | 'commercial' | 'informational';
+  difficulty: 'low' | 'medium' | 'high';
+  priority: 'high' | 'medium';
+  targetType: 'product' | 'blog' | 'home' | 'category';
+  targetPath: string;
+  discoveredAt: string;
+}
+
+interface SeoPageScoreView {
+  id: string;
+  title: string;
+  slug: string;
+  score: number;
+  targetPath: string;
+  issues: string[];
 }
 
 interface SeoAgentRunView {
   id: string;
   trigger: string;
+  action?: string;
   finishedAt: string;
   mode: string;
   scoreBefore: number;
   scoreAfter: number;
   productsOptimized: number;
+  descriptionsUpdated?: number;
+  keywordsFound?: number;
+  issuesSolved?: string[];
   blogCreatedTitle?: string;
   indexNowStatus: string;
   indexedUrls: number;
@@ -859,19 +882,26 @@ interface SeoScoreView {
   blogsScore: number;
   totalProducts: number;
   optimizedProducts: number;
+  richDescriptionsCount?: number;
   publishedBlogs: number;
+  duplicateSlugsCount?: number;
   issues: string[];
   wins: string[];
+  productRankings?: SeoPageScoreView[];
+  blogRankings?: SeoPageScoreView[];
 }
 
 const DEFAULT_AGENT_CFG: SeoAgentConfigView = {
   enabled: true,
   scheduleMode: 'daily_night',
   nightHourBST: 2,
+  autoResearchKeywords: true,
   autoFixStoreMeta: true,
   autoFixProducts: true,
+  autoOptimizeDescriptions: true,
   autoGenerateBlogs: true,
   autoPublishBlogs: true,
+  autoSolveIssues: true,
   autoIndexPing: true,
   preserveCustomMeta: true
 };
@@ -882,17 +912,22 @@ const AutonomousSeoAgentPanel: React.FC<{
   syncStoreFromServer: () => Promise<void>;
   updateSettings: (partial: any) => void;
   updateProduct: (id: string, partial: any) => void;
-}> = ({ at, addToast, syncStoreFromServer, updateSettings, updateProduct }) => {
+  addBlogPost: (post: any) => any;
+}> = ({ at, addToast, syncStoreFromServer, updateSettings, updateProduct, addBlogPost }) => {
   const [config, setConfig] = useState<SeoAgentConfigView>(DEFAULT_AGENT_CFG);
   const [breakdown, setBreakdown] = useState<SeoScoreView | null>(null);
+  const [keywords, setKeywords] = useState<KeywordOpportunityView[]>([]);
   const [history, setHistory] = useState<SeoAgentRunView[]>([]);
+  const [lastIssuesSolved, setLastIssuesSolved] = useState<string[]>([]);
   const [lastRunAt, setLastRunAt] = useState<string | null>(null);
   const [nextRunAt, setNextRunAt] = useState<string | null>(null);
   const [serverlessMode, setServerlessMode] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
   const [isSavingCfg, setIsSavingCfg] = useState(false);
-  const [isRunning, setIsRunning] = useState(false);
+  const [runningAction, setRunningAction] = useState<SeoAgentActionType | ''>('');
   const [statusNote, setStatusNote] = useState<string>('');
+  const [activeSubTab, setActiveSubTab] = useState<'keywords' | 'pages' | 'history'>('keywords');
+  const [copiedKw, setCopiedKw] = useState<string>('');
 
   const loadStatus = async () => {
     setIsLoading(true);
@@ -901,8 +936,9 @@ const AutonomousSeoAgentPanel: React.FC<{
         headers: getAdminAuthHeaders()
       });
       if (!res.ok) return;
-      const data = await res.json();
+      const data = await res.json().catch(() => ({}));
       if (data?.state?.config) setConfig({ ...DEFAULT_AGENT_CFG, ...data.state.config });
+      if (Array.isArray(data?.state?.keywordResearch)) setKeywords(data.state.keywordResearch);
       if (Array.isArray(data?.state?.runsHistory)) setHistory(data.state.runsHistory);
       setLastRunAt(data?.state?.lastRunAt || null);
       setNextRunAt(data?.state?.nextRunAt || null);
@@ -936,7 +972,7 @@ const AutonomousSeoAgentPanel: React.FC<{
           'success',
           at('SEO এজেন্ট সেটিংস সংরক্ষিত', 'AI SEO Agent Updated'),
           nextCfg.enabled
-            ? at('আপনার ঘুমের সময়েও স্বয়ংক্রিয়ভাবে র‍্যাংকিং অপ্টিমাইজ হবে।', 'Overnight auto-ranking scheduler is active.')
+            ? at('স্বয়ংক্রিয় অটো-র‍্যাংকিং শিডিউল চালু রয়েছে।', 'Autonomous auto-ranking scheduler is active.')
             : at('স্বয়ংক্রিয় শিডিউল বন্ধ করা হয়েছে।', 'Auto-ranking schedule paused.')
         );
       }
@@ -947,14 +983,14 @@ const AutonomousSeoAgentPanel: React.FC<{
     }
   };
 
-  const handleRunNow = async (forceAll = false) => {
-    setIsRunning(true);
+  const handleRunAction = async (action: SeoAgentActionType = 'full', forceAll = false) => {
+    setRunningAction(action);
     setStatusNote('');
     try {
       const res = await fetch('/api/admin/seo-agent/run', {
         method: 'POST',
         headers: getAdminAuthHeaders({ 'Content-Type': 'application/json' }),
-        body: JSON.stringify({ forceAll, useAi: true })
+        body: JSON.stringify({ action, forceAll, useAi: true })
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok || !data?.success) {
@@ -962,36 +998,61 @@ const AutonomousSeoAgentPanel: React.FC<{
         return;
       }
 
-      if (data.state?.runsHistory) setHistory(data.state.runsHistory);
+      if (Array.isArray(data.state?.runsHistory)) setHistory(data.state.runsHistory);
+      if (Array.isArray(data.state?.keywordResearch)) setKeywords(data.state.keywordResearch);
+      if (Array.isArray(data.run?.issuesSolved)) setLastIssuesSolved(data.run.issuesSolved);
       if (data.after) setBreakdown(data.after);
       setLastRunAt(data.state?.lastRunAt || new Date().toISOString());
       setNextRunAt(data.state?.nextRunAt || null);
       setStatusNote(data.run?.summary || 'Optimization completed.');
 
-      // On read-only Vercel serverless, propagate updated SEO tags into live StoreContext state
       if (data.serverlessMode) {
         if (data.updatedSeoSettings) {
           updateSettings({ seoSettings: data.updatedSeoSettings });
         }
         if (Array.isArray(data.updatedProductsSeo)) {
-          data.updatedProductsSeo.forEach((item: { id: string; seo: any }) => {
-            if (item?.id && item?.seo) updateProduct(item.id, { seo: item.seo });
+          data.updatedProductsSeo.forEach((item: any) => {
+            if (!item?.id) return;
+            const patch: Record<string, any> = {};
+            if (item.seo) patch.seo = item.seo;
+            if (item.description) patch.description = item.description;
+            if (item.descriptionBn) patch.descriptionBn = item.descriptionBn;
+            if (Array.isArray(item.features)) patch.features = item.features;
+            if (Array.isArray(item.featuresBn)) patch.featuresBn = item.featuresBn;
+            if (Object.keys(patch).length > 0) updateProduct(item.id, patch);
           });
+        }
+        if (data.createdBlog && typeof data.createdBlog === 'object') {
+          try {
+            addBlogPost(data.createdBlog);
+          } catch {}
         }
       } else {
         await syncStoreFromServer();
       }
 
+      if (action === 'keywords') setActiveSubTab('keywords');
+      else if (action === 'products' || action === 'issues') setActiveSubTab('pages');
+      else if (action === 'blog' || action === 'index') setActiveSubTab('history');
+
       addToast(
         'success',
         at('AI SEO এজেন্ট সম্পন্ন!', 'AI SEO Agent Finished!'),
-        data.run?.summary || at('ওয়েবসাইটের SEO স্কোর আপডেট হয়েছে।', 'SEO score and tags updated.')
+        data.run?.summary || at('ওয়েবসাইটের SEO স্কোর আপডেট হয়েছে।', 'SEO score and content updated.')
       );
     } catch {
       addToast('error', at('নেটওয়ার্ক ত্রুটি', 'Network Error'), at('সার্ভারের সাথে সংযোগ ব্যর্থ।', 'Could not reach SEO Agent.'));
     } finally {
-      setIsRunning(false);
+      setRunningAction('');
     }
+  };
+
+  const handleCopyKw = (kw: string) => {
+    try {
+      void navigator.clipboard.writeText(kw);
+      setCopiedKw(kw);
+      setTimeout(() => setCopiedKw((prev) => (prev === kw ? '' : prev)), 1500);
+    } catch {}
   };
 
   const formatTime = (iso: string | null) => {
@@ -1008,8 +1069,11 @@ const AutonomousSeoAgentPanel: React.FC<{
     }
   };
 
+  const isRunning = Boolean(runningAction);
   const score = breakdown?.score ?? 0;
   const scoreRingColor = score >= 85 ? 'text-emerald-400 border-emerald-500/60' : score >= 65 ? 'text-amber-400 border-amber-500/60' : 'text-rose-400 border-rose-500/60';
+  const productRankings = breakdown?.productRankings || [];
+  const blogRankings = breakdown?.blogRankings || [];
 
   return (
     <div className="p-5 md:p-6 rounded-3xl bg-gradient-to-br from-slate-900 via-slate-900 to-emerald-950/40 border border-emerald-500/40 space-y-5 shadow-xl">
@@ -1021,25 +1085,25 @@ const AutonomousSeoAgentPanel: React.FC<{
           </div>
           <div>
             <h4 className="text-base md:text-lg font-black text-white flex flex-wrap items-center gap-2">
-              <span>{at('২৪/৭ অটোনোমাস AI SEO এজেন্ট (ঘুমিয়ে থাকলেও কাজ করবে)', '24/7 Autonomous AI SEO Agent')}</span>
+              <span>{at('২৪/৭ অটোনোমাস AI SEO এজেন্ট (র‍্যাংকিং অটোপাইলট)', '24/7 Autonomous AI SEO Agent')}</span>
               <span
                 className={`px-2 py-0.5 rounded-lg text-[10px] font-black uppercase ${
                   config.enabled ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/40' : 'bg-slate-800 text-slate-400 border border-slate-700'
                 }`}
               >
-                {config.enabled ? at('চালু · অটো র‍্যাংকিং', 'Active · Auto-Ranking') : at('বিরতি', 'Paused')}
+                {config.enabled ? at('চালু · অটো-র‍্যাংকিং', 'Active · Auto-Pilot') : at('বিরতি', 'Paused')}
               </span>
             </h4>
             <p className="text-xs text-slate-400 mt-0.5 max-w-2xl">
               {at(
-                'প্রতিদিন রাতে স্বয়ংক্রিয়ভাবে স্টোর ও প্রোডাক্টের SEO টাইটেল/ডিসক্রিপশন ঠিক করে, নতুন বাংলা-ইংরেজি ব্লগ লেখে এবং Google/IndexNow পিং করে।',
-                'Automatically optimizes store & product SEO meta tags, publishes buying-guide blog posts linking to your products, and pings IndexNow overnight.'
+                'স্বয়ংক্রিয়ভাবে কিওয়ার্ড রিসার্চ করে, বাংলা-ইংরেজি ব্লগ পোস্ট ও পণ্যের ডিসক্রিপশন লেখে, টেকনিক্যাল সমস্যা সমাধান করে এবং IndexNow-তে ইনডেক্সিং সাবমিট করে।',
+                'Automatically researches Bangladesh keywords, writes bilingual blog posts & product descriptions, fixes technical SEO issues, and submits URLs to IndexNow.'
               )}
             </p>
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
           <button
             type="button"
             onClick={() => void saveConfig({ ...config, enabled: !config.enabled })}
@@ -1055,12 +1119,12 @@ const AutonomousSeoAgentPanel: React.FC<{
 
           <button
             type="button"
-            onClick={() => void handleRunNow(false)}
+            onClick={() => void handleRunAction('full', false)}
             disabled={isRunning}
             className="px-4 py-2 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 hover:brightness-110 text-white text-xs font-black flex items-center gap-1.5 shadow-lg shadow-emerald-600/25 cursor-pointer disabled:opacity-60"
           >
-            {isRunning ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Zap className="w-3.5 h-3.5" />}
-            <span>{isRunning ? at('SEO অপ্টিমাইজ হচ্ছে...', 'Optimizing SEO...') : at('এখনই AI SEO চালান', 'Run AI SEO Agent Now')}</span>
+            {runningAction === 'full' ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Zap className="w-3.5 h-3.5" />}
+            <span>{runningAction === 'full' ? at('অটোপাইলট চলছে...', 'Running Full Auto-Pilot...') : at('ফুল অটোপাইলট চালান', 'Run Full Auto-Pilot')}</span>
           </button>
 
           <button
@@ -1084,29 +1148,26 @@ const AutonomousSeoAgentPanel: React.FC<{
               <TrendingUp className="w-3.5 h-3.5" />
               <span>SEO Score</span>
             </p>
-            <p className="text-[10px] text-slate-400">out of 100</p>
+            <p className="text-[10px] text-slate-400">Page-1 readiness /100</p>
           </div>
         </div>
 
         <div className="p-3.5 rounded-2xl bg-slate-950/80 border border-slate-800">
-          <p className="text-[10px] font-bold uppercase text-slate-400">{at('প্রোডাক্ট SEO কভারেজ', 'Products Optimized')}</p>
+          <p className="text-[10px] font-bold uppercase text-slate-400">{at('প্রোডাক্ট SEO ও ডিসক্রিপশন', 'Products & Descriptions')}</p>
           <p className="text-lg font-black text-white mt-0.5">
             {breakdown?.optimizedProducts ?? 0} / {breakdown?.totalProducts ?? 0}
           </p>
-          <div className="h-1.5 rounded-full bg-slate-800 mt-1.5 overflow-hidden">
-            <div
-              className="h-full bg-emerald-500 transition-all"
-              style={{
-                width: `${breakdown && breakdown.totalProducts > 0 ? Math.round((breakdown.optimizedProducts / breakdown.totalProducts) * 100) : 0}%`
-              }}
-            />
-          </div>
+          <p className="text-[10px] text-emerald-300/90 mt-0.5">
+            {breakdown?.richDescriptionsCount ?? 0} {at('টি সমৃদ্ধ ডিসক্রিপশন', 'rich descriptions')}
+          </p>
         </div>
 
         <div className="p-3.5 rounded-2xl bg-slate-950/80 border border-slate-800">
           <p className="text-[10px] font-bold uppercase text-slate-400">{at('পাবলিশড SEO ব্লগ', 'Published SEO Blogs')}</p>
           <p className="text-lg font-black text-sky-300 mt-0.5">{breakdown?.publishedBlogs ?? 0}</p>
-          <p className="text-[10px] text-slate-500 mt-0.5">{at('স্বয়ংক্রিয় বাইয়িং গাইড', 'Organic buying guides')}</p>
+          <p className="text-[10px] text-slate-400 mt-0.5">
+            {keywords.length} {at('টি টার্গেট কিওয়ার্ড', 'target keywords')}
+          </p>
         </div>
 
         <div className="p-3.5 rounded-2xl bg-slate-950/80 border border-slate-800">
@@ -1126,11 +1187,37 @@ const AutonomousSeoAgentPanel: React.FC<{
         </div>
       </div>
 
-      {/* Controls Grid */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 pt-1 border-t border-slate-800">
-        <div className="lg:col-span-4 space-y-2">
+      {/* 1-Click Specialist Action Bar */}
+      <div className="flex flex-wrap gap-2">
+        {[
+          { action: 'keywords' as const, icon: Search, bn: 'কিওয়ার্ড রিসার্চ', en: 'Research Keywords', color: 'border-sky-500/40 text-sky-300 hover:bg-sky-500/15' },
+          { action: 'blog' as const, icon: FileText, bn: 'নতুন ব্লগ লিখুন', en: 'Write Blog Post', color: 'border-violet-500/40 text-violet-300 hover:bg-violet-500/15' },
+          { action: 'products' as const, icon: Sparkles, bn: 'পণ্যের ডিসক্রিপশন লিখুন', en: 'Upgrade Descriptions', color: 'border-emerald-500/40 text-emerald-300 hover:bg-emerald-500/15' },
+          { action: 'issues' as const, icon: ShieldCheck, bn: 'সব ইস্যু অটো-সলভ', en: 'Auto-Solve Issues', color: 'border-amber-500/40 text-amber-300 hover:bg-amber-500/15' },
+          { action: 'index' as const, icon: Globe, bn: 'ইনডেক্সিং সাবমিট', en: 'Submit Indexing', color: 'border-teal-500/40 text-teal-300 hover:bg-teal-500/15' }
+        ].map((btn) => {
+          const Icon = btn.icon;
+          const active = runningAction === btn.action;
+          return (
+            <button
+              key={btn.action}
+              type="button"
+              onClick={() => void handleRunAction(btn.action, btn.action === 'issues')}
+              disabled={isRunning}
+              className={`px-3 py-1.5 rounded-xl bg-slate-950/90 border text-[11px] font-bold flex items-center gap-1.5 cursor-pointer transition-colors disabled:opacity-50 ${btn.color}`}
+            >
+              {active ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Icon className="w-3.5 h-3.5" />}
+              <span>{at(btn.bn, btn.en)}</span>
+            </button>
+          );
+        })}
+      </div>
+
+      {/* Schedule & 9 Automation Toggles */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 pt-2 border-t border-slate-800">
+        <div className="lg:col-span-3 space-y-2">
           <label className="block text-[11px] font-bold text-slate-300">
-            {at('অটোমেটিক কাজের সময়সূচি', 'Overnight Schedule')}
+            {at('অটোমেটিক কাজের সময়সূচি', 'Auto-Pilot Schedule')}
           </label>
           <select
             value={config.scheduleMode}
@@ -1145,20 +1232,23 @@ const AutonomousSeoAgentPanel: React.FC<{
           {serverlessMode && (
             <p className="text-[10px] text-amber-300/90 leading-relaxed">
               {at(
-                'নোট: Vercel serverless মোডে ম্যানুয়াল ১-ক্লিক রান কাজ করে। রাতভর ব্যাকগ্রাউন্ড অটো-রান চালু রাখতে Node.js সার্ভারে হোস্ট করুন।',
-                'Note: On Vercel serverless, use 1-Click Run Now. Continuous overnight cron runs on the persistent Node.js server.'
+                'নোট: Vercel serverless মোডে ১-ক্লিক অ্যাকশনগুলো সাথে সাথে কাজ করে। রাতভর ব্যাকগ্রাউন্ড অটো-রান চলে Node.js সার্ভারে।',
+                'Note: On Vercel serverless, 1-click actions run immediately. Background cron runs on the persistent Node.js server.'
               )}
             </p>
           )}
         </div>
 
-        <div className="lg:col-span-8 grid grid-cols-2 sm:grid-cols-3 gap-2.5 text-xs">
+        <div className="lg:col-span-9 grid grid-cols-2 sm:grid-cols-3 gap-2 text-xs">
           {[
-            { key: 'autoFixStoreMeta' as const, bn: 'স্টোর Meta অটো-ফিক্স', en: 'Auto-fix Store Meta' },
-            { key: 'autoFixProducts' as const, bn: 'সব প্রোডাক্ট SEO', en: 'Optimize All Products' },
-            { key: 'autoGenerateBlogs' as const, bn: 'অটো SEO ব্লগ তৈরি', en: 'Auto-Write SEO Blogs' },
+            { key: 'autoResearchKeywords' as const, bn: 'কিওয়ার্ড রিসার্চ', en: 'Research Keywords' },
+            { key: 'autoFixStoreMeta' as const, bn: 'স্টোর Meta ফিক্স', en: 'Fix Store Meta' },
+            { key: 'autoFixProducts' as const, bn: 'প্রোডাক্ট SEO ট্যাগ', en: 'Product SEO Tags' },
+            { key: 'autoOptimizeDescriptions' as const, bn: 'পণ্যের ডিসক্রিপশন', en: 'Write Descriptions' },
+            { key: 'autoGenerateBlogs' as const, bn: 'অটো বাংলা-ইংরেজি ব্লগ', en: 'Write Bilingual Blogs' },
             { key: 'autoPublishBlogs' as const, bn: 'ব্লগ অটো-পাবলিশ', en: 'Auto-Publish Blogs' },
-            { key: 'autoIndexPing' as const, bn: 'IndexNow অটো পিং', en: 'Auto IndexNow Ping' },
+            { key: 'autoSolveIssues' as const, bn: 'ইস্যু অটো-সলভ', en: 'Auto-Solve Issues' },
+            { key: 'autoIndexPing' as const, bn: 'ইনডেক্সিং সাবমিট', en: 'Submit Indexing' },
             { key: 'preserveCustomMeta' as const, bn: 'ম্যানুয়াল এডিট রক্ষা', en: 'Keep Manual Edits' }
           ].map((opt) => (
             <label
@@ -1177,51 +1267,157 @@ const AutonomousSeoAgentPanel: React.FC<{
         </div>
       </div>
 
-      {/* Live Status Banner + Force Re-optimize */}
-      {(statusNote || (breakdown && breakdown.issues.length > 0)) && (
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 px-3.5 py-2.5 rounded-xl bg-slate-950/90 border border-slate-800 text-[11px]">
-          <span className="text-emerald-300 font-semibold">
-            {statusNote
-              ? `✓ ${statusNote}`
-              : `${at('পরবর্তী উন্নতির সুযোগ:', 'Next gains:')} ${breakdown?.issues.slice(0, 2).join(' · ')}`}
-          </span>
-          <button
-            type="button"
-            onClick={() => void handleRunNow(true)}
-            disabled={isRunning}
-            className="text-[11px] font-bold text-amber-300 hover:text-amber-200 whitespace-nowrap cursor-pointer disabled:opacity-50"
-          >
-            {at('সব ট্যাগ নতুন করে সাজান', 'Force Re-optimize All →')}
-          </button>
+      {/* Live Solved Issues / Status Banner */}
+      {(statusNote || lastIssuesSolved.length > 0 || (breakdown && breakdown.issues.length > 0)) && (
+        <div className="p-3.5 rounded-2xl bg-slate-950/90 border border-slate-800 space-y-2 text-[11px]">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+            <span className="text-emerald-300 font-semibold">
+              {statusNote
+                ? `✓ ${statusNote}`
+                : `${at('পরবর্তী উন্নতির সুযোগ:', 'Remaining opportunities:')} ${breakdown?.issues.slice(0, 3).join(' · ')}`}
+            </span>
+            <button
+              type="button"
+              onClick={() => void handleRunAction('full', true)}
+              disabled={isRunning}
+              className="text-[11px] font-bold text-amber-300 hover:text-amber-200 whitespace-nowrap cursor-pointer disabled:opacity-50"
+            >
+              {at('সবকিছু নতুন করে অপ্টিমাইজ করুন', 'Force Re-optimize All →')}
+            </button>
+          </div>
+          {lastIssuesSolved.length > 0 && (
+            <div className="flex flex-wrap gap-1.5 pt-1 border-t border-slate-800/80">
+              {lastIssuesSolved.slice(0, 8).map((msg, idx) => (
+                <span key={idx} className="px-2 py-0.5 rounded-lg bg-emerald-500/10 border border-emerald-500/25 text-emerald-200 text-[10px] font-semibold">
+                  ✓ {msg}
+                </span>
+              ))}
+            </div>
+          )}
         </div>
       )}
 
-      {/* Recent Autonomous Run History */}
-      {history.length > 0 && (
-        <div className="space-y-2">
-          <p className="text-[11px] font-black text-slate-300 uppercase tracking-wide">
-            {at('সাম্প্রতিক অটোনোমাস SEO লগ', 'Recent Overnight Run History')}
-          </p>
-          <div className="space-y-1.5 max-h-44 overflow-y-auto pr-1">
-            {history.slice(0, 6).map((item) => (
-              <div
-                key={item.id}
-                className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-xl bg-slate-950/80 border border-slate-800 text-[11px]"
-              >
-                <div className="flex items-center gap-2 min-w-0">
-                  <span className="px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-300 font-mono text-[10px] font-bold">
-                    {item.scoreBefore}→{item.scoreAfter}
-                  </span>
-                  <span className="text-slate-200 font-semibold truncate">{item.summary}</span>
-                </div>
-                <span className="text-[10px] font-mono text-slate-500 shrink-0">
-                  {item.trigger === 'overnight_scheduler' ? 'Overnight' : item.trigger === 'voice_command' ? 'Voice' : 'Manual'} · {formatTime(item.finishedAt)}
-                </span>
-              </div>
-            ))}
-          </div>
+      {/* Detail Sub-Tabs: Keywords / Page Readiness / History */}
+      <div className="space-y-3">
+        <div className="flex flex-wrap items-center gap-2 border-b border-slate-800 pb-2">
+          {[
+            { id: 'keywords' as const, label: at(`রিসার্চড কিওয়ার্ড (${keywords.length})`, `Keyword Research (${keywords.length})`) },
+            { id: 'pages' as const, label: at(`পেজ র‍্যাংকিং স্কোর (${productRankings.length + blogRankings.length})`, `Page Readiness (${productRankings.length + blogRankings.length})`) },
+            { id: 'history' as const, label: at(`অটোপাইলট লগ (${history.length})`, `Run History (${history.length})`) }
+          ].map((tab) => (
+            <button
+              key={tab.id}
+              type="button"
+              onClick={() => setActiveSubTab(tab.id)}
+              className={`px-3 py-1.5 rounded-xl text-[11px] font-black cursor-pointer transition-colors ${
+                activeSubTab === tab.id
+                  ? 'bg-emerald-600 text-white'
+                  : 'bg-slate-950 text-slate-400 hover:text-white border border-slate-800'
+              }`}
+            >
+              {tab.label}
+            </button>
+          ))}
         </div>
-      )}
+
+        {activeSubTab === 'keywords' && (
+          <div className="space-y-1.5 max-h-60 overflow-y-auto pr-1">
+            {keywords.length === 0 ? (
+              <p className="text-xs text-slate-400 py-3">
+                {at('“কিওয়ার্ড রিসার্চ” বা “ফুল অটোপাইলট চালান” বাটনে ক্লিক করে হাই-ইন্টেন্ট কিওয়ার্ড খুঁজুন।', 'Click "Research Keywords" or "Run Full Auto-Pilot" to discover high-intent Bangladesh search terms.')}
+              </p>
+            ) : (
+              keywords.map((kw, idx) => (
+                <div
+                  key={`${kw.keyword}-${idx}`}
+                  className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-xl bg-slate-950/80 border border-slate-800 text-[11px]"
+                >
+                  <div className="min-w-0 flex-1">
+                    <p className="font-bold text-white truncate">{kw.keyword}</p>
+                    {kw.keywordBn && <p className="text-[10px] text-slate-400 truncate">{kw.keywordBn}</p>}
+                  </div>
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <span className="px-1.5 py-0.5 rounded bg-sky-500/15 text-sky-300 text-[10px] font-bold uppercase">{kw.intent}</span>
+                    <span className={`px-1.5 py-0.5 rounded text-[10px] font-bold uppercase ${kw.difficulty === 'low' ? 'bg-emerald-500/15 text-emerald-300' : kw.difficulty === 'medium' ? 'bg-amber-500/15 text-amber-300' : 'bg-rose-500/15 text-rose-300'}`}>
+                      {kw.difficulty}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => handleCopyKw(kw.keyword)}
+                      className="p-1 rounded-lg bg-slate-900 hover:bg-slate-800 text-slate-300 cursor-pointer"
+                      title="Copy keyword"
+                    >
+                      {copiedKw === kw.keyword ? <Check className="w-3 h-3 text-emerald-400" /> : <Copy className="w-3 h-3" />}
+                    </button>
+                  </div>
+                </div>
+              ))
+            )}
+          </div>
+        )}
+
+        {activeSubTab === 'pages' && (
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3 max-h-64 overflow-y-auto pr-1">
+            <div className="space-y-1.5">
+              <p className="text-[10px] font-black uppercase text-slate-400">{at('প্রোডাক্ট পেজসমূহ', 'Products')}</p>
+              {productRankings.slice(0, 10).map((item) => (
+                <div key={item.id} className="px-3 py-2 rounded-xl bg-slate-950/80 border border-slate-800 text-[11px] space-y-1">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-semibold text-white truncate">{item.title}</span>
+                    <span className={`font-mono font-black text-[10px] ${item.score >= 85 ? 'text-emerald-400' : item.score >= 60 ? 'text-amber-400' : 'text-rose-400'}`}>
+                      {item.score}/100
+                    </span>
+                  </div>
+                  {item.issues.length > 0 && (
+                    <p className="text-[10px] text-slate-400 truncate">{item.issues.join(' · ')}</p>
+                  )}
+                </div>
+              ))}
+            </div>
+            <div className="space-y-1.5">
+              <p className="text-[10px] font-black uppercase text-slate-400">{at('ব্লগ পোস্টসমূহ', 'Blog Posts')}</p>
+              {blogRankings.slice(0, 10).map((item) => (
+                <div key={item.id} className="px-3 py-2 rounded-xl bg-slate-950/80 border border-slate-800 text-[11px] space-y-1">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-semibold text-white truncate">{item.title}</span>
+                    <span className={`font-mono font-black text-[10px] ${item.score >= 85 ? 'text-emerald-400' : item.score >= 60 ? 'text-amber-400' : 'text-rose-400'}`}>
+                      {item.score}/100
+                    </span>
+                  </div>
+                  {item.issues.length > 0 && (
+                    <p className="text-[10px] text-slate-400 truncate">{item.issues.join(' · ')}</p>
+                  )}
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {activeSubTab === 'history' && (
+          <div className="space-y-1.5 max-h-56 overflow-y-auto pr-1">
+            {history.length === 0 ? (
+              <p className="text-xs text-slate-400 py-3">{at('এখনো কোনো রান লগ নেই।', 'No runs logged yet.')}</p>
+            ) : (
+              history.slice(0, 10).map((item) => (
+                <div
+                  key={item.id}
+                  className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-xl bg-slate-950/80 border border-slate-800 text-[11px]"
+                >
+                  <div className="flex items-center gap-2 min-w-0">
+                    <span className="px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-300 font-mono text-[10px] font-bold">
+                      {item.scoreBefore}→{item.scoreAfter}
+                    </span>
+                    <span className="text-slate-200 font-semibold truncate">{item.summary}</span>
+                  </div>
+                  <span className="text-[10px] font-mono text-slate-500 shrink-0">
+                    {item.trigger === 'overnight_scheduler' ? 'Overnight' : item.trigger === 'voice_command' ? 'Voice' : 'Manual'} · {formatTime(item.finishedAt)}
+                  </span>
+                </div>
+              ))
+            )}
+          </div>
+        )}
+      </div>
     </div>
   );
 };

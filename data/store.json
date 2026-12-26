@@ -1851,7 +1851,7 @@
       "agentGender": "female",
       "voiceName": "Aoede",
       "humanTone": "Crystal-clear, bright, friendly 23-year-old Bangladeshi smart girl in Dhaka with crisp articulation, natural warm smile, expressive conversational pacing, and zero mumbling",
-      "assistantAvatarUrl": "/src/assets/images/shop_assistant_avatar_1796837324314.jpg",
+      "assistantAvatarUrl": "/generated-media/shop-assistant-avatar.jpg",
       "assistantSuggestionBn": "পণ্য, দাম ও ডেলিভারি জানতে ভয়েসে বলুন",
       "assistantSuggestionEn": "Ask via voice about products, prices & deals",
       "delaySeconds": 1,
@@ -5589,7 +5589,7 @@
     {
       "id": "med-7-4847",
       "name": "test",
-      "url": "/assets/hero_showcase_banner_1796837324645-Uez-coyg.jpg",
+      "url": "/generated-media/hero-showcase-banner.jpg",
       "source": "slider",
       "width": 1200,
       "height": 525,

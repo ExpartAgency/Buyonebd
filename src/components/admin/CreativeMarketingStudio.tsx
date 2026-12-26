@@ -2548,7 +2548,7 @@ const AICampaignCopyGenerator: React.FC<{
           category: product.categoryBn || product.category
         })
       });
-      const data = await res.json();
+      const data = await res.json().catch(() => ({}));
       if (data?.ok && data.result) {
         setGenerated({ ...data.result, provider: data.provider });
       }

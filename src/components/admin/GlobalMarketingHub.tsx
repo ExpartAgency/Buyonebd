@@ -461,7 +461,7 @@ export const GlobalMarketingHub: React.FC = () => {
           lang: adminLang
         })
       });
-      const data = await res.json();
+      const data = await res.json().catch(() => ({}));
       if (res.ok && data?.ok) {
         setRfmData(data);
         addToast('success', at('AI RFM সেগমেন্ট ও ক্যাম্পেইন তৈরি!', 'AI RFM Audience & Campaign Ready'), data.campaign?.headline || '');
@@ -681,7 +681,7 @@ export const GlobalMarketingHub: React.FC = () => {
           lang: adminLang
         })
       });
-      const data = await res.json();
+      const data = await res.json().catch(() => ({}));
       if (data?.ok && data.result) {
         setAiResult({
           headline: data.result.headline || data.headline || '',

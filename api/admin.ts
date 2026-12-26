@@ -411,9 +411,14 @@ async function handleSeoAgentRun(req: any, res: any) {
 
   const { body } = parseBody(req);
   const saved = loadStoreData() || {};
+  const rawAction = String(body?.action || 'full');
+  const action = (['full', 'keywords', 'blog', 'products', 'issues', 'index'].includes(rawAction)
+    ? rawAction
+    : 'full') as 'full' | 'keywords' | 'blog' | 'products' | 'issues' | 'index';
   const result = await runAutonomousSeoAgent({
     storeData: saved,
     trigger: 'manual',
+    action,
     forceAll: Boolean(body?.forceAll),
     useAi: body?.useAi !== false
   });
@@ -427,7 +432,14 @@ async function handleSeoAgentRun(req: any, res: any) {
     changed: result.changed,
     updatedSeoSettings: saved?.settings?.seoSettings || null,
     updatedProductsSeo: Array.isArray(saved?.products)
-      ? saved.products.map((p: any) => ({ id: p.id, seo: p.seo }))
+      ? saved.products.map((p: any) => ({
+          id: p.id,
+          seo: p.seo,
+          description: p.description,
+          descriptionBn: p.descriptionBn,
+          features: p.features,
+          featuresBn: p.featuresBn
+        }))
       : [],
     createdBlog:
       result.run.blogCreatedTitle && Array.isArray(saved?.blogs) ? saved.blogs[0] || null : null,

@@ -6777,9 +6777,9 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   useEffect(() => {
     const rawPath = window.location.pathname.replace(/\/+$/, '') || '/';
     const querySlug = new URLSearchParams(window.location.search).get('product');
-    const isProductUrl = rawPath.toLowerCase().startsWith('/product/') || Boolean(querySlug);
+    const isProductUrl = /^\/products?\//i.test(rawPath) || Boolean(querySlug);
     if (!isProductUrl || products.length === 0) return;
-    const slugOrId = querySlug || rawPath.replace(/^\/product\//i, '');
+    const slugOrId = querySlug || rawPath.replace(/^\/products?\//i, '');
     const matched = findProductBySlugOrId(slugOrId, products);
     if (matched && (!selectedProductForPage || selectedProductForPage.id !== matched.id)) {
       setActiveViewState('store');
@@ -7835,16 +7835,26 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     if (typeof window === 'undefined' || typeof WebSocket === 'undefined') return;
 
     let disposed = false;
+    let wsEverConnected = false;
+    let wsFailures = 0;
     let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
 
     const connectWs = () => {
       if (disposed) return;
       const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
       const wsUrl = `${proto}//${window.location.host}/ws`;
-      const ws = new WebSocket(wsUrl);
+      let ws: WebSocket;
+      try {
+        ws = new WebSocket(wsUrl);
+      } catch {
+        setIsLiveSocketConnected(false);
+        return;
+      }
       wsRef.current = ws;
 
       ws.onopen = () => {
+        wsEverConnected = true;
+        wsFailures = 0;
         setIsLiveSocketConnected(true);
       };
 
@@ -8163,9 +8173,12 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
       ws.onclose = () => {
         setIsLiveSocketConnected(false);
-        if (!disposed) {
-          reconnectTimer = setTimeout(connectWs, 2500);
-        }
+        if (disposed) return;
+        wsFailures += 1;
+        // On serverless deployments (e.g. Vercel) /ws is unavailable; stop retrying after 2 failed probes to avoid console error spam.
+        if (!wsEverConnected && wsFailures >= 2) return;
+        const delayMs = Math.min(30000, 2500 * Math.pow(2, Math.min(wsFailures - 1, 4)));
+        reconnectTimer = setTimeout(connectWs, delayMs);
       };
 
       ws.onerror = () => {

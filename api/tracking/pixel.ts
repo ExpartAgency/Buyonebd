@@ -1,10 +1,40 @@
-import { safeParseReqBody } from '../_lib/storeAuth.js';
+import { isVerifiedAdminRequestAsync, safeParseReqBody } from '../_lib/storeAuth.js';
 
 export default async function handler(req: any, res: any) {
   res.setHeader('Content-Type', 'application/json; charset=utf-8');
   if (req.method === 'OPTIONS') {
     return res.status(200).end();
   }
+
+  const route = String(req.query?.__route || '').replace(/^\/+|\/+$/g, '');
+  if (route === 'support/browsing') {
+    return res.status(200).json({ success: true, serverlessMode: true });
+  }
+  if (route === 'support/state') {
+    return res.status(200).json({
+      success: true,
+      serverlessMode: true,
+      browsingHistory: [],
+      pixelEvents: [],
+      supportChats: [],
+      browserCalls: []
+    });
+  }
+  if (route === 'analytics/visit') {
+    return res.status(200).json({ success: true, serverlessMode: true });
+  }
+  if (route === 'analytics/product-view') {
+    const body = safeParseReqBody(req);
+    const productId = String(body?.productId || '').trim();
+    return res.status(200).json({ success: true, serverlessMode: true, productId });
+  }
+  if (route === 'whatsapp/messages') {
+    if (!(await isVerifiedAdminRequestAsync(req))) {
+      return res.status(401).json({ success: false, error: 'Admin authentication required.' });
+    }
+    return res.status(200).json({ success: true, serverlessMode: true, messages: [] });
+  }
+
   if (req.method === 'GET') {
     return res.status(200).json({ success: true, active: true, endpoint: '/api/tracking/pixel' });
   }

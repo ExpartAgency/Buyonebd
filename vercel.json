@@ -2,7 +2,7 @@
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "functions": {
     "api/**/*.ts": {
-      "includeFiles": "{data/**,firebase-applet-config.json}"
+      "includeFiles": "{data/**,firebase-applet-config.json,dist/index.html}"
     }
   },
   "headers": [
@@ -21,11 +21,28 @@
   ],
   "rewrites": [
     { "source": "/api/admin/:path*", "destination": "/api/admin?__route=:path*" },
+    { "source": "/api/seo/indexnow", "destination": "/api/admin?__route=seo/indexnow" },
+    { "source": "/api/og-image/:path*", "destination": "/api/seo?__type=og-image&__slug=:path*" },
+    { "source": "/api/support/browsing", "destination": "/api/tracking/pixel?__route=support/browsing" },
+    { "source": "/api/support/state", "destination": "/api/tracking/pixel?__route=support/state" },
+    { "source": "/api/analytics/visit", "destination": "/api/tracking/pixel?__route=analytics/visit" },
+    { "source": "/api/analytics/product-view", "destination": "/api/tracking/pixel?__route=analytics/product-view" },
+    { "source": "/api/whatsapp/messages", "destination": "/api/tracking/pixel?__route=whatsapp/messages" },
+    { "source": "/api/ai/related-products", "destination": "/api/chat?__route=ai/related-products" },
+    { "source": "/api/ai/cart-upsell", "destination": "/api/chat?__route=ai/cart-upsell" },
+    { "source": "/api/ai/product-qa", "destination": "/api/chat?__route=ai/product-qa" },
+    { "source": "/api/shop-assistant/ask", "destination": "/api/chat?__route=shop-assistant/ask" },
     { "source": "/sitemap.xml", "destination": "/api/seo?__type=sitemap" },
     { "source": "/robots.txt", "destination": "/api/seo?__type=robots" },
     { "source": "/hossain", "destination": "/index.html" },
     { "source": "/hossain/:path*", "destination": "/index.html" },
-    { "source": "/product/:path*", "destination": "/index.html" },
+    { "source": "/product/:path*", "destination": "/api/seo?__type=product&__slug=:path*" },
+    { "source": "/products/:path*", "destination": "/api/seo?__type=product&__slug=:path*" },
+    {
+      "source": "/",
+      "has": [{ "type": "query", "key": "product", "value": "(?<slug>.+)" }],
+      "destination": "/api/seo?__type=product&__slug=:slug"
+    },
     { "source": "/category/:path*", "destination": "/index.html" },
     { "source": "/((?!api/.*|assets/.*|generated-media/.*|sitemap\\.xml|robots\\.txt).*)", "destination": "/index.html" }
   ]

@@ -140,7 +140,7 @@ export const DatabaseUsagePanel: React.FC<{
         headers: getAdminAuthHeaders({ 'Content-Type': 'application/json' }),
         body: JSON.stringify({ action })
       });
-      const data = await resp.json();
+      const data = await resp.json().catch(() => ({}));
       if (!resp.ok) {
         throw new Error(data?.error || 'Optimization failed');
       }

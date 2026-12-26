@@ -253,7 +253,7 @@ export const SingleProductView: React.FC<SingleProductViewProps> = ({ product, o
           lang
         })
       });
-      const data = await res.json();
+      const data = await res.json().catch(() => ({}));
       if (data?.ok) {
         setQaAnswer(data.answer || '');
         setQaHighlights(Array.isArray(data.highlights) ? data.highlights : []);
@@ -314,8 +314,13 @@ export const SingleProductView: React.FC<SingleProductViewProps> = ({ product, o
     })
       .then((res) => (res.ok ? res.json() : null))
       .then((data) => {
-        if (cancelled || !data?.ok || !Array.isArray(data.relatedProducts)) return;
-        const ids = data.relatedProducts.map((p: Product) => p.id).filter(Boolean);
+        const list: Product[] = Array.isArray(data?.products)
+          ? data.products
+          : Array.isArray(data?.relatedProducts)
+          ? data.relatedProducts
+          : [];
+        if (cancelled || !data?.ok || list.length === 0) return;
+        const ids = list.map((p: Product) => p.id).filter(Boolean);
         setAiRelatedIds(ids);
         if (typeof data.reason === 'string' && data.reason.trim()) {
           setAiRelatedReason(data.reason.trim());

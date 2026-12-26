@@ -130,9 +130,7 @@ const AIProductVideoStudio = React.lazy(() =>
 const DatabaseUsagePanel = React.lazy(() =>
   import('./DatabaseUsagePanel').then((m) => ({ default: m.DatabaseUsagePanel }))
 );
-const AIWebsiteCommander = React.lazy(() =>
-  import('./AIWebsiteCommander').then((m) => ({ default: m.AIWebsiteCommander }))
-);
+import { AIWebsiteCommander } from './AIWebsiteCommander';
 import { PartialOrdersView } from './PartialOrdersView';
 import { AIWebsiteAgentView } from './AIWebsiteAgentView';
 import { LoyaltyRulesPanel } from './LoyaltyRulesPanel';
@@ -19346,7 +19344,7 @@ echo json_encode(['success' => false, 'error' => 'Unknown action']);
                         existingDescriptionBn: productForm.descriptionBn
                       })
                     });
-                    const data = await res.json();
+                    const data = await res.json().catch(() => ({}));
                     if (data?.ok) {
                       setProductForm((prev) => ({
                         ...prev,

@@ -823,7 +823,7 @@ export const AIProductVideoStudio: React.FC<{ ta: (bn: string, en: string) => st
         headers: getAdminAuthHeaders()
       });
       if (resp.ok) {
-        const data = await resp.json();
+        const data = await resp.json().catch(() => ({}));
         if (data?.serverlessMode) {
           setLibraryUnavailable(true);
           setLibrary([]);
@@ -1132,7 +1132,7 @@ export const AIProductVideoStudio: React.FC<{ ta: (bn: string, en: string) => st
           forceRetry: true
         })
       });
-      const data = await resp.json();
+      const data = await resp.json().catch(() => ({}));
       if (!resp.ok || !data?.audioUrl) {
         setVoiceNotice({
           type: data?.quotaExceeded || data?.timedOut ? 'warn' : 'err',
@@ -1180,7 +1180,7 @@ export const AIProductVideoStudio: React.FC<{ ta: (bn: string, en: string) => st
         }),
         body: blob
       });
-      const data = await resp.json();
+      const data = await resp.json().catch(() => ({}));
       if (!resp.ok || !data?.audioUrl) {
         setVoiceNotice({
           type: 'err',
@@ -2291,7 +2291,7 @@ export const AIProductVideoStudio: React.FC<{ ta: (bn: string, en: string) => st
         body: rawVideoBlob
       });
 
-      const data = await resp.json();
+      const data = await resp.json().catch(() => ({}));
       if (!resp.ok || !data?.video) {
         throw new Error(data?.error || 'Server MP4 rendering failed.');
       }
