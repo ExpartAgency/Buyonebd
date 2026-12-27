@@ -13,12 +13,40 @@ export default async function handler(req: any, res: any) {
   }
 
   const data = loadStoreData() || {};
+  const DEMO_REMOVED = new Set([
+    'prod-39414',
+    'prod-92667',
+    'prod-001',
+    'prod-002',
+    'prod-003',
+    'prod-004',
+    'prod-005',
+    'prod-006',
+    'prod-007',
+    'prod-008'
+  ]);
+  const deletedProdSet = new Set<string>([
+    ...DEMO_REMOVED,
+    ...(Array.isArray(data?.deletedProductIds) ? data.deletedProductIds : []).map((x: any) => String(x || ''))
+  ]);
+  const cleanProducts = Array.isArray(data?.products)
+    ? data.products.filter((p: any) => p && !deletedProdSet.has(String(p.id || '')))
+    : data?.products;
+  const cleanMedia = Array.isArray(data?.mediaLibrary)
+    ? data.mediaLibrary.filter((m: any) => m && typeof m.url === 'string' && m.url.trim().length > 0)
+    : data?.mediaLibrary;
+
   const isAdminSession = await isVerifiedAdminRequestAsync(req);
   if (isAdminSession) {
     const { adminCredentials: _adminCreds, ...adminSafe } = data;
     return res.status(200).json({
       success: true,
-      data: adminSafe,
+      data: {
+        ...adminSafe,
+        products: cleanProducts,
+        mediaLibrary: cleanMedia,
+        deletedProductIds: Array.from(deletedProdSet)
+      },
       storeDataVersion: Number(data?.storeDataVersion || 0)
     });
   }
@@ -59,7 +87,12 @@ export default async function handler(req: any, res: any) {
 
   return res.status(200).json({
     success: true,
-    data: publicCore,
+    data: {
+      ...publicCore,
+      products: cleanProducts,
+      mediaLibrary: cleanMedia,
+      deletedProductIds: Array.from(deletedProdSet)
+    },
     storeDataVersion: Number(data?.storeDataVersion || 0)
   });
 }

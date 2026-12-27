@@ -4691,21 +4691,53 @@ export const AdminDashboard: React.FC = () => {
               )}
 
               {/* Cloud Sync Diagnostic Error Banner (never silent) */}
-              {cloudSyncError && (
-                <div className="p-3.5 rounded-2xl bg-rose-950/60 border border-rose-700/70 text-rose-200 text-xs flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                  <div className="flex items-start gap-2">
-                    <AlertTriangle className="w-4 h-4 text-rose-400 shrink-0 mt-0.5" />
-                    <span>{cloudSyncError}</span>
+              {cloudSyncError && (() => {
+                const isUnauthorizedDomainErr =
+                  /authorized domains|unauthorized-domain|অনুমোদিত নয়/i.test(cloudSyncError);
+                const activeHost =
+                  (typeof window !== 'undefined' && window.location.hostname) || 'm.buyonebd.com';
+                return (
+                  <div className="p-3.5 rounded-2xl bg-rose-950/60 border border-rose-700/70 text-rose-200 text-xs flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+                    <div className="flex items-start gap-2">
+                      <AlertTriangle className="w-4 h-4 text-rose-400 shrink-0 mt-0.5" />
+                      <span>{cloudSyncError}</span>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-2 shrink-0">
+                      {isUnauthorizedDomainErr && (
+                        <>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              navigator.clipboard?.writeText(activeHost).catch(() => {});
+                              addToast('success', at('ডোমেইন কপি হয়েছে', 'Domain Copied'), activeHost);
+                            }}
+                            className="px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 border border-rose-500/40 text-rose-100 font-bold text-[11px] whitespace-nowrap cursor-pointer inline-flex items-center gap-1"
+                          >
+                            <Copy className="w-3 h-3" />
+                            <span>{activeHost}</span>
+                          </button>
+                          <a
+                            href="https://console.firebase.google.com/project/vital-compass-gmn89/authentication/settings"
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="px-3 py-1.5 rounded-lg bg-sky-600 hover:bg-sky-500 text-white font-bold text-[11px] whitespace-nowrap inline-flex items-center gap-1"
+                          >
+                            <ExternalLink className="w-3 h-3" />
+                            <span>{at('Firebase Console খুলুন', 'Open Firebase Console')}</span>
+                          </a>
+                        </>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => signInAdminWithGoogle()}
+                        className="px-3 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-500 text-white font-bold text-[11px] whitespace-nowrap cursor-pointer"
+                      >
+                        {at('পুনরায় কানেক্ট করুন', 'Reconnect Cloud')}
+                      </button>
+                    </div>
                   </div>
-                  <button
-                    type="button"
-                    onClick={() => signInAdminWithGoogle()}
-                    className="px-3 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-500 text-white font-bold text-[11px] whitespace-nowrap cursor-pointer shrink-0"
-                  >
-                    {at('পুনরায় কানেক্ট করুন', 'Reconnect Cloud')}
-                  </button>
-                </div>
-              )}
+                );
+              })()}
 
               {/* WooCommerce-Style Horizontal Status Filter Tabs with Counts */}
               <div className="flex flex-wrap items-center gap-x-2 gap-y-1.5 text-xs border-b border-slate-800 pb-3">
@@ -17753,6 +17785,7 @@ echo json_encode(['success' => false, 'error' => 'Unknown action']);
           {/* TAB 17: MEDIA & GALLERY (ALL UPLOADS, BULK SELECT, BULK DELETE, IMAGE RESIZE) */}
           {activeTab === 'media_gallery' && (() => {
             const filteredMedia = mediaLibrary.filter((item) => {
+              if (!item || typeof item.url !== 'string' || !item.url.trim()) return false;
               const matchesSource = mediaSourceFilter === 'all' || item.source === mediaSourceFilter;
               const q = mediaSearch.trim().toLowerCase();
               const matchesSearch = !q || item.name.toLowerCase().includes(q) || item.source.toLowerCase().includes(q);
@@ -18042,7 +18075,19 @@ echo json_encode(['success' => false, 'error' => 'Unknown action']);
                           }`}
                         >
                           <div className="aspect-square bg-slate-950 relative overflow-hidden">
-                            <img src={item.url} alt={item.name} className="w-full h-full object-cover" />
+                            <img
+                              src={item.url}
+                              alt={item.name}
+                              loading="lazy"
+                              onError={(e) => {
+                                const img = e.currentTarget;
+                                if (!img.dataset.fallbackApplied) {
+                                  img.dataset.fallbackApplied = '1';
+                                  img.src = DEFAULT_PRODUCT_IMAGE;
+                                }
+                              }}
+                              className="w-full h-full object-cover"
+                            />
                             <div className="absolute top-2 left-2">
                               <span
                                 className={`w-6 h-6 rounded-lg flex items-center justify-center border ${

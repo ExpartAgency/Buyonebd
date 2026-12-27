@@ -1812,11 +1812,52 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     addToast('success', t('ক্যাটাগরি আপডেট সম্পন্ন', 'Category Updated'), t('পরিবর্তন সংরক্ষিত হয়েছে।', 'Changes saved.'));
   };
 
+  const persistBackendDelete = (type: string, ids: string[], notifyOnError = true) => {
+    const cleanIds = ids.map((x) => String(x || '').trim()).filter(Boolean);
+    if (cleanIds.length === 0) return;
+    fetch('/api/store/delete-item', {
+      method: 'POST',
+      headers: getAdminAuthHeaders({ 'Content-Type': 'application/json' }),
+      body: JSON.stringify({ type, ids: cleanIds })
+    })
+      .then(async (res) => {
+        if (!res.ok) {
+          const errJson = await res.json().catch(() => ({} as any));
+          if (notifyOnError) {
+            addToast(
+              'error',
+              lang === 'bn' ? 'সার্ভার থেকে ডিলিট ব্যর্থ' : 'Backend Delete Failed',
+              res.status === 401
+                ? lang === 'bn'
+                  ? 'অ্যাডমিন সেশন মেয়াদ শেষ — পুনরায় লগইন করুন।'
+                  : 'Admin session expired — please log in again.'
+                : String(errJson?.error || `HTTP ${res.status}`)
+            );
+          }
+          return;
+        }
+        const json = await res.json().catch(() => ({} as any));
+        if (json?.storeDataVersion) {
+          serverDataVersionRef.current = Number(json.storeDataVersion) || serverDataVersionRef.current;
+        }
+      })
+      .catch(() => {
+        if (notifyOnError) {
+          addToast(
+            'error',
+            lang === 'bn' ? 'নেটওয়ার্ক ত্রুটি' : 'Network Error',
+            lang === 'bn' ? 'ডিলিট রিকোয়েস্ট সার্ভারে পৌঁছায়নি।' : 'Could not reach server to delete item.'
+          );
+        }
+      });
+  };
+
   const deleteCategory = (id: string) => {
     lastLocalMutationAtRef.current = Date.now();
     const nextCats = categoriesRef.current.filter((c) => c.id !== id);
     setCategories(nextCats);
     saveStorefrontSettingsToFirestore(settingsRef.current, nextCats, slidersRef.current).catch(() => {});
+    persistBackendDelete('category', [id]);
     addToast('info', lang === 'bn' ? 'ক্যাটাগরি মোছা হয়েছে' : 'Category Deleted', '');
   };
 
@@ -1870,6 +1911,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     const nextSliders = slidersRef.current.filter((s) => s.id !== id);
     setSliders(nextSliders);
     saveStorefrontSettingsToFirestore(settingsRef.current, categoriesRef.current, nextSliders).catch(() => {});
+    persistBackendDelete('slider', [id]);
     addToast('info', lang === 'bn' ? 'স্লাইড মোছা হয়েছে' : 'Slide Deleted', '');
   };
 
@@ -1880,7 +1922,18 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     saveStorefrontSettingsToFirestore(settingsRef.current, categoriesRef.current, nextSliders).catch(() => {});
   };
 
-  const REMOVED_TEST_PRODUCT_IDS = new Set(['prod-39414', 'prod-92667']);
+  const REMOVED_TEST_PRODUCT_IDS = new Set([
+    'prod-39414',
+    'prod-92667',
+    'prod-001',
+    'prod-002',
+    'prod-003',
+    'prod-004',
+    'prod-005',
+    'prod-006',
+    'prod-007',
+    'prod-008'
+  ]);
   const isRemovedTestProduct = (p?: Partial<Product> | null): boolean => {
     if (!p) return false;
     if (p.id && REMOVED_TEST_PRODUCT_IDS.has(String(p.id))) return true;
@@ -1911,9 +1964,9 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
             });
         }
       }
-      return INITIAL_PRODUCTS;
+      return INITIAL_PRODUCTS.filter((p) => !isRemovedTestProduct(p));
     } catch {
-      return INITIAL_PRODUCTS;
+      return INITIAL_PRODUCTS.filter((p) => !isRemovedTestProduct(p));
     }
   });
   const productsRef = useRef<Product[]>(products);
@@ -2084,11 +2137,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     deletedProductIdsRef.current.add(id);
     setProducts((prev) => prev.filter((p) => p.id !== id));
     deleteProductFromFirestore(id).catch(() => {});
-    fetch('/api/store/delete-item', {
-      method: 'POST',
-      headers: getAdminAuthHeaders({ 'Content-Type': 'application/json' }),
-      body: JSON.stringify({ type: 'product', ids: [id] })
-    }).catch(() => {});
+    persistBackendDelete('product', [id]);
     addToast('info', lang === 'bn' ? 'পণ্য মুছে ফেলা হয়েছে' : 'Product Deleted', '');
   };
 
@@ -2114,11 +2163,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     ids.forEach((id) => deletedProductIdsRef.current.add(id));
     setProducts((prev) => prev.filter((p) => !idSet.has(p.id)));
     ids.forEach((id) => deleteProductFromFirestore(id).catch(() => {}));
-    fetch('/api/store/delete-item', {
-      method: 'POST',
-      headers: getAdminAuthHeaders({ 'Content-Type': 'application/json' }),
-      body: JSON.stringify({ type: 'product', ids })
-    }).catch(() => {});
+    persistBackendDelete('product', ids);
     addToast('info', t(`${ids.length}টি পণ্য মুছে ফেলা হয়েছে`, `${ids.length} Products Deleted`), '');
   };
 
@@ -2231,6 +2276,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     lastLocalMutationAtRef.current = Date.now();
     setAbandonedCarts((prev) => prev.filter((c) => c.id !== cartId));
     deleteAbandonedCartFromFirestore(cartId).catch(() => {});
+    persistBackendDelete('abandonedCart', [cartId]);
     addToast('info', t('কার্ট রেকর্ড মুছে ফেলা হয়েছে', 'Abandoned Cart Deleted'), '');
   };
 
@@ -2241,6 +2287,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     if (action === 'delete') {
       cartIds.forEach((id) => deleteAbandonedCartFromFirestore(id).catch(() => {}));
       setAbandonedCarts((prev) => prev.filter((c) => !idSet.has(c.id)));
+      persistBackendDelete('abandonedCart', cartIds);
       addToast('info', t(`${cartIds.length}টি কার্ট ডিলিট সম্পন্ন`, `Deleted ${cartIds.length} Carts`), '');
       return;
     }
@@ -2461,6 +2508,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     const idSet = new Set(ids);
     ids.forEach((id) => deleteReviewFromFirestore(id).catch(() => {}));
     setReviews((prev) => prev.filter((r) => !idSet.has(r.id)));
+    persistBackendDelete('review', ids);
     addToast('info', t(`${ids.length}টি রিভিউ মোছা হয়েছে`, `${ids.length} Reviews Deleted`), '');
   };
 
@@ -2468,6 +2516,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     lastLocalMutationAtRef.current = Date.now();
     setReviews((prev) => prev.filter((r) => r.id !== id));
     deleteReviewFromFirestore(id).catch(() => {});
+    persistBackendDelete('review', [id]);
     addToast('info', t('রিভিউ মোছা হয়েছে', 'Review Removed'), '');
   };
 
@@ -2516,6 +2565,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     lastLocalMutationAtRef.current = Date.now();
     setUsers((prev) => prev.filter((u) => u.id !== id));
     deleteStaffUserFromFirestore(id).catch(() => {});
+    persistBackendDelete('user', [id]);
     addToast('info', t('ইউজার সরানো হয়েছে', 'User Removed'), '');
   };
 
@@ -3374,6 +3424,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     setSettings(next);
     setCommittedSettings(next);
     saveStorefrontSettingsToFirestore(next, categoriesRef.current, slidersRef.current).catch(() => {});
+    persistBackendDelete('spinReward', [id]);
     addToast('info', lang === 'bn' ? 'স্পিন অফার মোছা হয়েছে' : 'Spin Offer Deleted', '');
   };
 
@@ -5397,29 +5448,39 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   ): MediaItem[] => {
     const seen = new Set<string>();
     const list: MediaItem[] = [];
+    const guessMime = (u: string) => {
+      const lower = u.toLowerCase();
+      if (lower.endsWith('.png') || lower.startsWith('data:image/png')) return 'image/png';
+      if (lower.endsWith('.webp') || lower.startsWith('data:image/webp')) return 'image/webp';
+      if (lower.endsWith('.avif') || lower.startsWith('data:image/avif')) return 'image/avif';
+      if (lower.endsWith('.gif') || lower.startsWith('data:image/gif')) return 'image/gif';
+      if (lower.endsWith('.svg') || lower.startsWith('data:image/svg')) return 'image/svg+xml';
+      return 'image/jpeg';
+    };
     const pushUrl = (url: string | undefined, name: string, source: MediaItem['source'], w = 600, h = 600) => {
-      if (!url || !url.trim() || seen.has(url)) return;
-      seen.add(url);
+      const clean = String(url || '').trim();
+      if (!clean || seen.has(clean)) return;
+      seen.add(clean);
       list.push({
-        id: `med-${list.length + 1}-${Math.abs(url.split('').reduce((a, b) => a + b.charCodeAt(0), 0))}`,
+        id: `med-${list.length + 1}-${Math.abs(clean.split('').reduce((a, b) => (a * 31 + b.charCodeAt(0)) | 0, 0))}`,
         name,
-        url,
+        url: clean,
         source,
         width: w,
         height: h,
-        sizeKb: url.startsWith('data:') ? Math.round((url.length * 0.75) / 1024) : 120,
-        mimeType: 'image/jpeg',
+        sizeKb: clean.startsWith('data:') ? Math.round((clean.length * 0.75) / 1024) : 120,
+        mimeType: guessMime(clean),
         createdAt: new Date().toISOString()
       });
     };
     if (sets.logoUrl) pushUrl(sets.logoUrl, 'Store Logo', 'logo', 400, 120);
     if (sets.seoSettings?.ogImage) pushUrl(sets.seoSettings.ogImage, 'SEO OG Banner', 'seo', 1200, 630);
+    prods.forEach((p) => {
+      p.images.forEach((img, idx) => pushUrl(img, `${p.title} (${idx === 0 ? 'Main' : `#${idx + 1}`})`, 'product', 600, 600));
+    });
     slids.forEach((s, i) => pushUrl(s.image, s.titleEn || `Slider Banner #${i + 1}`, 'slider', 1200, 525));
     cats.forEach((c) => {
       if (c.iconImage) pushUrl(c.iconImage, c.nameEn || c.nameBn, 'category', 400, 400);
-    });
-    prods.forEach((p) => {
-      p.images.forEach((img, idx) => pushUrl(img, `${p.title} (${idx === 0 ? 'Main' : `#${idx + 1}`})`, 'product', 600, 600));
     });
     return list;
   };
@@ -5429,7 +5490,10 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       const saved = localStorage.getItem('buyonebd_media_library_v1');
       if (saved) {
         const parsed = JSON.parse(saved);
-        if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+        if (Array.isArray(parsed)) {
+          const valid = parsed.filter((m: any) => m && typeof m.url === 'string' && m.url.trim().length > 0);
+          if (valid.length > 0) return valid;
+        }
       }
     } catch {}
     return buildInitialMediaFromStore(products, sliders, categories, settings);
@@ -5480,6 +5544,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     const urlsToRemove = new Set(mediaLibrary.filter((m) => idSet.has(m.id)).map((m) => m.url));
     ids.forEach((id) => deleteMediaItemFromFirestore(id).catch(() => {}));
     setMediaLibrary((prev) => prev.filter((m) => !idSet.has(m.id)));
+    persistBackendDelete('mediaItem', ids);
 
     // Cleanly remove deleted media URLs from products/categories/logo if referenced
     if (urlsToRemove.size > 0) {
@@ -5801,6 +5866,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     lastLocalMutationAtRef.current = Date.now();
     setWaitlistEntries((prev) => prev.filter((w) => w.id !== id));
     deleteWaitlistEntryFromFirestore(id).catch(() => {});
+    persistBackendDelete('waitlist', [id]);
     addToast('info', t('ওয়েটলিস্ট এন্ট্রি মোছা হয়েছে', 'Waitlist Entry Removed'), '');
   };
 
@@ -6962,7 +7028,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
                 if (id) deletedProductIdsRef.current.add(id);
               });
             }
-            if (Array.isArray(data.products) && data.products.length > 0) {
+            if (Array.isArray(data.products)) {
               setProducts(data.products.filter((p: Product) => p && !deletedProductIdsRef.current.has(p.id) && !isRemovedTestProduct(p)));
             }
             if (data.settings && !hasUnsavedSettingsRef.current) {
@@ -7145,23 +7211,34 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
           }
 
           if (!hasHydratedFromServerRef.current) {
-            if (Array.isArray(data.categories) && data.categories.length > 0) setCategories(data.categories);
-            if (Array.isArray(data.sliders) && data.sliders.length > 0) setSliders(data.sliders);
-            if (Array.isArray(data.abandonedCarts) && data.abandonedCarts.length > 0) setAbandonedCarts(data.abandonedCarts);
-            if (Array.isArray(data.reviews) && data.reviews.length > 0) setReviews(data.reviews);
+            if (Array.isArray(data.categories)) setCategories(data.categories);
+            if (Array.isArray(data.sliders)) setSliders(data.sliders);
+            if (Array.isArray(data.abandonedCarts)) setAbandonedCarts(data.abandonedCarts);
+            if (Array.isArray(data.reviews)) setReviews(data.reviews);
             if (Array.isArray(data.priceAlerts)) setPriceAlerts(data.priceAlerts);
             if (Array.isArray(data.users) && data.users.length > 0) setUsers(data.users);
-            if (Array.isArray(data.mediaLibrary) && data.mediaLibrary.length > 0) setMediaLibrary(data.mediaLibrary);
-            if (Array.isArray(data.blogs) && data.blogs.length > 0) setBlogs(data.blogs);
+            if (Array.isArray(data.mediaLibrary)) {
+              setMediaLibrary(
+                data.mediaLibrary.filter((m: any) => m && typeof m.url === 'string' && m.url.trim().length > 0)
+              );
+            }
+            if (Array.isArray(data.blogs)) setBlogs(data.blogs);
             if (Array.isArray(data.resellerTopUps)) setResellerTopUps(data.resellerTopUps);
             if (Array.isArray(data.affiliates)) setAffiliates(data.affiliates);
             if (Array.isArray(data.affiliateConversions)) setAffiliateConversions(data.affiliateConversions);
             if (Array.isArray(data.affiliatePayouts)) setAffiliatePayouts(data.affiliatePayouts);
           } else {
-            if (Array.isArray(data.reviews) && data.reviews.length > 0 && !isRecentlyMutatedLocally) setReviews(data.reviews);
-            if (Array.isArray(data.blogs) && data.blogs.length > 0 && !isRecentlyMutatedLocally) setBlogs(data.blogs);
+            if (Array.isArray(data.categories) && !isRecentlyMutatedLocally) setCategories(data.categories);
+            if (Array.isArray(data.sliders) && !isRecentlyMutatedLocally) setSliders(data.sliders);
+            if (Array.isArray(data.mediaLibrary) && !isRecentlyMutatedLocally) {
+              setMediaLibrary(
+                data.mediaLibrary.filter((m: any) => m && typeof m.url === 'string' && m.url.trim().length > 0)
+              );
+            }
+            if (Array.isArray(data.reviews) && !isRecentlyMutatedLocally) setReviews(data.reviews);
+            if (Array.isArray(data.blogs) && !isRecentlyMutatedLocally) setBlogs(data.blogs);
             if (Array.isArray(data.resellerTopUps) && !isRecentlyMutatedLocally) setResellerTopUps(data.resellerTopUps);
-            if (Array.isArray(data.affiliates) && data.affiliates.length > 0 && !isRecentlyMutatedLocally) setAffiliates(data.affiliates);
+            if (Array.isArray(data.affiliates) && !isRecentlyMutatedLocally) setAffiliates(data.affiliates);
             if (Array.isArray(data.affiliateConversions) && !isRecentlyMutatedLocally) setAffiliateConversions(data.affiliateConversions);
             if (Array.isArray(data.affiliatePayouts) && !isRecentlyMutatedLocally) setAffiliatePayouts(data.affiliatePayouts);
           }
@@ -8346,10 +8423,12 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   };
 
   const deleteSupportChatSession = (sessionId: string) => {
+    lastLocalMutationAtRef.current = Date.now();
     const next = supportChatsRef.current.filter((s) => s.id !== sessionId);
     supportChatsRef.current = next;
     setSupportChats(next);
     syncChatsToServer(next);
+    persistBackendDelete('supportChat', [sessionId]);
     sendWsEvent({ type: 'chat:delete_session', sessionId });
     addToast('info', t('চ্যাট থ্রেড মুছে ফেলা হয়েছে', 'Chat Thread Deleted'), sessionId);
   };
@@ -9216,11 +9295,13 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   });
 
   const deleteWhatsappLog = (id: string) => {
+    lastLocalMutationAtRef.current = Date.now();
     setWhatsappLogs((prev) => {
       const next = prev.filter((l) => l.id !== id);
       safeStorageSetItem('buyonebd_wa_logs_v3', JSON.stringify(next));
       return next;
     });
+    persistBackendDelete('whatsappLog', [id]);
     addToast('info', t('হোয়াটসঅ্যাপ লগ মুছে ফেলা হয়েছে', 'WhatsApp Log Removed'), '');
   };
 
@@ -10740,12 +10821,10 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   };
 
   const deleteOrder = (orderId: string) => {
+    lastLocalMutationAtRef.current = Date.now();
     knownOrderIdsRef.current.delete(orderId);
     setOrders((prev) => prev.filter((ord) => ord.id !== orderId));
-    fetch(`/api/orders/${encodeURIComponent(orderId)}`, {
-      method: 'DELETE',
-      headers: getAdminAuthHeaders()
-    }).catch(() => {});
+    persistBackendDelete('order', [orderId]);
     deleteOrderFromFirestore(orderId).catch(() => {});
     addToast('info', t('অর্ডার অপসারিত', 'Order Deleted'), t('অর্ডারটি ডাটাবেজ থেকে মুছে দেওয়া হয়েছে।', 'Order removed.'));
   };
@@ -10755,14 +10834,12 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     const idSet = new Set(orderIds);
 
     if (action.deleteAll) {
+      lastLocalMutationAtRef.current = Date.now();
       orderIds.forEach((id) => {
         knownOrderIdsRef.current.delete(id);
-        fetch(`/api/orders/${encodeURIComponent(id)}`, {
-          method: 'DELETE',
-          headers: getAdminAuthHeaders()
-        }).catch(() => {});
         deleteOrderFromFirestore(id).catch(() => {});
       });
+      persistBackendDelete('order', orderIds);
       setOrders((prev) => prev.filter((ord) => !idSet.has(ord.id)));
       addToast(
         'info',
@@ -13307,6 +13384,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const deleteSocialPost = (id: string) => {
     lastLocalMutationAtRef.current = Date.now();
     setSocialPosts((prev) => prev.filter((p) => p.id !== id));
+    persistBackendDelete('socialPost', [id]);
     addToast('info', t('পোস্ট মুছে ফেলা হয়েছে', 'Scheduled Post Deleted'), '');
   };
 
@@ -13315,6 +13393,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     const idSet = new Set(ids);
     lastLocalMutationAtRef.current = Date.now();
     setSocialPosts((prev) => prev.filter((p) => !idSet.has(p.id)));
+    persistBackendDelete('socialPost', ids);
     addToast('info', t(`${ids.length}টি পোস্ট ডিলিট সম্পন্ন`, `Deleted ${ids.length} Posts`), '');
   };
 
@@ -13369,6 +13448,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const deleteExpense = (id: string) => {
     lastLocalMutationAtRef.current = Date.now();
     setExpenses((prev) => prev.filter((e) => e.id !== id));
+    persistBackendDelete('expense', [id]);
     addToast('info', t('খরচ মুছে ফেলা হয়েছে', 'Expense Deleted'), '');
   };
 

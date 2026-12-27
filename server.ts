@@ -49,6 +49,20 @@ app.use('/generated-media', express.static(GENERATED_MEDIA_DIR, {
     }
   }
 }));
+const PUBLIC_GENERATED_MEDIA_DIR = path.join(__dirname, 'public', 'generated-media');
+if (fs.existsSync(PUBLIC_GENERATED_MEDIA_DIR)) {
+  app.use('/generated-media', express.static(PUBLIC_GENERATED_MEDIA_DIR, {
+    maxAge: '30d',
+    immutable: true,
+    setHeaders: (res, filePath) => {
+      if (filePath.endsWith('.avif')) {
+        res.setHeader('Content-Type', 'image/avif');
+      } else if (filePath.endsWith('.webp')) {
+        res.setHeader('Content-Type', 'image/webp');
+      }
+    }
+  }));
+}
 const isProd = process.env.NODE_ENV === 'production';
 const nginxPort = process.env.NGINX_PORT ? parseInt(process.env.NGINX_PORT, 10) : NaN;
 const envPort = process.env.PORT ? parseInt(process.env.PORT, 10) : NaN;
@@ -433,6 +447,29 @@ function loadStoreData() {
           };
           hydrated = true;
         }
+        const deletedProdSet = new Set<string>([
+          ...REMOVED_TEST_PRODUCT_IDS,
+          ...(Array.isArray(parsed.deletedProductIds) ? parsed.deletedProductIds : []).map((x: any) => String(x || ''))
+        ]);
+        if (Array.isArray(parsed.products)) {
+          const filteredProds = parsed.products.filter(
+            (p: any) => p && !deletedProdSet.has(String(p.id || '')) && !isLiteralTestProduct(p)
+          );
+          if (filteredProds.length !== parsed.products.length) {
+            parsed.products = filteredProds;
+            parsed.deletedProductIds = Array.from(deletedProdSet).slice(0, 300);
+            hydrated = true;
+          }
+        }
+        if (Array.isArray(parsed.mediaLibrary)) {
+          const cleanMedia = parsed.mediaLibrary.filter(
+            (m: any) => m && typeof m.url === 'string' && m.url.trim().length > 0
+          );
+          if (cleanMedia.length !== parsed.mediaLibrary.length) {
+            parsed.mediaLibrary = cleanMedia;
+            hydrated = true;
+          }
+        }
       }
       inMemoryStoreCache = parsed;
       inMemoryBlockedIps = new Set<string>(parsed?.settings?.securitySettings?.blockedIps || []);
@@ -478,7 +515,18 @@ const STARTER_DEMO_PRODUCT_IDS = new Set([
   'prod-008'
 ]);
 
-const REMOVED_TEST_PRODUCT_IDS = new Set(['prod-39414', 'prod-92667']);
+const REMOVED_TEST_PRODUCT_IDS = new Set([
+  'prod-39414',
+  'prod-92667',
+  'prod-001',
+  'prod-002',
+  'prod-003',
+  'prod-004',
+  'prod-005',
+  'prod-006',
+  'prod-007',
+  'prod-008'
+]);
 function isLiteralTestProduct(p: any): boolean {
   if (!p) return false;
   if (REMOVED_TEST_PRODUCT_IDS.has(String(p.id || ''))) return true;
@@ -3880,6 +3928,31 @@ app.post('/api/store/sync', requireAdminAuth, (req, res) => {
     ...REMOVED_TEST_PRODUCT_IDS,
     ...(Array.isArray(current.deletedProductIds) ? current.deletedProductIds : []).map((x: any) => String(x || ''))
   ]);
+  const buildTombstoneSet = (key: string) =>
+    new Set<string>((Array.isArray(current[key]) ? current[key] : []).map((x: any) => String(x || '')).filter(Boolean));
+  const filterTombstoned = (list: any[] | undefined, tombstones: Set<string>) =>
+    Array.isArray(list) ? list.filter((item: any) => item && !tombstones.has(String(item.id || ''))) : list;
+
+  const delCatSet = buildTombstoneSet('deletedCategoryIds');
+  const delSliderSet = buildTombstoneSet('deletedSliderIds');
+  const delMediaSet = buildTombstoneSet('deletedMediaIds');
+  const delBlogSet = buildTombstoneSet('deletedBlogIds');
+  const delReviewSet = buildTombstoneSet('deletedReviewIds');
+  const delUserSet = buildTombstoneSet('deletedUserIds');
+  const delPartnerSet = buildTombstoneSet('deletedPartnerIds');
+  const delSocialSet = buildTombstoneSet('deletedSocialPostIds');
+  const delExpenseSet = buildTombstoneSet('deletedExpenseIds');
+  const delWaitlistSet = buildTombstoneSet('deletedWaitlistIds');
+  const delCartSet = buildTombstoneSet('deletedCartIds');
+  const delSpinSet = buildTombstoneSet('deletedSpinRewardIds');
+  const delTopUpSet = buildTombstoneSet('deletedWalletTopUpIds');
+  const delAlertSet = buildTombstoneSet('deletedPriceAlertIds');
+  const delSmsSet = buildTombstoneSet('deletedSmsLogIds');
+  const delInquirySet = buildTombstoneSet('deletedInquiryIds');
+  const delLeadSet = buildTombstoneSet('deletedLeadIds');
+  const delSupportSet = buildTombstoneSet('deletedSupportChatIds');
+  const delWaSet = buildTombstoneSet('deletedWhatsappLogIds');
+
   const sanitizedIncomingProducts = Array.isArray(products)
     ? products.filter((p: any) => p && !deletedProductSet.has(String(p.id || '')) && !isLiteralTestProduct(p))
     : products;
@@ -3896,15 +3969,22 @@ app.post('/api/store/sync', requireAdminAuth, (req, res) => {
       }))
     : sanitizedIncomingProducts;
 
+  const cleanIncomingMedia = Array.isArray(mediaLibrary)
+    ? mediaLibrary.filter((m: any) => m && typeof m.url === 'string' && m.url.trim().length > 0 && !delMediaSet.has(String(m.id || '')))
+    : undefined;
+  const cleanCurrentMedia = Array.isArray(current.mediaLibrary)
+    ? current.mediaLibrary.filter((m: any) => m && typeof m.url === 'string' && m.url.trim().length > 0 && !delMediaSet.has(String(m.id || '')))
+    : current.mediaLibrary;
+
   const updated = externalizeStoreMediaDeep({
     ...current,
-    deletedProductIds: Array.from(deletedProductSet).slice(0, 200),
+    deletedProductIds: Array.from(deletedProductSet).slice(0, 300),
     products: preserveNonEmpty(externalizedProducts, sanitizedCurrentProducts),
     orders: mergedOrders,
     settings: mergedSettings,
-    spinRewards: preserveNonEmpty(spinRewards, current.spinRewards),
-    categories: preserveNonEmpty(categories, current.categories),
-    sliders: preserveNonEmpty(sliders, current.sliders),
+    spinRewards: filterTombstoned(preserveNonEmpty(spinRewards, current.spinRewards), delSpinSet),
+    categories: filterTombstoned(preserveNonEmpty(categories, current.categories), delCatSet),
+    sliders: filterTombstoned(preserveNonEmpty(sliders, current.sliders), delSliderSet),
     customerAccounts: Array.isArray(customerAccounts)
       ? unionMergePartners(
           preservePasswords(
@@ -3921,54 +4001,58 @@ app.post('/api/store/sync', requireAdminAuth, (req, res) => {
           current.customerAccounts
         )
       : current.customerAccounts,
-    walletTopUps: walletTopUps !== undefined ? walletTopUps : current.walletTopUps,
-    abandonedCarts: (abandonedCarts !== undefined ? abandonedCarts : current.abandonedCarts || []).filter(
-      (c: any) => c && c.id && !DEMO_FAKE_ABANDONED_CART_IDS.has(String(c.id))
+    walletTopUps: filterTombstoned(walletTopUps !== undefined ? walletTopUps : current.walletTopUps, delTopUpSet),
+    abandonedCarts: filterTombstoned(
+      (abandonedCarts !== undefined ? abandonedCarts : current.abandonedCarts || []).filter(
+        (c: any) => c && c.id && !DEMO_FAKE_ABANDONED_CART_IDS.has(String(c.id))
+      ),
+      delCartSet
     ),
-    reviews: preserveNonEmpty(reviews, current.reviews),
-    priceAlerts: priceAlerts !== undefined ? priceAlerts : current.priceAlerts,
-    waitlist: waitlist !== undefined ? waitlist : current.waitlist,
+    reviews: filterTombstoned(preserveNonEmpty(reviews, current.reviews), delReviewSet),
+    priceAlerts: filterTombstoned(priceAlerts !== undefined ? priceAlerts : current.priceAlerts, delAlertSet),
+    waitlist: filterTombstoned(waitlist !== undefined ? waitlist : current.waitlist, delWaitlistSet),
     resellers: Array.isArray(resellers)
-      ? unionMergePartners(preservePasswords(resellers, current.resellers), current.resellers)
-      : current.resellers,
+      ? filterTombstoned(unionMergePartners(preservePasswords(resellers, current.resellers), current.resellers), delPartnerSet)
+      : filterTombstoned(current.resellers, delPartnerSet),
     resellerPayouts: Array.isArray(resellerPayouts)
-      ? unionMergeById(resellerPayouts, current.resellerPayouts)
-      : current.resellerPayouts,
+      ? filterTombstoned(unionMergeById(resellerPayouts, current.resellerPayouts), delPartnerSet)
+      : filterTombstoned(current.resellerPayouts, delPartnerSet),
     resellerTopUps: Array.isArray(resellerTopUps)
-      ? unionMergeById(resellerTopUps, current.resellerTopUps)
-      : current.resellerTopUps,
+      ? filterTombstoned(unionMergeById(resellerTopUps, current.resellerTopUps), delPartnerSet)
+      : filterTombstoned(current.resellerTopUps, delPartnerSet),
     wholesalers: Array.isArray(wholesalers)
-      ? unionMergePartners(preservePasswords(wholesalers, current.wholesalers), current.wholesalers)
-      : current.wholesalers,
+      ? filterTombstoned(unionMergePartners(preservePasswords(wholesalers, current.wholesalers), current.wholesalers), delPartnerSet)
+      : filterTombstoned(current.wholesalers, delPartnerSet),
     wholesaleQuotes: Array.isArray(wholesaleQuotes)
-      ? unionMergeById(wholesaleQuotes, current.wholesaleQuotes)
-      : current.wholesaleQuotes,
-    blogs: blogs !== undefined ? preserveNonEmpty(blogs, current.blogs) : current.blogs,
+      ? filterTombstoned(unionMergeById(wholesaleQuotes, current.wholesaleQuotes), delPartnerSet)
+      : filterTombstoned(current.wholesaleQuotes, delPartnerSet),
+    blogs: blogs !== undefined ? filterTombstoned(preserveNonEmpty(blogs, current.blogs), delBlogSet) : filterTombstoned(current.blogs, delBlogSet),
     affiliates: Array.isArray(affiliates)
-      ? unionMergePartners(preservePasswords(affiliates, current.affiliates), current.affiliates)
-      : current.affiliates,
+      ? filterTombstoned(unionMergePartners(preservePasswords(affiliates, current.affiliates), current.affiliates), delPartnerSet)
+      : filterTombstoned(current.affiliates, delPartnerSet),
     affiliateConversions: Array.isArray(affiliateConversions)
       ? unionMergeById(affiliateConversions, current.affiliateConversions)
       : current.affiliateConversions,
     affiliatePayouts: Array.isArray(affiliatePayouts)
-      ? unionMergeById(affiliatePayouts, current.affiliatePayouts)
-      : current.affiliatePayouts,
-    bulkSmsLogs: bulkSmsLogs !== undefined ? bulkSmsLogs : current.bulkSmsLogs,
+      ? filterTombstoned(unionMergeById(affiliatePayouts, current.affiliatePayouts), delPartnerSet)
+      : filterTombstoned(current.affiliatePayouts, delPartnerSet),
+    bulkSmsLogs: filterTombstoned(bulkSmsLogs !== undefined ? bulkSmsLogs : current.bulkSmsLogs, delSmsSet),
     whatsappMessages: Array.isArray(req.body?.whatsappMessages)
-      ? unionMergeById(req.body.whatsappMessages, current.whatsappMessages)
-      : current.whatsappMessages,
+      ? filterTombstoned(unionMergeById(req.body.whatsappMessages, current.whatsappMessages), delWaSet)
+      : filterTombstoned(current.whatsappMessages, delWaSet),
     aiReviewQueue: Array.isArray(req.body?.aiReviewQueue)
       ? unionMergeById(req.body.aiReviewQueue, current.aiReviewQueue)
       : current.aiReviewQueue,
     chatInquiries: Array.isArray(req.body?.chatInquiries)
-      ? unionMergeById(req.body.chatInquiries, current.chatInquiries)
-      : current.chatInquiries || [],
+      ? filterTombstoned(unionMergeById(req.body.chatInquiries, current.chatInquiries), delInquirySet)
+      : filterTombstoned(current.chatInquiries || [], delInquirySet),
     socialPosts: Array.isArray(req.body?.socialPosts)
-      ? unionMergeById(req.body.socialPosts, current.socialPosts)
-      : current.socialPosts || [],
+      ? filterTombstoned(unionMergeById(req.body.socialPosts, current.socialPosts), delSocialSet)
+      : filterTombstoned(current.socialPosts || [], delSocialSet),
     expenses: Array.isArray(req.body?.expenses)
-      ? unionMergeById(req.body.expenses, current.expenses)
-      : current.expenses || [],
+      ? filterTombstoned(unionMergeById(req.body.expenses, current.expenses), delExpenseSet)
+      : filterTombstoned(current.expenses || [], delExpenseSet),
+    supportChats: filterTombstoned(current.supportChats, delSupportSet),
     aiTeamBriefings: Array.isArray(req.body?.aiTeamBriefings)
       ? unionMergeById(req.body.aiTeamBriefings, current.aiTeamBriefings)
       : current.aiTeamBriefings || [],
@@ -3980,11 +4064,11 @@ app.post('/api/store/sync', requireAdminAuth, (req, res) => {
           .sort((a: any, b: any) => new Date(b?.createdAt || 0).getTime() - new Date(a?.createdAt || 0).getTime())
           .slice(0, 120)
       : current.userNotifications || [],
-    users: preserveNonEmpty(users, current.users),
-    mediaLibrary: preserveNonEmpty(mediaLibrary, current.mediaLibrary),
+    users: filterTombstoned(preserveNonEmpty(users, current.users), delUserSet),
+    mediaLibrary: preserveNonEmpty(cleanIncomingMedia, cleanCurrentMedia),
     marketingLeads: Array.isArray(req.body?.marketingLeads)
-      ? unionMergeById(req.body.marketingLeads, current.marketingLeads)
-      : current.marketingLeads || [],
+      ? filterTombstoned(unionMergeById(req.body.marketingLeads, current.marketingLeads), delLeadSet)
+      : filterTombstoned(current.marketingLeads || [], delLeadSet),
     messengerContacts: Array.isArray(req.body?.messengerContacts)
       ? unionMergeById(req.body.messengerContacts, current.messengerContacts)
       : current.messengerContacts || [],
@@ -4530,73 +4614,187 @@ app.post('/api/partner/update', (req, res) => {
 
 app.post('/api/store/delete-item', requireAdminAuth, (req, res) => {
   const { type, ids } = req.body || {};
-  const idSet = new Set((Array.isArray(ids) ? ids : []).map((x) => String(x || '').trim()).filter(Boolean));
+  const idList = (Array.isArray(ids) ? ids : []).map((x) => String(x || '').trim()).filter(Boolean);
+  const idSet = new Set(idList);
   if (!type || idSet.size === 0) {
     return res.status(400).json({ success: false, error: 'type and ids are required.' });
   }
   const current = loadStoreData() || {};
   const filterList = (list: any[]) =>
-    Array.isArray(list) ? list.filter((item) => item && !idSet.has(String(item.id || ''))) : list;
+    Array.isArray(list) ? list.filter((item) => item && !idSet.has(String(item.id || ''))) : [];
+  const recordTombstone = (key: string, maxKeep = 400) => {
+    const prev = Array.isArray(current[key]) ? current[key] : [];
+    current[key] = Array.from(new Set([...idList, ...prev.map((x: any) => String(x || ''))])).slice(0, maxKeep);
+  };
+  const commitDelete = (extraBroadcast?: Record<string, any>) => {
+    current.storeDataVersion = Date.now();
+    current.lastUpdated = new Date().toISOString();
+    saveStoreData(current);
+    if (extraBroadcast) broadcastWs(extraBroadcast);
+    broadcastWs({
+      type: 'cache:purge',
+      dataVersion: current.storeDataVersion,
+      reason: `delete_${type}`
+    });
+    return res.json({ success: true, type, deletedIds: idList, storeDataVersion: current.storeDataVersion });
+  };
 
   if (type === 'reseller') {
     current.resellers = filterList(current.resellers);
-    saveStoreData(current);
-    broadcastWs({ type: 'partner:sync', resellers: (current.resellers || []).map((r: any) => ({ ...r, password: '' })) });
-    return res.json({ success: true });
+    recordTombstone('deletedPartnerIds');
+    return commitDelete({ type: 'partner:sync', resellers: current.resellers.map((r: any) => ({ ...r, password: '' })) });
   }
   if (type === 'wholesaler') {
     current.wholesalers = filterList(current.wholesalers);
-    saveStoreData(current);
-    broadcastWs({ type: 'partner:sync', wholesalers: (current.wholesalers || []).map((w: any) => ({ ...w, password: '' })) });
-    return res.json({ success: true });
+    recordTombstone('deletedPartnerIds');
+    return commitDelete({ type: 'partner:sync', wholesalers: current.wholesalers.map((w: any) => ({ ...w, password: '' })) });
   }
   if (type === 'affiliate') {
     current.affiliates = filterList(current.affiliates);
-    saveStoreData(current);
-    broadcastWs({ type: 'partner:sync', affiliates: (current.affiliates || []).map((a: any) => ({ ...a, password: '' })) });
-    return res.json({ success: true });
+    recordTombstone('deletedPartnerIds');
+    return commitDelete({ type: 'partner:sync', affiliates: current.affiliates.map((a: any) => ({ ...a, password: '' })) });
   }
   if (type === 'affiliatePayout') {
     current.affiliatePayouts = filterList(current.affiliatePayouts);
-    saveStoreData(current);
-    return res.json({ success: true });
+    recordTombstone('deletedPartnerIds');
+    return commitDelete();
   }
   if (type === 'blog') {
     current.blogs = filterList(current.blogs);
-    saveStoreData(current);
-    return res.json({ success: true });
+    recordTombstone('deletedBlogIds');
+    return commitDelete();
   }
   if (type === 'resellerTopUp') {
     current.resellerTopUps = filterList(current.resellerTopUps);
-    saveStoreData(current);
-    return res.json({ success: true });
+    recordTombstone('deletedPartnerIds');
+    return commitDelete();
   }
   if (type === 'resellerPayout') {
     current.resellerPayouts = filterList(current.resellerPayouts);
-    saveStoreData(current);
-    return res.json({ success: true });
+    recordTombstone('deletedPartnerIds');
+    return commitDelete();
   }
   if (type === 'wholesaleQuote') {
     current.wholesaleQuotes = filterList(current.wholesaleQuotes);
-    saveStoreData(current);
-    return res.json({ success: true });
+    recordTombstone('deletedPartnerIds');
+    return commitDelete();
   }
   if (type === 'bulkSmsLog') {
     current.bulkSmsLogs = filterList(current.bulkSmsLogs);
-    saveStoreData(current);
-    return res.json({ success: true });
+    recordTombstone('deletedSmsLogIds');
+    return commitDelete();
   }
   if (type === 'priceAlert') {
     current.priceAlerts = filterList(current.priceAlerts);
-    saveStoreData(current);
-    return res.json({ success: true });
+    recordTombstone('deletedPriceAlertIds');
+    return commitDelete();
   }
   if (type === 'product') {
     current.products = filterList(current.products);
-    const prevDeleted = Array.isArray(current.deletedProductIds) ? current.deletedProductIds : [];
-    current.deletedProductIds = Array.from(new Set([...prevDeleted, ...Array.from(idSet)])).slice(0, 200);
-    saveStoreData(current);
-    return res.json({ success: true });
+    recordTombstone('deletedProductIds');
+    return commitDelete();
+  }
+  if (type === 'order') {
+    current.orders = filterList(current.orders);
+    recordTombstone('deletedOrderIds');
+    return commitDelete();
+  }
+  if (type === 'category') {
+    current.categories = filterList(current.categories);
+    recordTombstone('deletedCategoryIds');
+    return commitDelete();
+  }
+  if (type === 'slider') {
+    current.sliders = filterList(current.sliders);
+    if (current.settings && Array.isArray(current.settings.sliders)) {
+      current.settings.sliders = filterList(current.settings.sliders);
+    }
+    recordTombstone('deletedSliderIds');
+    return commitDelete();
+  }
+  if (type === 'review') {
+    current.reviews = filterList(current.reviews);
+    recordTombstone('deletedReviewIds');
+    return commitDelete();
+  }
+  if (type === 'mediaItem') {
+    const removedUrls = new Set(
+      (Array.isArray(current.mediaLibrary) ? current.mediaLibrary : [])
+        .filter((m: any) => m && idSet.has(String(m.id || '')))
+        .map((m: any) => String(m.url || '').trim())
+        .filter(Boolean)
+    );
+    current.mediaLibrary = filterList(current.mediaLibrary);
+    recordTombstone('deletedMediaIds');
+    if (removedUrls.size > 0 && Array.isArray(current.products)) {
+      current.products = current.products.map((p: any) => {
+        if (!p || !Array.isArray(p.images)) return p;
+        const remaining = p.images.filter((u: string) => !removedUrls.has(String(u || '').trim()));
+        if (remaining.length === p.images.length) return p;
+        return { ...p, images: remaining.length > 0 ? remaining : p.images.slice(0, 1) };
+      });
+    }
+    if (current.settings?.logoUrl && removedUrls.has(String(current.settings.logoUrl).trim())) {
+      current.settings.logoUrl = '';
+    }
+    return commitDelete();
+  }
+  if (type === 'user') {
+    current.users = filterList(current.users);
+    recordTombstone('deletedUserIds');
+    return commitDelete();
+  }
+  if (type === 'spinReward') {
+    current.spinRewards = filterList(current.spinRewards);
+    if (current.settings?.spinSettings && Array.isArray(current.settings.spinSettings.rewards)) {
+      current.settings.spinSettings.rewards = filterList(current.settings.spinSettings.rewards);
+    }
+    recordTombstone('deletedSpinRewardIds');
+    return commitDelete();
+  }
+  if (type === 'abandonedCart') {
+    current.abandonedCarts = filterList(current.abandonedCarts);
+    recordTombstone('deletedCartIds');
+    return commitDelete();
+  }
+  if (type === 'waitlist') {
+    current.waitlist = filterList(current.waitlist);
+    recordTombstone('deletedWaitlistIds');
+    return commitDelete();
+  }
+  if (type === 'socialPost') {
+    current.socialPosts = filterList(current.socialPosts);
+    recordTombstone('deletedSocialPostIds');
+    return commitDelete();
+  }
+  if (type === 'expense') {
+    current.expenses = filterList(current.expenses);
+    recordTombstone('deletedExpenseIds');
+    return commitDelete();
+  }
+  if (type === 'notification') {
+    current.userNotifications = filterList(current.userNotifications);
+    return commitDelete({ type: 'notifications:sync', userNotifications: current.userNotifications });
+  }
+  if (type === 'chatInquiry') {
+    current.chatInquiries = filterList(current.chatInquiries);
+    recordTombstone('deletedInquiryIds');
+    return commitDelete({ type: 'inquiries:sync', chatInquiries: current.chatInquiries });
+  }
+  if (type === 'marketingLead') {
+    current.marketingLeads = filterList(current.marketingLeads);
+    recordTombstone('deletedLeadIds');
+    return commitDelete({ type: 'marketingLeads:sync', marketingLeads: current.marketingLeads });
+  }
+  if (type === 'supportChat') {
+    current.supportChats = filterList(current.supportChats);
+    recordTombstone('deletedSupportChatIds');
+    return commitDelete();
+  }
+  if (type === 'whatsappLog') {
+    current.whatsappMessages = filterList(current.whatsappMessages);
+    recordTombstone('deletedWhatsappLogIds');
+    return commitDelete();
   }
   if (type === 'customerAccount') {
     const cleanKey = (s: string) => String(s || '').trim().toLowerCase();
@@ -4610,15 +4808,13 @@ app.post('/api/store/delete-item', requireAdminAuth, (req, res) => {
             idSet.has(cleanKey(acc?.username))
           );
         })
-      : current.customerAccounts;
-    saveStoreData(current);
-    return res.json({ success: true });
+      : [];
+    return commitDelete();
   }
   if (type === 'walletTopUp') {
     current.walletTopUps = filterList(current.walletTopUps);
-    saveStoreData(current);
-    broadcastWs({ type: 'wallet:sync', walletTopUps: current.walletTopUps });
-    return res.json({ success: true });
+    recordTombstone('deletedWalletTopUpIds');
+    return commitDelete({ type: 'wallet:sync', walletTopUps: current.walletTopUps });
   }
   return res.status(400).json({ success: false, error: 'Unsupported delete item type.' });
 });
@@ -4916,10 +5112,12 @@ app.delete('/api/notifications/:id', requireAdminAuth, (req, res) => {
   current.userNotifications = (Array.isArray(current.userNotifications) ? current.userNotifications : []).filter(
     (n: any) => n && n.id !== id
   );
+  current.storeDataVersion = Date.now();
   current.lastUpdated = new Date().toISOString();
   saveStoreData(current);
   broadcastWs({ type: 'notifications:sync', userNotifications: current.userNotifications });
-  return res.json({ success: true, userNotifications: current.userNotifications });
+  broadcastWs({ type: 'cache:purge', dataVersion: current.storeDataVersion, reason: 'delete_notification' });
+  return res.json({ success: true, userNotifications: current.userNotifications, storeDataVersion: current.storeDataVersion });
 });
 
 app.delete('/api/orders/:id', requireAdminAuth, (req, res) => {
@@ -4928,10 +5126,12 @@ app.delete('/api/orders/:id', requireAdminAuth, (req, res) => {
   const existingOrders: any[] = Array.isArray(current.orders) ? current.orders : [];
   current.orders = existingOrders.filter((o) => o && o.id !== id);
   const delIds: string[] = Array.isArray(current.deletedOrderIds) ? current.deletedOrderIds : [];
-  current.deletedOrderIds = Array.from(new Set([id, ...delIds])).slice(0, 200);
+  current.deletedOrderIds = Array.from(new Set([id, ...delIds])).slice(0, 400);
+  current.storeDataVersion = Date.now();
   current.lastUpdated = new Date().toISOString();
   saveStoreData(current);
-  return res.json({ success: true });
+  broadcastWs({ type: 'cache:purge', dataVersion: current.storeDataVersion, reason: 'delete_order' });
+  return res.json({ success: true, storeDataVersion: current.storeDataVersion });
 });
 
 // Non-Destructive Cache Clear & Global Storefront Auto-Refresh Endpoint (Preserves all products, orders, settings, customers, media)
@@ -8768,9 +8968,14 @@ app.delete('/api/inquiries/:id', requireAdminAuth, (req, res) => {
   const saved = loadStoreData() || {};
   const list: any[] = Array.isArray(saved.chatInquiries) ? saved.chatInquiries : [];
   saved.chatInquiries = list.filter((it) => it.id !== id);
+  const delInq: string[] = Array.isArray(saved.deletedInquiryIds) ? saved.deletedInquiryIds : [];
+  saved.deletedInquiryIds = Array.from(new Set([id, ...delInq])).slice(0, 400);
+  saved.storeDataVersion = Date.now();
+  saved.lastUpdated = new Date().toISOString();
   saveStoreData(saved);
   broadcastWs({ type: 'inquiries:sync', chatInquiries: saved.chatInquiries });
-  return res.json({ success: true, inquiries: saved.chatInquiries });
+  broadcastWs({ type: 'cache:purge', dataVersion: saved.storeDataVersion, reason: 'delete_inquiry' });
+  return res.json({ success: true, inquiries: saved.chatInquiries, storeDataVersion: saved.storeDataVersion });
 });
 
 function resolvePublicOrigin(req?: any, saved?: any): string {
@@ -14165,9 +14370,14 @@ app.delete('/api/marketing/bd-leads/:id', requireAdminAuth, (req, res) => {
   const { id } = req.params;
   const saved = loadStoreData() || {};
   saved.marketingLeads = (Array.isArray(saved.marketingLeads) ? saved.marketingLeads : []).filter((l: any) => l.id !== id);
+  const delLeads: string[] = Array.isArray(saved.deletedLeadIds) ? saved.deletedLeadIds : [];
+  saved.deletedLeadIds = Array.from(new Set([id, ...delLeads])).slice(0, 400);
+  saved.storeDataVersion = Date.now();
+  saved.lastUpdated = new Date().toISOString();
   saveStoreData(saved);
   broadcastWs({ type: 'marketingLeads:sync', marketingLeads: saved.marketingLeads });
-  return res.json({ success: true, leads: saved.marketingLeads });
+  broadcastWs({ type: 'cache:purge', dataVersion: saved.storeDataVersion, reason: 'delete_lead' });
+  return res.json({ success: true, leads: saved.marketingLeads, storeDataVersion: saved.storeDataVersion });
 });
 
 // Viral Product + Reel + Facebook Page WhatsApp Customer & BD Lead Broadcast
